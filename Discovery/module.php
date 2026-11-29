@@ -179,52 +179,70 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
         }
     }
 
-    /** Builds the download for the Docker setup wizard. */
+    /** Exports a standalone Compose file for interactive Zigbee2MQTT onboarding. */
     public function UIExportDockerCompose(string $Broker, string $BaseTopic, string $Adapter, string $Coordinator): string
     {
-        $broker = trim($Broker);
-        $baseTopic = trim($BaseTopic);
-        $coordinator = trim($Coordinator);
-
-        if (!$this->IsDockerSetupAddress($broker, ['mqtt', 'mqtts'])) {
-            return $this->Translate('Enter an MQTT broker address such as mqtt://broker:1883. Enter credentials during Zigbee2MQTT onboarding.');
-        }
-        if (str_starts_with($baseTopic, '$') || preg_match('~\A[^/+#\p{C}\p{Z}]+\z~u', $baseTopic) !== 1) {
-            return $this->Translate('Enter a single MQTT topic level without wildcards, such as zigbee2mqtt.');
-        }
-        if (!\in_array($Adapter, ['zstack', 'ember', 'deconz', 'zigate', 'zboss'], true)) {
-            return $this->Translate('Select the coordinator adapter type.');
+        $setup = $this->GetDockerSetup($Broker, $BaseTopic, $Adapter, $Coordinator);
+        if (is_string($setup)) {
+            return $setup;
         }
 
-        $usb = preg_match('~\A/dev/(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\z~', $coordinator) === 1;
-        if (!$usb && !$this->IsDockerSetupAddress($coordinator, ['tcp'], true)) {
-            return $this->Translate('Enter a Linux device path under /dev or a network address such as tcp://coordinator:6638.');
+        $compose = $this->BuildDockerCompose($setup['usbDevice'], [
+            'ZIGBEE2MQTT_CONFIG_MQTT_SERVER'       => $setup['broker'],
+            'ZIGBEE2MQTT_CONFIG_MQTT_BASE_TOPIC'   => $setup['baseTopic'],
+            'ZIGBEE2MQTT_CONFIG_SERIAL_ADAPTER'    => $setup['adapter'],
+            'ZIGBEE2MQTT_CONFIG_SERIAL_PORT'       => $setup['serialPort'],
+            'ZIGBEE2MQTT_CONFIG_FRONTEND_ENABLED'  => 'true'
+        ]);
+        return 'data:text/yaml;base64,' . base64_encode($compose);
+    }
+
+    /** Exports a ready-to-start Docker project without persisting its credentials in Symcon. */
+    public function UIExportDockerSetup(string $Broker, string $BaseTopic, string $Adapter, string $Coordinator, string $Username = '', string $Password = ''): string
+    {
+        $setup = $this->GetDockerSetup($Broker, $BaseTopic, $Adapter, $Coordinator);
+        if (is_string($setup)) {
+            return $setup;
         }
 
-        // JSON strings are YAML double-quoted scalars. Compose still interpolates dollar signs in them.
-        $quote = static fn (string $value): string => json_encode(str_replace('$', '$$', $value), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-        $lines = [
-            'services:',
-            '  zigbee2mqtt:',
-            '    image: ghcr.io/koenkk/zigbee2mqtt:2',
-            '    restart: unless-stopped',
-            '    volumes:',
-            '      - ./data:/app/data',
-            '    ports:',
-            '      - "127.0.0.1:8080:8080"',
-            '    environment:',
-            '      ZIGBEE2MQTT_CONFIG_MQTT_SERVER: ' . $quote($broker),
-            '      ZIGBEE2MQTT_CONFIG_MQTT_BASE_TOPIC: ' . $quote($baseTopic),
-            '      ZIGBEE2MQTT_CONFIG_SERIAL_ADAPTER: ' . $quote($Adapter),
-            '      ZIGBEE2MQTT_CONFIG_SERIAL_PORT: ' . $quote($usb ? '/dev/ttyACM0' : $coordinator),
-            '      ZIGBEE2MQTT_CONFIG_FRONTEND_ENABLED: "true"'
+        if ($Password !== '' && $Username === '') {
+            return $this->Translate('Enter a username when using an MQTT password.');
+        }
+        $mqtt = ['server: ' . $this->QuoteDockerSetupYaml($setup['broker']), 'base_topic: ' . $this->QuoteDockerSetupYaml($setup['baseTopic'])];
+        $secrets = [];
+        foreach (['user' => $Username, 'password' => $Password] as $key => $credential) {
+            if (strlen($credential) > 65535 || preg_match('~[\x00-\x1F\x7F-\x9F]~u', $credential) !== 0) {
+                return $this->Translate('Enter valid MQTT credentials without control characters.');
+            }
+            if ($credential !== '') {
+                $mqtt[] = $key . ': "!secret.yaml ' . $key . '"';
+                $secrets[] = $key . ': ' . $this->QuoteDockerSetupYaml($credential);
+            }
+        }
+
+        $configuration = [
+            'version: 5',
+            'mqtt:',
+            '  ' . implode("\n  ", $mqtt),
+            'serial:',
+            '  adapter: ' . $this->QuoteDockerSetupYaml($setup['adapter']),
+            '  port: ' . $this->QuoteDockerSetupYaml($setup['serialPort']),
+            'advanced:',
+            '  network_key: GENERATE',
+            '  pan_id: GENERATE',
+            '  ext_pan_id: GENERATE',
+            'frontend:',
+            '  enabled: true'
         ];
-        if ($usb) {
-            $lines[] = '    devices:';
-            $lines[] = '      - ' . $quote($coordinator . ':/dev/ttyACM0');
+        $files = [
+            'compose.yaml'            => $this->BuildDockerCompose($setup['usbDevice']),
+            'data/configuration.yaml' => implode("\n", $configuration) . "\n"
+        ];
+        if ($secrets !== []) {
+            $files['data/secret.yaml'] = implode("\n", $secrets) . "\n";
         }
 
-        return 'data:text/yaml;base64,' . base64_encode(implode("\n", $lines) . "\n");
+        return 'data:application/zip;base64,' . base64_encode($this->BuildDockerSetupZip($files));
     }
 
     /**
@@ -265,6 +283,86 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
     protected function ScanMqttServers(array $fallbackTopics = []): ?array
     {
         return $this->checkAllMqttServers($fallbackTopics);
+    }
+
+    private function GetDockerSetup(string $broker, string $baseTopic, string $adapter, string $coordinator): array|string
+    {
+        $broker = trim($broker);
+        $baseTopic = trim($baseTopic);
+        $coordinator = trim($coordinator);
+
+        if (!$this->IsDockerSetupAddress($broker, ['mqtt', 'mqtts'])) {
+            return $this->Translate('Enter an MQTT broker address such as mqtt://broker:1883.');
+        }
+        if (str_starts_with($baseTopic, '$') || preg_match('~\A[^/+#\p{C}\p{Z}]+\z~u', $baseTopic) !== 1) {
+            return $this->Translate('Enter a single MQTT topic level without wildcards, such as zigbee2mqtt.');
+        }
+        if (!\in_array($adapter, ['zstack', 'ember', 'deconz', 'zigate', 'zboss'], true)) {
+            return $this->Translate('Select the coordinator adapter type.');
+        }
+
+        $usb = preg_match('~\A/dev/(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\z~', $coordinator) === 1;
+        if (!$usb && !$this->IsDockerSetupAddress($coordinator, ['tcp'], true)) {
+            return $this->Translate('Enter a Linux device path under /dev or a network address such as tcp://coordinator:6638.');
+        }
+
+        return [
+            'broker'     => $broker,
+            'baseTopic'  => $baseTopic,
+            'adapter'    => $adapter,
+            'serialPort' => $usb ? '/dev/ttyACM0' : $coordinator,
+            'usbDevice'  => $usb ? $coordinator : ''
+        ];
+    }
+
+    private function BuildDockerCompose(string $usbDevice, array $environment = []): string
+    {
+        $lines = [
+            'services:',
+            '  zigbee2mqtt:',
+            '    image: ghcr.io/koenkk/zigbee2mqtt:2',
+            '    restart: unless-stopped',
+            '    volumes:',
+            '      - ./data:/app/data',
+            '    ports:',
+            '      - "127.0.0.1:8080:8080"'
+        ];
+        if ($environment !== []) {
+            $lines[] = '    environment:';
+            foreach ($environment as $key => $value) {
+                $lines[] = '      ' . $key . ': ' . $this->QuoteDockerSetupYaml(str_replace('$', '$$', $value));
+            }
+        }
+        if ($usbDevice !== '') {
+            $lines[] = '    devices:';
+            $lines[] = '      - ' . $this->QuoteDockerSetupYaml($usbDevice . ':/dev/ttyACM0');
+        }
+
+        return implode("\n", $lines) . "\n";
+    }
+
+    private function QuoteDockerSetupYaml(string $value): string
+    {
+        return json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    }
+
+    /** Stores the small setup files in memory so the password never needs a temporary file. */
+    private function BuildDockerSetupZip(array $files): string
+    {
+        $entries = '';
+        $directory = '';
+        $dosDate = 0x21; // 1980-01-01, the earliest date representable in a ZIP entry.
+        foreach ($files as $name => $content) {
+            $offset = strlen($entries);
+            $size = strlen($content);
+            $nameSize = strlen($name);
+            $checksum = crc32($content);
+            // Local header and central directory record for an uncompressed ZIP entry.
+            $entries .= pack('VvvvvvVVVvv', 0x04034B50, 20, 0, 0, 0, $dosDate, $checksum, $size, $size, $nameSize, 0) . $name . $content;
+            $directory .= pack('VvvvvvvVVVvvvvvVV', 0x02014B50, 0x0314, 20, 0, 0, 0, $dosDate, $checksum, $size, $size, $nameSize, 0, 0, 0, 0, 0100600 << 16, $offset) . $name;
+        }
+        $count = count($files);
+        return $entries . $directory . pack('VvvvvVVv', 0x06054B50, 0, 0, $count, $count, strlen($directory), strlen($entries), 0);
     }
 
     private function IsDockerSetupAddress(string $address, array $schemes, bool $requirePort = false): bool

@@ -23,9 +23,11 @@ Select a result and choose **Create**. Symcon creates the matching Configurator 
 
 ## Setting up Zigbee2MQTT with Docker
 
-Use **Set up Zigbee2MQTT with Docker** in Discovery for a fresh Zigbee2MQTT 2.x installation. Enter the MQTT broker URL as reachable from the container, a single-level base topic such as `zigbee2mqtt`, and the coordinator's adapter type. Supply either a USB device path on the Linux Docker host, preferably `/dev/serial/by-id/...`, or the network coordinator's address, such as `tcp://coordinator:6638`. Enter any MQTT credentials in Zigbee2MQTT's own onboarding.
+Use **Set up Zigbee2MQTT with Docker** in Discovery for a fresh Zigbee2MQTT 2.x installation. Enter the MQTT broker URL as reachable from the container, a single-level base topic such as `zigbee2mqtt`, and any MQTT credentials Zigbee2MQTT needs. Select the coordinator's adapter type. Supply either a USB device path on the Linux Docker host, preferably `/dev/serial/by-id/...`, or the network coordinator's address, such as `tcp://coordinator:6638`.
 
-Save `compose.yaml` in a new folder on the Docker host, then run `docker compose up -d` in that folder. Zigbee2MQTT keeps its data in `./data`. Open `http://127.0.0.1:8080` on the Docker host or forward that port from a trusted workstation, then finish onboarding. Once Zigbee2MQTT is online, refresh Discovery and create the matching Configurator.
+Download `zigbee2mqtt-docker.zip` and extract it into a new folder on the Docker host. It contains `compose.yaml` and `data/configuration.yaml`. If you entered credentials, it also contains `data/secret.yaml` with the credentials in plain text. Keep the ZIP and this file private. The wizard does not save these credentials in Symcon.
+
+Run `docker compose up -d` in the new folder. Zigbee2MQTT reads the completed configuration at startup. Its frontend is accessible at `http://127.0.0.1:8080` on the Docker host. Once Zigbee2MQTT is online, refresh Discovery and create the matching Configurator.
 
 ## Manually specifying an external broker
 

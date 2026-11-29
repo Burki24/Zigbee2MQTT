@@ -28,14 +28,52 @@ class DiscoveryTest extends DumpInclude
         unset($GLOBALS['MQTT_RETAINED_MESSAGES']);
     }
 
-    public function testDockerSetupWizardDownloadsComposeForUsbAndNetworkCoordinators(): void
+    public function testDockerSetupWizardDownloadsZipWithSeparateMqttCredentials(): void
     {
         $discovery = $this->createMoveDiscovery([]);
         $form = json_decode($discovery->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
         $wizard = array_column($form['actions'], null, 'name')['DockerSetupWizard'];
         $this->assertCount(3, $wizard['popup']['pages']);
-        $this->assertSame('compose.yaml', $wizard['popup']['pages'][2]['items'][1]['download']);
-        $this->assertStringContainsString('Z2M_UIExportDockerCompose', $wizard['popup']['pages'][2]['items'][1]['onClick']);
+        $fields = array_column($wizard['popup']['pages'][0]['items'], null, 'name');
+        $this->assertSame('PasswordTextBox', $fields['DockerSetupPassword']['type']);
+        $button = $wizard['popup']['pages'][2]['items'][1];
+        $this->assertSame('zigbee2mqtt-docker.zip', $button['download']);
+        $this->assertStringContainsString('Z2M_UIExportDockerSetup', $button['onClick']);
+        $this->assertStringContainsString('$DockerSetupUsername, $DockerSetupPassword', $button['onClick']);
+
+        $username = '007';
+        $password = '  ä😊${user}: # "quotes" \\  ';
+        $files = $this->readDockerSetupZip($discovery->UIExportDockerSetup('mqtt://broker:1883', 'lab$zigbee', 'zstack', '/dev/serial/by-id/usb-adapter', $username, $password));
+        $this->assertSame(['compose.yaml', 'data/configuration.yaml', 'data/secret.yaml'], array_keys($files));
+        $this->assertStringContainsString('"/dev/serial/by-id/usb-adapter:/dev/ttyACM0"', $files['compose.yaml']);
+        $this->assertStringNotContainsString('environment:', $files['compose.yaml']);
+        $this->assertStringContainsString('base_topic: "lab$zigbee"', $files['data/configuration.yaml']);
+        $this->assertStringContainsString('port: "/dev/ttyACM0"', $files['data/configuration.yaml']);
+        $this->assertStringContainsString('user: "!secret.yaml user"', $files['data/configuration.yaml']);
+        $this->assertStringContainsString('password: "!secret.yaml password"', $files['data/configuration.yaml']);
+        foreach (['compose.yaml', 'data/configuration.yaml'] as $filename) {
+            $this->assertStringNotContainsString($username, $files[$filename]);
+            $this->assertStringNotContainsString('quotes', $files[$filename]);
+        }
+        preg_match('/^user: (.+)\npassword: (.+)\n$/D', $files['data/secret.yaml'], $secrets);
+        $this->assertSame($username, json_decode($secrets[1], true, 512, JSON_THROW_ON_ERROR));
+        $this->assertSame($password, json_decode($secrets[2], true, 512, JSON_THROW_ON_ERROR));
+
+        $files = $this->readDockerSetupZip($discovery->UIExportDockerSetup('mqtts://[fd00::10]:8883', 'zigbee2mqtt', 'ember', 'tcp://coordinator:6638'));
+        $this->assertSame(['compose.yaml', 'data/configuration.yaml'], array_keys($files));
+        $this->assertStringNotContainsString('devices:', $files['compose.yaml']);
+        $this->assertStringContainsString('server: "mqtts://[fd00::10]:8883"', $files['data/configuration.yaml']);
+        $this->assertStringContainsString('port: "tcp://coordinator:6638"', $files['data/configuration.yaml']);
+        $this->assertStringNotContainsString('!secret', $files['data/configuration.yaml']);
+
+        $files = $this->readDockerSetupZip($discovery->UIExportDockerSetup('mqtt://broker', 'zigbee2mqtt', 'ember', 'tcp://coordinator:6638', 'username-only'));
+        $this->assertSame("user: \"username-only\"\n", $files['data/secret.yaml']);
+        $this->assertStringNotContainsString('password:', $files['data/configuration.yaml']);
+    }
+
+    public function testExistingDockerComposeExportSupportsUsbAndNetworkCoordinators(): void
+    {
+        $discovery = $this->createMoveDiscovery([]);
 
         $prefix = 'data:text/yaml;base64,';
         $usb = $discovery->UIExportDockerCompose('mqtt://broker:1883', 'lab$zigbee', 'zstack', '/dev/serial/by-id/usb-adapter');
@@ -70,6 +108,13 @@ class DiscoveryTest extends DumpInclude
             $this->assertNotSame('', $result);
             $this->assertStringNotContainsString('data:', $result);
             $this->assertStringNotContainsString('secret', $result);
+            $this->assertSame($result, $discovery->UIExportDockerSetup(...$input));
+        }
+        foreach ([['', 'private-password'], ['user', "private-password\xFF"]] as [$username, $password]) {
+            $result = $discovery->UIExportDockerSetup('mqtt://broker', 'zigbee2mqtt', 'ember', 'tcp://coordinator:6638', $username, $password);
+            $this->assertNotSame('', $result);
+            $this->assertStringNotContainsString('data:', $result);
+            $this->assertStringNotContainsString('private-password', $result);
         }
     }
 
@@ -480,6 +525,28 @@ class DiscoveryTest extends DumpInclude
         $this->assertStringNotContainsString('form-debug-password', $debug);
         $this->assertStringNotContainsString('nested-debug-secret', $debug);
         $this->assertStringContainsString('[redacted]', $debug);
+    }
+
+    private function readDockerSetupZip(string $download): array
+    {
+        $prefix = 'data:application/zip;base64,';
+        $this->assertStringStartsWith($prefix, $download);
+        $path = tempnam(sys_get_temp_dir(), 'z2m-setup-');
+        $zip = $path . '.zip';
+        rename($path, $zip);
+        try {
+            file_put_contents($zip, base64_decode(substr($download, strlen($prefix)), true));
+            $archive = new PharData($zip);
+            $files = [];
+            foreach (new RecursiveIteratorIterator($archive) as $entry) {
+                $name = substr($entry->getPathname(), strlen('phar://' . str_replace('\\', '/', $zip) . '/'));
+                $files[$name] = $entry->getContent();
+            }
+            return $files;
+        } finally {
+            unset($archive);
+            unlink($zip);
+        }
     }
 
     private function createMoveDiscovery(array $targets): Zigbee2MQTTDiscovery

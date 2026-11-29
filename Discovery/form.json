@@ -181,11 +181,24 @@
                                 "value": "zigbee2mqtt"
                             },
                             {
+                                "type": "ValidationTextBox",
+                                "name": "DockerSetupUsername",
+                                "caption": "MQTT username (optional)"
+                            },
+                            {
+                                "type": "PasswordTextBox",
+                                "name": "DockerSetupPassword",
+                                "caption": "MQTT password (optional)"
+                            },
+                            {
                                 "type": "Label",
-                                "caption": "Use an address the Docker container can reach. Enter MQTT credentials in Zigbee2MQTT onboarding."
+                                "caption": "Use a broker address the Docker container can reach."
                             }
                         ],
-                        "validate": "return trim($DockerSetupBroker) === '' || trim($DockerSetupBaseTopic) === '' ? 'Enter the broker address and base topic.' : '';"
+                        "validate": [
+                            "if (trim($DockerSetupBroker) === '' || trim($DockerSetupBaseTopic) === '') { return 'Enter the broker address and base topic.'; }",
+                            "return $DockerSetupPassword !== '' && $DockerSetupUsername === '' ? 'Enter a username when using an MQTT password.' : '';"
+                        ]
                     },
                     {
                         "caption": "Zigbee coordinator",
@@ -239,14 +252,14 @@
                         "items": [
                             {
                                 "type": "Label",
-                                "caption": "Save compose.yaml in a new folder on the Docker host, run docker compose up -d there, then open http://127.0.0.1:8080 on that host for onboarding.",
+                                "caption": "Extract the ZIP to a new folder on the Docker host and run docker compose up -d there. The ZIP contains secret.yaml if you entered MQTT credentials. Keep it private.",
                                 "link": false
                             },
                             {
                                 "type": "Button",
-                                "caption": "Download compose.yaml",
-                                "download": "compose.yaml",
-                                "onClick": "echo Z2M_UIExportDockerCompose($id, $DockerSetupBroker, $DockerSetupBaseTopic, $DockerSetupAdapter, $DockerSetupCoordinator);"
+                                "caption": "Download Docker setup ZIP",
+                                "download": "zigbee2mqtt-docker.zip",
+                                "onClick": "echo Z2M_UIExportDockerSetup($id, $DockerSetupBroker, $DockerSetupBaseTopic, $DockerSetupAdapter, $DockerSetupCoordinator, $DockerSetupUsername, $DockerSetupPassword);"
                             }
                         ]
                     }
