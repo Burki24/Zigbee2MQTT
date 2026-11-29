@@ -2,7 +2,7 @@
     "translations": {
         "de": {
             "Zigbee2MQTT Device": "Zigbee2MQTT Gerät",
-            "IEEE Address": "IEEE Adresse",
+            "IEEE Address": "IEEE-Adresse",
             "Device not found. Check topic": "Gerät nicht gefunden. Topic prüfen.",
             "Show missing translations": "Zeige fehlende Übersetzungen",
             "Type": "Typ",
@@ -56,11 +56,11 @@
             "Device removal failed": "Geräteentfernung fehlgeschlagen",
             "The device cannot be removed because no MQTT topic is configured.": "Das Gerät kann nicht entfernt werden, weil kein MQTT-Topic konfiguriert ist.",
             "Zigbee2MQTT did not remove the device. Make sure Zigbee2MQTT is online and wake battery devices before a normal removal.": "Zigbee2MQTT hat das Gerät nicht entfernt. Stellen Sie sicher, dass Zigbee2MQTT online ist, und wecken Sie Batteriegeräte vor einer normalen Entfernung auf.",
-            "Change IEEE Address": "IEEE Adresse ändern",
+            "Change IEEE Address": "IEEE-Adresse ändern",
             "Warning!": "Warnung!",
             "Close": "Schließen",
             "I understand": "Habe ich verstanden",
-            "Please use this function carefully!\r\nAn incorrect IEEE address can lead to malfunctions.": "Bitte benutzen Sie diese Funktion mit Aufmerksamkeit!\r\nEine falsche IEEE Adresse kann zu Fehlfunktionen führen.",
+            "Please use this function carefully!\r\nAn incorrect IEEE address can lead to malfunctions.": "Bitte benutzen Sie diese Funktion mit Aufmerksamkeit!\r\nEine falsche IEEE-Adresse kann zu Fehlfunktionen führen.",
             "Link to device information: ": "Link zur Geräteinformation: ",
             "Refresh device information": "Geräteinformationen aktualisieren",
             "Disable switch tile": "Schalter-Kachel deaktivieren",

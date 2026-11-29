@@ -34,7 +34,7 @@ function createGroupDevice(ieeeAddr, definition) {
     return {
         ieeeAddr, name: `Floor/Device${ieeeAddr}`, zh: {}, options: {}, definition,
         exposes() {
-            assert.ok(this.definition, 'Cannot retreive exposes before definition is resolved');
+            assert.ok(this.definition, 'Cannot retrieve exposes before definition is resolved');
             return typeof this.definition.exposes === 'function'
                 ? this.definition.exposes(this.zh, this.options)
                 : this.definition.exposes;
@@ -72,7 +72,7 @@ for (const filename of ['IPSymconExtension.js', 'IPSymconExtension2.js']) {
             assert.deepEqual(payload.light.features, [state]);
             assert.deepEqual(payload.cover.features, [position]);
             assert.equal(h.errors.length, 1);
-            assert.match(h.errors[0], /0x03.*Cannot retreive exposes before definition is resolved/);
+            assert.match(h.errors[0], /0x03.*Cannot retrieve exposes before definition is resolved/);
         }
     });
 

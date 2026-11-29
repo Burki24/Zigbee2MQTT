@@ -760,13 +760,13 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
      * @param  int $Id
      * @param  array $Result
      * @param  array $Topics
-     * @param  array $EmtpyValuesArray
+     * @param  array $EmptyValuesArray
      * @return int
      *
      * @uses Zigbee2MQTTConfigurator::TopicPathExists()
      * @uses array_merge()
      */
-    private function AddParentElement(int &$Id, array &$Result, array $Topics, array $EmtpyValuesArray): int
+    private function AddParentElement(int &$Id, array &$Result, array $Topics, array $EmptyValuesArray): int
     {
         $parentId = 0; // Für root-Verzeichnisse setzen wir parent auf 0
         $currentPath = ''; // Der aktuelle Pfad wird hier zusammengebaut
@@ -781,7 +781,7 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
 
             if ($existingId === false) {
                 // Füge das Verzeichnis dem Ergebnis hinzu
-                $Result[] = array_merge($EmtpyValuesArray, [
+                $Result[] = array_merge($EmptyValuesArray, [
                     'id'      => $Id,
                     'topic'   => $currentPath, // Fügt den gesamten Pfad hinzu
                     'parent'  => $parentId, // Für root 0, sonst parentId des vorherigen Verzeichnisses
