@@ -17,6 +17,7 @@ Mit dieser Instanz werden alle mit MQTT-Brokern(Servern) verbundenen Zigbee2MQTT
 - [2. Software-Installation](#2-software-installation)
 - [3. Verwendung der Instanzen](#3-verwendung-der-instanzen)
   - [Zigbee2MQTT mit Docker einrichten](#zigbee2mqtt-mit-docker-einrichten)
+  - [Zigbee2MQTT nativ mit systemd installieren](#zigbee2mqtt-nativ-mit-systemd-installieren)
 - [4. Statusvariablen](#4-statusvariablen)
 - [5. PHP-Funktionsreferenz](#5-php-funktionsreferenz)
 - [6. Aktionen](#6-aktionen)
@@ -29,7 +30,7 @@ Mit dieser Instanz werden alle mit MQTT-Brokern(Servern) verbundenen Zigbee2MQTT
 
 - mindestens Symcon Version 9.1
 - MQTT-Broker (interner MQTT-Server von Symcon oder externer z.B. Mosquitto)
-- installiertes und lauffähiges [zigbee2mqtt](https://www.zigbee2mqtt.io) 
+- Für die automatische Erkennung eine laufende [Zigbee2MQTT](https://www.zigbee2mqtt.io)-Installation. Für eine Neuinstallation steht der Einrichtungsassistent zur Verfügung.
   
 ## 2. Software-Installation
 
@@ -63,11 +64,19 @@ Bei einem Umzug auf eine andere MQTT-Verbindung kann unter **Vorhandenen Konfigu
 
 ### Zigbee2MQTT mit Docker einrichten
 
-Öffnen Sie in der Discovery **Zigbee2MQTT mit Docker einrichten**, um eine neue Zigbee2MQTT-2.x-Installation vorzubereiten. Geben Sie die aus dem Container erreichbare MQTT-Broker-Adresse, ein einteiliges Basistopic wie `zigbee2mqtt` und bei Bedarf die MQTT-Zugangsdaten für Zigbee2MQTT ein. Wählen Sie den Adaptertyp des Koordinators. Für USB verwenden Sie den Gerätepfad auf dem Linux-Docker-Host, vorzugsweise `/dev/serial/by-id/...`. Für einen Netzwerkkoordinator geben Sie eine Adresse wie `tcp://koordinator:6638` ein.
+Öffnen Sie in der Discovery **Zigbee2MQTT einrichten** und wählen Sie **Docker**. Geben Sie die aus dem Container erreichbare MQTT-Broker-Adresse, ein einteiliges Basistopic wie `zigbee2mqtt` und bei Bedarf die MQTT-Zugangsdaten für Zigbee2MQTT ein. Wählen Sie den Adaptertyp des Koordinators. Für USB verwenden Sie den Gerätepfad auf dem Linux-Docker-Host, vorzugsweise `/dev/serial/by-id/...`. Für einen Netzwerkkoordinator geben Sie eine Adresse wie `tcp://koordinator:6638` ein.
 
 Laden Sie `zigbee2mqtt-docker.zip` herunter und entpacken Sie die Dateien in einen neuen Ordner auf dem Docker-Host. Das ZIP enthält `compose.yaml` sowie `data/configuration.yaml`. Wenn Sie Zugangsdaten angegeben haben, enthält es zusätzlich `data/secret.yaml` mit den Zugangsdaten im Klartext. Bewahren Sie das ZIP und die Datei vertraulich auf. Der Assistent speichert die Zugangsdaten nicht in Symcon.
 
 Führen Sie im neuen Ordner `docker compose up -d` aus. Zigbee2MQTT liest die fertige Konfiguration beim Start. Das Zigbee2MQTT-Frontend ist auf dem Docker-Host unter `http://127.0.0.1:8080` erreichbar. Sobald Zigbee2MQTT online ist, aktualisieren Sie die Discovery und erstellen den passenden Konfigurator.
+
+### Zigbee2MQTT nativ mit systemd installieren
+
+Wählen Sie in **Zigbee2MQTT einrichten** die Installationsart **Nativ mit systemd (Debian oder Ubuntu)**. Sie benötigen einen Debian- oder Ubuntu-Host mit laufendem systemd, eine 64-Bit-CPU (amd64 oder arm64), Internetzugang für die Installation und einen erreichbaren MQTT-Broker. Geben Sie dessen Adresse, Basistopic, optionale Zugangsdaten sowie Ihren USB- oder Netzwerkkoordinator ein.
+
+Entpacken Sie `zigbee2mqtt-native.zip` auf dem Linux-Host und führen Sie im entpackten Ordner `sudo bash install.sh` aus. Der Installer richtet Zigbee2MQTT 2.14.3 mit eigener Node.js-Laufzeit unter `/opt/zigbee2mqtt` ein und aktiviert den Dienst `zigbee2mqtt.service` für den Systemstart. Bestehende Installationen an den Zielpfaden werden geschützt. Zigbee2MQTT läuft unter dem Systembenutzer `zigbee2mqtt`. Die Konfiguration und die Betriebsdaten liegen unter `/var/lib/zigbee2mqtt`. MQTT-Zugangsdaten stehen bei Bedarf in `data/secret.yaml` im ZIP und nach der Installation in `/var/lib/zigbee2mqtt/secret.yaml`. Bewahren Sie das ZIP vertraulich auf.
+
+Das Frontend ist lokal auf dem Linux-Host unter `http://127.0.0.1:8080` erreichbar. Mit `systemctl status zigbee2mqtt` prüfen Sie den Dienst. Bei Startproblemen zeigt `journalctl -u zigbee2mqtt -n 50` das Protokoll. Sobald Zigbee2MQTT online ist, aktualisieren Sie die Discovery.
 
 ## 4. Statusvariablen
 

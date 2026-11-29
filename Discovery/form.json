@@ -160,44 +160,60 @@
         },
         {
             "type": "PopupButton",
-            "name": "DockerSetupWizard",
-            "caption": "Set up Zigbee2MQTT with Docker",
+            "name": "Zigbee2MQTTSetupWizard",
+            "caption": "Set up Zigbee2MQTT",
             "popup": {
-                "caption": "Set up Zigbee2MQTT with Docker",
+                "caption": "Set up Zigbee2MQTT",
                 "closeCaption": "Close",
                 "pages": [
                     {
-                        "caption": "MQTT connection",
+                        "caption": "Installation and MQTT connection",
                         "items": [
                             {
+                                "type": "Select",
+                                "name": "SetupMethod",
+                                "caption": "Installation method",
+                                "value": "docker",
+                                "options": [
+                                    {
+                                        "caption": "Docker",
+                                        "value": "docker"
+                                    },
+                                    {
+                                        "caption": "Native with systemd (Debian or Ubuntu)",
+                                        "value": "native"
+                                    }
+                                ]
+                            },
+                            {
                                 "type": "ValidationTextBox",
-                                "name": "DockerSetupBroker",
+                                "name": "SetupBroker",
                                 "caption": "Broker address (mqtt:// or mqtts://)"
                             },
                             {
                                 "type": "ValidationTextBox",
-                                "name": "DockerSetupBaseTopic",
+                                "name": "SetupBaseTopic",
                                 "caption": "MQTT Base Topic",
                                 "value": "zigbee2mqtt"
                             },
                             {
                                 "type": "ValidationTextBox",
-                                "name": "DockerSetupUsername",
+                                "name": "SetupUsername",
                                 "caption": "MQTT username (optional)"
                             },
                             {
                                 "type": "PasswordTextBox",
-                                "name": "DockerSetupPassword",
+                                "name": "SetupPassword",
                                 "caption": "MQTT password (optional)"
                             },
                             {
                                 "type": "Label",
-                                "caption": "Use a broker address the Docker container can reach."
+                                "caption": "Use a broker address that Zigbee2MQTT can reach from its installation host."
                             }
                         ],
                         "validate": [
-                            "if (trim($DockerSetupBroker) === '' || trim($DockerSetupBaseTopic) === '') { return 'Enter the broker address and base topic.'; }",
-                            "return $DockerSetupPassword !== '' && $DockerSetupUsername === '' ? 'Enter a username when using an MQTT password.' : '';"
+                            "if (trim($SetupBroker) === '' || trim($SetupBaseTopic) === '') { return 'Enter the broker address and base topic.'; }",
+                            "return $SetupPassword !== '' && $SetupUsername === '' ? 'Enter a username when using an MQTT password.' : '';"
                         ]
                     },
                     {
@@ -205,7 +221,7 @@
                         "items": [
                             {
                                 "type": "Select",
-                                "name": "DockerSetupAdapter",
+                                "name": "SetupAdapter",
                                 "caption": "Coordinator adapter type",
                                 "value": "",
                                 "options": [
@@ -237,18 +253,21 @@
                             },
                             {
                                 "type": "ValidationTextBox",
-                                "name": "DockerSetupCoordinator",
+                                "name": "SetupCoordinator",
                                 "caption": "Coordinator device path or TCP address"
                             },
                             {
                                 "type": "Label",
-                                "caption": "For USB, use the Linux Docker host device path, for example /dev/serial/by-id/…. For a network coordinator, use tcp://coordinator:6638."
+                                "caption": "For USB, use the Linux host device path, for example /dev/serial/by-id/…. For a network coordinator, use tcp://coordinator:6638."
                             }
                         ],
-                        "validate": "return $DockerSetupAdapter === '' || trim($DockerSetupCoordinator) === '' ? 'Select the adapter type and enter the coordinator address.' : '';"
+                        "validate": "return $SetupAdapter === '' || trim($SetupCoordinator) === '' ? 'Select the adapter type and enter the coordinator address.' : '';",
+                        "nextPage": "return $SetupMethod === 'native' ? 'native' : 'docker';"
                     },
                     {
+                        "name": "docker",
                         "caption": "Download Docker configuration",
+                        "nextPage": -1,
                         "items": [
                             {
                                 "type": "Label",
@@ -259,7 +278,23 @@
                                 "type": "Button",
                                 "caption": "Download Docker setup ZIP",
                                 "download": "zigbee2mqtt-docker.zip",
-                                "onClick": "echo Z2M_UIExportDockerSetup($id, $DockerSetupBroker, $DockerSetupBaseTopic, $DockerSetupAdapter, $DockerSetupCoordinator, $DockerSetupUsername, $DockerSetupPassword);"
+                                "onClick": "echo Z2M_UIExportDockerSetup($id, $SetupBroker, $SetupBaseTopic, $SetupAdapter, $SetupCoordinator, $SetupUsername, $SetupPassword);"
+                            }
+                        ]
+                    },
+                    {
+                        "name": "native",
+                        "caption": "Download the native Linux installer",
+                        "items": [
+                            {
+                                "type": "Label",
+                                "caption": "Extract the ZIP on the Debian or Ubuntu host and run sudo bash install.sh in the extracted folder. Keep the ZIP private if it contains MQTT credentials."
+                            },
+                            {
+                                "type": "Button",
+                                "caption": "Download native setup ZIP",
+                                "download": "zigbee2mqtt-native.zip",
+                                "onClick": "echo Z2M_UIExportNativeSetup($id, $SetupBroker, $SetupBaseTopic, $SetupAdapter, $SetupCoordinator, $SetupUsername, $SetupPassword);"
                             }
                         ]
                     }

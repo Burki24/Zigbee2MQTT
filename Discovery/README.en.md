@@ -7,7 +7,7 @@ Discovery finds Zigbee2MQTT installations through MQTT brokers and offers their 
 ## Requirements and installation
 
 - Symcon 9.1 or newer.
-- A running [Zigbee2MQTT](https://www.zigbee2mqtt.io) installation.
+- A running [Zigbee2MQTT](https://www.zigbee2mqtt.io) instance for automatic discovery. Use the setup wizard to prepare a fresh installation.
 - An MQTT broker: either a Symcon MQTT Server or an external broker such as Mosquitto.
 
 Create Discovery after installing the library from the Module Store. Discovery itself needs no initial configuration. For an already configured Symcon MQTT Client or Server, it searches through that existing connection. You can also enter an external broker manually.
@@ -23,11 +23,19 @@ Select a result and choose **Create**. Symcon creates the matching Configurator 
 
 ## Setting up Zigbee2MQTT with Docker
 
-Use **Set up Zigbee2MQTT with Docker** in Discovery for a fresh Zigbee2MQTT 2.x installation. Enter the MQTT broker URL as reachable from the container, a single-level base topic such as `zigbee2mqtt`, and any MQTT credentials Zigbee2MQTT needs. Select the coordinator's adapter type. Supply either a USB device path on the Linux Docker host, preferably `/dev/serial/by-id/...`, or the network coordinator's address, such as `tcp://coordinator:6638`.
+Open **Set up Zigbee2MQTT** in Discovery and select **Docker**. Enter the MQTT broker URL as reachable from the container, a single-level base topic such as `zigbee2mqtt`, and any MQTT credentials Zigbee2MQTT needs. Select the coordinator's adapter type. Supply either a USB device path on the Linux Docker host, preferably `/dev/serial/by-id/...`, or the network coordinator's address, such as `tcp://coordinator:6638`.
 
 Download `zigbee2mqtt-docker.zip` and extract it into a new folder on the Docker host. It contains `compose.yaml` and `data/configuration.yaml`. If you entered credentials, it also contains `data/secret.yaml` with the credentials in plain text. Keep the ZIP and this file private. The wizard does not save these credentials in Symcon.
 
 Run `docker compose up -d` in the new folder. Zigbee2MQTT reads the completed configuration at startup. Its frontend is accessible at `http://127.0.0.1:8080` on the Docker host. Once Zigbee2MQTT is online, refresh Discovery and create the matching Configurator.
+
+## Installing Zigbee2MQTT natively with systemd
+
+In **Set up Zigbee2MQTT**, choose **Native with systemd (Debian or Ubuntu)**. The installer requires a Debian or Ubuntu host with systemd running, a 64-bit CPU (amd64 or arm64), Internet access for installation, and a reachable MQTT broker. Enter the broker address, base topic, optional credentials, and USB or network coordinator.
+
+Extract `zigbee2mqtt-native.zip` on the Linux host and run `sudo bash install.sh` in the extracted directory. The installer sets up Zigbee2MQTT 2.14.3 with a dedicated Node.js runtime in `/opt/zigbee2mqtt` and enables `zigbee2mqtt.service` at boot. It protects existing installations at the destination paths. Zigbee2MQTT runs as the `zigbee2mqtt` system user and keeps configuration and runtime data in `/var/lib/zigbee2mqtt`. If you entered MQTT credentials, the ZIP includes `data/secret.yaml`, which is installed as `/var/lib/zigbee2mqtt/secret.yaml`. Keep the ZIP private.
+
+The frontend is accessible locally on the Linux host at `http://127.0.0.1:8080`. Use `systemctl status zigbee2mqtt` to check the service and `journalctl -u zigbee2mqtt -n 50` to diagnose startup failures. Once Zigbee2MQTT is online, refresh Discovery.
 
 ## Manually specifying an external broker
 
