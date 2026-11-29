@@ -179,6 +179,54 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
         }
     }
 
+    /** Builds the download for the Docker setup wizard. */
+    public function UIExportDockerCompose(string $Broker, string $BaseTopic, string $Adapter, string $Coordinator): string
+    {
+        $broker = trim($Broker);
+        $baseTopic = trim($BaseTopic);
+        $coordinator = trim($Coordinator);
+
+        if (!$this->IsDockerSetupAddress($broker, ['mqtt', 'mqtts'])) {
+            return $this->Translate('Enter an MQTT broker address such as mqtt://broker:1883. Enter credentials during Zigbee2MQTT onboarding.');
+        }
+        if (str_starts_with($baseTopic, '$') || preg_match('~\A[^/+#\p{C}\p{Z}]+\z~u', $baseTopic) !== 1) {
+            return $this->Translate('Enter a single MQTT topic level without wildcards, such as zigbee2mqtt.');
+        }
+        if (!\in_array($Adapter, ['zstack', 'ember', 'deconz', 'zigate', 'zboss'], true)) {
+            return $this->Translate('Select the coordinator adapter type.');
+        }
+
+        $usb = preg_match('~\A/dev/(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*\z~', $coordinator) === 1;
+        if (!$usb && !$this->IsDockerSetupAddress($coordinator, ['tcp'], true)) {
+            return $this->Translate('Enter a Linux device path under /dev or a network address such as tcp://coordinator:6638.');
+        }
+
+        // JSON strings are YAML double-quoted scalars. Compose still interpolates dollar signs in them.
+        $quote = static fn (string $value): string => json_encode(str_replace('$', '$$', $value), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        $lines = [
+            'services:',
+            '  zigbee2mqtt:',
+            '    image: ghcr.io/koenkk/zigbee2mqtt:2',
+            '    restart: unless-stopped',
+            '    volumes:',
+            '      - ./data:/app/data',
+            '    ports:',
+            '      - "127.0.0.1:8080:8080"',
+            '    environment:',
+            '      ZIGBEE2MQTT_CONFIG_MQTT_SERVER: ' . $quote($broker),
+            '      ZIGBEE2MQTT_CONFIG_MQTT_BASE_TOPIC: ' . $quote($baseTopic),
+            '      ZIGBEE2MQTT_CONFIG_SERIAL_ADAPTER: ' . $quote($Adapter),
+            '      ZIGBEE2MQTT_CONFIG_SERIAL_PORT: ' . $quote($usb ? '/dev/ttyACM0' : $coordinator),
+            '      ZIGBEE2MQTT_CONFIG_FRONTEND_ENABLED: "true"'
+        ];
+        if ($usb) {
+            $lines[] = '    devices:';
+            $lines[] = '      - ' . $quote($coordinator . ':/dev/ttyACM0');
+        }
+
+        return 'data:text/yaml;base64,' . base64_encode(implode("\n", $lines) . "\n");
+    }
+
     /**
      * GetConfigurationForm
      *
@@ -217,6 +265,20 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
     protected function ScanMqttServers(array $fallbackTopics = []): ?array
     {
         return $this->checkAllMqttServers($fallbackTopics);
+    }
+
+    private function IsDockerSetupAddress(string $address, array $schemes, bool $requirePort = false): bool
+    {
+        if (preg_match('~\A([a-z]+)://(\[[0-9a-fA-F:.]+\]|[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_.])?)(?::([0-9]{1,5}))?\z~', $address, $parts) !== 1
+            || !\in_array($parts[1], $schemes, true)) {
+            return false;
+        }
+
+        if (str_starts_with($parts[2], '[') && filter_var(substr($parts[2], 1, -1), FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
+            return false;
+        }
+
+        return isset($parts[3]) ? (int) $parts[3] >= 1 && (int) $parts[3] <= 65535 : !$requirePort;
     }
 
     /**

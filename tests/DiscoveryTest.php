@@ -28,6 +28,51 @@ class DiscoveryTest extends DumpInclude
         unset($GLOBALS['MQTT_RETAINED_MESSAGES']);
     }
 
+    public function testDockerSetupWizardDownloadsComposeForUsbAndNetworkCoordinators(): void
+    {
+        $discovery = $this->createMoveDiscovery([]);
+        $form = json_decode($discovery->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
+        $wizard = array_column($form['actions'], null, 'name')['DockerSetupWizard'];
+        $this->assertCount(3, $wizard['popup']['pages']);
+        $this->assertSame('compose.yaml', $wizard['popup']['pages'][2]['items'][1]['download']);
+        $this->assertStringContainsString('Z2M_UIExportDockerCompose', $wizard['popup']['pages'][2]['items'][1]['onClick']);
+
+        $prefix = 'data:text/yaml;base64,';
+        $usb = $discovery->UIExportDockerCompose('mqtt://broker:1883', 'lab$zigbee', 'zstack', '/dev/serial/by-id/usb-adapter');
+        $this->assertStringStartsWith($prefix, $usb);
+        $usb = base64_decode(substr($usb, strlen($prefix)), true);
+        $this->assertStringContainsString('image: ghcr.io/koenkk/zigbee2mqtt:2', $usb);
+        $this->assertStringContainsString('"lab$$zigbee"', $usb);
+        $this->assertStringContainsString('"/dev/serial/by-id/usb-adapter:/dev/ttyACM0"', $usb);
+        $this->assertStringContainsString('ZIGBEE2MQTT_CONFIG_SERIAL_PORT: "/dev/ttyACM0"', $usb);
+
+        $network = $discovery->UIExportDockerCompose('mqtts://[fd00::10]:8883', 'zigbee2mqtt', 'ember', 'tcp://coordinator:6638');
+        $this->assertStringStartsWith($prefix, $network);
+        $network = base64_decode(substr($network, strlen($prefix)), true);
+        $this->assertStringContainsString('"mqtts://[fd00::10]:8883"', $network);
+        $this->assertStringContainsString('"tcp://coordinator:6638"', $network);
+        $this->assertStringNotContainsString('devices:', $network);
+    }
+
+    public function testDockerSetupRejectsInvalidAndSecretBearingInputs(): void
+    {
+        $discovery = $this->createMoveDiscovery([]);
+        foreach ([
+            ['mqtt://user:secret@broker', 'zigbee2mqtt', 'ember', 'tcp://coordinator:6638'],
+            ['mqtt://broker:1883extra', 'zigbee2mqtt', 'ember', 'tcp://coordinator:6638'],
+            ['mqtt://broker', 'zigbee/#', 'ember', 'tcp://coordinator:6638'],
+            ['mqtt://broker', 'zigbee2mqtt', '', 'tcp://coordinator:6638'],
+            ['mqtt://broker', 'zigbee2mqtt', 'ember', 'tcp://coordinator'],
+            ['mqtt://broker', 'zigbee2mqtt', 'ember', '/dev/../other'],
+            ['mqtt://broker', 'zigbee2mqtt', 'ember', '/dev/ttyACM0:/etc']
+        ] as $input) {
+            $result = $discovery->UIExportDockerCompose(...$input);
+            $this->assertNotSame('', $result);
+            $this->assertStringNotContainsString('data:', $result);
+            $this->assertStringNotContainsString('secret', $result);
+        }
+    }
+
     public function testExplicitMoveOptionReusesWronglyConnectedAndDisconnectedConfigurators(): void
     {
         foreach ([true, false] as $connected) {

@@ -159,6 +159,101 @@
             }
         },
         {
+            "type": "PopupButton",
+            "name": "DockerSetupWizard",
+            "caption": "Set up Zigbee2MQTT with Docker",
+            "popup": {
+                "caption": "Set up Zigbee2MQTT with Docker",
+                "closeCaption": "Close",
+                "pages": [
+                    {
+                        "caption": "MQTT connection",
+                        "items": [
+                            {
+                                "type": "ValidationTextBox",
+                                "name": "DockerSetupBroker",
+                                "caption": "Broker address (mqtt:// or mqtts://)"
+                            },
+                            {
+                                "type": "ValidationTextBox",
+                                "name": "DockerSetupBaseTopic",
+                                "caption": "MQTT Base Topic",
+                                "value": "zigbee2mqtt"
+                            },
+                            {
+                                "type": "Label",
+                                "caption": "Use an address the Docker container can reach. Enter MQTT credentials in Zigbee2MQTT onboarding."
+                            }
+                        ],
+                        "validate": "return trim($DockerSetupBroker) === '' || trim($DockerSetupBaseTopic) === '' ? 'Enter the broker address and base topic.' : '';"
+                    },
+                    {
+                        "caption": "Zigbee coordinator",
+                        "items": [
+                            {
+                                "type": "Select",
+                                "name": "DockerSetupAdapter",
+                                "caption": "Coordinator adapter type",
+                                "value": "",
+                                "options": [
+                                    {
+                                        "caption": "Select adapter type",
+                                        "value": ""
+                                    },
+                                    {
+                                        "caption": "Z-Stack (zstack)",
+                                        "value": "zstack"
+                                    },
+                                    {
+                                        "caption": "Ember (ember)",
+                                        "value": "ember"
+                                    },
+                                    {
+                                        "caption": "deCONZ (deconz)",
+                                        "value": "deconz"
+                                    },
+                                    {
+                                        "caption": "ZiGate (zigate)",
+                                        "value": "zigate"
+                                    },
+                                    {
+                                        "caption": "ZBOSS (zboss)",
+                                        "value": "zboss"
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "ValidationTextBox",
+                                "name": "DockerSetupCoordinator",
+                                "caption": "Coordinator device path or TCP address"
+                            },
+                            {
+                                "type": "Label",
+                                "caption": "For USB, use the Linux Docker host device path, for example /dev/serial/by-id/…. For a network coordinator, use tcp://coordinator:6638."
+                            }
+                        ],
+                        "validate": "return $DockerSetupAdapter === '' || trim($DockerSetupCoordinator) === '' ? 'Select the adapter type and enter the coordinator address.' : '';"
+                    },
+                    {
+                        "caption": "Download Docker configuration",
+                        "items": [
+                            {
+                                "type": "Label",
+                                "caption": "Save compose.yaml in a new folder on the Docker host, run docker compose up -d there, then open http://127.0.0.1:8080 on that host for onboarding.",
+                                "link": false
+                            },
+                            {
+                                "type": "Button",
+                                "caption": "Download compose.yaml",
+                                "download": "compose.yaml",
+                                "onClick": "echo Z2M_UIExportDockerCompose($id, $DockerSetupBroker, $DockerSetupBaseTopic, $DockerSetupAdapter, $DockerSetupCoordinator);"
+                            }
+                        ]
+                    }
+                ]
+            }
+        },
+        {
             "type": "Label",
             "caption": "Donations"
         },

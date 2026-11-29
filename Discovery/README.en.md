@@ -21,6 +21,12 @@ The form immediately displays the most recently cached results. If the cache is 
 
 Select a result and choose **Create**. Symcon creates the matching Configurator and, when required for a manually entered external broker, an MQTT Client and Client Socket. Creation requires your use of the normal configurator controls. **Configure** opens the existing Configurator for the next setup steps.
 
+## Setting up Zigbee2MQTT with Docker
+
+Use **Set up Zigbee2MQTT with Docker** in Discovery for a fresh Zigbee2MQTT 2.x installation. Enter the MQTT broker URL as reachable from the container, a single-level base topic such as `zigbee2mqtt`, and the coordinator's adapter type. Supply either a USB device path on the Linux Docker host, preferably `/dev/serial/by-id/...`, or the network coordinator's address, such as `tcp://coordinator:6638`. Enter any MQTT credentials in Zigbee2MQTT's own onboarding.
+
+Save `compose.yaml` in a new folder on the Docker host, then run `docker compose up -d` in that folder. Zigbee2MQTT keeps its data in `./data`. Open `http://127.0.0.1:8080` on the Docker host or forward that port from a trusted workstation, then finish onboarding. Once Zigbee2MQTT is online, refresh Discovery and create the matching Configurator.
+
 ## Manually specifying an external broker
 
 Enter the broker URL and, if needed, username and password. Empty credentials are appropriate only if the broker permits anonymous access.

@@ -16,6 +16,7 @@ Mit dieser Instanz werden alle mit MQTT-Brokern(Servern) verbundenen Zigbee2MQTT
 - [1. Voraussetzungen](#1-voraussetzungen)
 - [2. Software-Installation](#2-software-installation)
 - [3. Verwendung der Instanzen](#3-verwendung-der-instanzen)
+  - [Zigbee2MQTT mit Docker einrichten](#zigbee2mqtt-mit-docker-einrichten)
 - [4. Statusvariablen](#4-statusvariablen)
 - [5. PHP-Funktionsreferenz](#5-php-funktionsreferenz)
 - [6. Aktionen](#6-aktionen)
@@ -59,6 +60,12 @@ Wird eine Zeile selektiert und die Schaltfläche `Erstellen` betätigt, so wird 
 Über den Button `Konfigurieren` wird die weitere Konfiguration in der [Konfigurator](../Configurator/README.md)-Instanz fortgesetzt.  
 
 Bei einem Umzug auf eine andere MQTT-Verbindung kann unter **Vorhandenen Konfigurator wiederverwenden (optional)** ein vorhandener Konfigurator mit gleichem Basistopic für ein gefundenes Ziel ausgewählt werden. Das gilt auch für Konfiguratoren ohne Verbindung. Die Liste bietet anschließend dessen Konfiguration für das gewählte Ziel an. Erst das bewusste Übernehmen dieser Konfiguration führt den Umzug aus; die Auswahl allein ändert keine Verbindung. Bereits passend verbundene Konfiguratoren bleiben ihrer MQTT-Verbindung zugeordnet. Bei mehreren möglichen Quellen oder Zielen muss die gewünschte Kombination ausdrücklich ausgewählt werden.
+
+### Zigbee2MQTT mit Docker einrichten
+
+Öffnen Sie in der Discovery **Zigbee2MQTT mit Docker einrichten**, um eine neue Zigbee2MQTT-2.x-Installation vorzubereiten. Geben Sie die aus dem Container erreichbare MQTT-Broker-Adresse, ein einteiliges Basistopic wie `zigbee2mqtt` und den Adaptertyp des Koordinators an. Für USB verwenden Sie den Gerätepfad auf dem Linux-Docker-Host, vorzugsweise `/dev/serial/by-id/...`. Für einen Netzwerkkoordinator geben Sie eine Adresse wie `tcp://koordinator:6638` ein. MQTT-Zugangsdaten tragen Sie bei der Ersteinrichtung in Zigbee2MQTT ein.
+
+Speichern Sie `compose.yaml` in einem neuen Ordner auf dem Docker-Host und führen Sie dort `docker compose up -d` aus. Zigbee2MQTT speichert seine Daten in `./data`. Rufen Sie auf dem Docker-Host `http://127.0.0.1:8080` auf oder leiten Sie den Port zu Ihrem Arbeitsplatzrechner weiter. Sobald die Ersteinrichtung abgeschlossen und Zigbee2MQTT online ist, aktualisieren Sie die Discovery und erstellen den passenden Konfigurator.
 
 ## 4. Statusvariablen
 
