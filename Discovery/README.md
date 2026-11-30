@@ -78,7 +78,7 @@ Entpacken Sie `zigbee2mqtt-native.zip` auf dem Linux-Host und führen Sie im ent
 
 Das Frontend ist lokal auf dem Linux-Host unter `http://127.0.0.1:8080` erreichbar. Mit `systemctl status zigbee2mqtt` prüfen Sie den Dienst. Bei Startproblemen zeigt `journalctl -u zigbee2mqtt -n 50` das Protokoll. Sobald Zigbee2MQTT online ist, aktualisieren Sie die Discovery.
 
-Für Stable-Updates aus der [Bridge-Wartung](../Bridge/README.md#56-zigbee2mqtt-wartung) führen Sie im entpackten nativen ZIP einmal `sudo bash enable-updates.sh` auf dem Linux-Host aus. Das geht auch mit einer vorhandenen Installation aus dem Assistenten. Der Befehl richtet den Wartungsdienst ein und zeigt den Schlüssel zur Eingabe in Symcon an.
+Für Stable-Updates und den Wechsel zwischen Stable und Dev aus der [Bridge-Wartung](../Bridge/README.md#56-zigbee2mqtt-wartung) führen Sie im entpackten nativen ZIP `sudo bash enable-updates.sh` auf dem Linux-Host aus. Bei einem bereits eingerichteten Wartungsdienst führen Sie den Befehl aus dem aktuellen ZIP erneut aus. Der Befehl zeigt den Wartungsschlüssel zur Eingabe in Symcon an. Ein vorhandener Schlüssel wird weiterverwendet.
 
 ## 4. Statusvariablen
 

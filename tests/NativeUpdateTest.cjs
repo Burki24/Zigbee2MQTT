@@ -31,3 +31,24 @@ test('stable versions are compared by numeric components', () => {
     assert.ok(compareVersions('2.9.14', '2.14.3') < 0);
     assert.equal(compareVersions('2.14.3', '2.14.3'), 0);
 });
+
+test('native channel requests bind a Dev commit or the exact Stable backup', () => {
+    const key = 'a'.repeat(64);
+    const now = 1_800_000_000;
+    const id = 'b'.repeat(32);
+    const request = (action, target) => ({
+        id, expires: now + 60, target,
+        signature: createHmac('sha256', key).update(['request', 'fixture', action, id, now + 60, target].join('\n')).digest('hex')
+    });
+    const commit = 'c'.repeat(40);
+    const backup = '2.14.3@' + id;
+    for (const action of ['check-dev', 'check-restore']) {
+        assert.equal(authenticate(key, 'fixture', action, request(action, ''), now), true);
+        assert.equal(authenticate(key, 'fixture', action, request(action, commit), now), false);
+    }
+    assert.equal(authenticate(key, 'fixture', 'apply-dev', request('apply-dev', commit), now), true);
+    assert.equal(authenticate(key, 'fixture', 'apply-dev', request('apply-dev', 'dev'), now), false);
+    assert.equal(authenticate(key, 'fixture', 'apply-restore', request('apply-restore', backup), now), true);
+    assert.equal(authenticate(key, 'fixture', 'apply-restore', request('apply-restore', '2.14.3'), now), false);
+    assert.equal(authenticate(key, 'fixture', 'apply-restore', request('apply-dev', commit), now), false);
+});

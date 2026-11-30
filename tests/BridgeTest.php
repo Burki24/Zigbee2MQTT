@@ -439,6 +439,76 @@ class BridgeTest extends TestCase
         $this->assertSame([], $bridge->NativeStableJob);
     }
 
+    public function testNativeChannelChangesConfirmTheExactCommitAndStableBackup(): void
+    {
+        $form = json_decode(file_get_contents(__DIR__ . '/../Bridge/form.json'), true, 512, JSON_THROW_ON_ERROR);
+        $key = str_repeat('a', 64);
+        $commit = str_repeat('b', 40);
+        $backup = '2.14.3@' . str_repeat('c', 32);
+        $id = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
+        $bridge = new class($id) extends Zigbee2MQTTBridge {
+            public array $sent = [];
+            public string $installed;
+            public string $target;
+
+            protected function SendSensitiveData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
+            {
+                $this->sent[] = [$Topic, $Payload, $Timeout];
+                if ($Timeout === 0) {
+                    return true;
+                }
+                return $this->response(basename($Topic), $Payload['id'], 'available', $this->installed);
+            }
+
+            public function response(string $action, string $id, string $status, string $installed): array
+            {
+                $payload = ['id' => $id, 'status' => $status, 'installed' => $installed, 'target' => $this->target];
+                $payload['signature'] = hash_hmac('sha256', implode("\n", ['response', 'native-fixture', $action, $id, $status, $installed, $this->target]), str_repeat('a', 64));
+                return $payload;
+            }
+        };
+        $bridge->Create();
+        $bridge->SetProperty('MQTTBaseTopic', 'native-fixture');
+        $bridge->ApplyChanges();
+        $cases = [
+            ['dev', 'NativeDevWizard', 'NativeDevOfferID', '2.14.3', '2.14.3-dev', $commit, 'Dev commit ' . $commit, 'was started'],
+            ['restore', 'NativeRestoreWizard', 'NativeRestoreOfferID', '2.14.3-dev', '2.14.3', $backup, 'Changes such as paired devices', 'were restored']
+        ];
+        foreach ($cases as [$operation, $wizard, $offerField, $installed, $started, $target, $confirmation, $success]) {
+            $pages = $this->findFormField($form, $wizard)['popup']['pages'];
+            $this->assertStringContainsString('UICheckNativeUpdate', $pages[0]['validate']);
+            $this->assertArrayNotHasKey('onConfirm', $pages[0]);
+            $this->assertStringContainsString($offerField, $pages[1]['onConfirm']);
+
+            $bridge->sent = [];
+            $bridge->installed = $installed;
+            $bridge->target = $target;
+            $this->assertSame('', $bridge->UICheckNativeUpdate($key, $operation));
+            $this->assertSame('/bridge/symcon-native-update/request/check-' . $operation, $bridge->sent[0][0]);
+            $this->assertCount(1, $bridge->sent);
+            $items = $bridge->UIGetNativeUpdateItems($operation);
+            $this->assertStringContainsString($confirmation, $items[0]['caption']);
+            $this->assertSame($offerField, $items[1]['name']);
+            $offer = $items[1]['value'];
+            $bridge->UIConfirmNativeUpdate($key, $offer, 'update');
+            $this->assertCount(1, $bridge->sent);
+            $this->assertStringContainsString('requested', $bridge->UIConfirmNativeUpdate($key, $offer, $operation));
+            $bridge->UIConfirmNativeUpdate($key, $offer, $operation);
+            $this->assertCount(2, $bridge->sent);
+            [$topic, $request, $timeout] = $bridge->sent[1];
+            $this->assertSame('/bridge/symcon-native-update/request/apply-' . $operation, $topic);
+            $this->assertSame($target, $request['target']);
+            $this->assertSame(0, $timeout);
+
+            $bridge->ReceiveData(json_encode([
+                'Topic'   => 'native-fixture/bridge/symcon-native-update/response/apply-' . $operation,
+                'Payload' => json_encode($bridge->response('apply-' . $operation, $request['id'], 'updated', $started), JSON_THROW_ON_ERROR)
+            ], JSON_THROW_ON_ERROR));
+            $this->assertStringContainsString($success, $bridge->NativeStableStatus);
+            $this->assertSame([], $bridge->NativeStableJob);
+        }
+    }
+
     public function testConfigurationFormShowsCompactReadOnlyVariableMaintenanceOverview(): void
     {
         $form = json_decode(file_get_contents(__DIR__ . '/../Bridge/form.json'), true);

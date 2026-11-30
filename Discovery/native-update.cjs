@@ -8,8 +8,14 @@ const path = require('node:path');
 
 const app = '/opt/zigbee2mqtt/app';
 const releaseURL = 'https://api.github.com/repos/Koenkk/zigbee2mqtt/releases/latest';
+const devURL = 'https://api.github.com/repos/Koenkk/zigbee2mqtt/branches/dev';
 const socketPath = '/run/zigbee2mqtt-symcon-update.sock';
 const versionPattern = /^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}(?![\s\S])/;
+const devVersionPattern = /^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}-dev(?![\s\S])/;
+const commitPattern = /^[a-f0-9]{40}(?![\s\S])/;
+const restorePattern = /^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}@[a-f0-9]{32}(?![\s\S])/;
+const checkActions = new Set(['check', 'check-dev', 'check-restore']);
+const applyTargets = new Map([['apply', versionPattern], ['apply-dev', commitPattern], ['apply-restore', restorePattern]]);
 const finalStatuses = new Set(['updated', 'rolled-back', 'rollback-failed', 'busy', 'failed']);
 
 function sign(key, fields) {
@@ -17,10 +23,11 @@ function sign(key, fields) {
 }
 
 function authenticate(key, base, action, request, now = Math.floor(Date.now() / 1000)) {
-    if (!['check', 'apply'].includes(action) || !request
+    if (!request
         || typeof request.id !== 'string' || request.id.length !== 32 || !/^[a-f0-9]{32}$/.test(request.id)
         || !Number.isSafeInteger(request.expires) || request.expires < now || request.expires > now + 120
-        || typeof request.target !== 'string' || (action === 'check' ? request.target !== '' : !versionPattern.test(request.target))
+        || typeof request.target !== 'string'
+        || !(checkActions.has(action) ? request.target === '' : applyTargets.get(action)?.test(request.target))
         || typeof request.signature !== 'string' || request.signature.length !== 64 || !/^[a-f0-9]{64}$/.test(request.signature)) {
         return false;
     }
@@ -39,16 +46,20 @@ function compareVersions(left, right) {
     return 0;
 }
 
-async function latestStable() {
-    const response = await fetch(releaseURL, {
+async function fetchUpstream(url) {
+    const response = await fetch(url, {
         headers: {Accept: 'application/vnd.github+json', 'User-Agent': 'Symcon-Zigbee2MQTT-Maintenance'},
         redirect: 'error',
         signal: AbortSignal.timeout(5000)
     });
     if (!response.ok) {
-        throw new Error('Stable release lookup failed');
+        throw new Error('Zigbee2MQTT upstream lookup failed');
     }
-    const release = await response.json();
+    return response.json();
+}
+
+async function latestStable() {
+    const release = await fetchUpstream(releaseURL);
     if (release.draft !== false || release.prerelease !== false
         || typeof release.tag_name !== 'string' || !versionPattern.test(release.tag_name)) {
         throw new Error('Invalid stable release');
@@ -56,12 +67,41 @@ async function latestStable() {
     return release.tag_name;
 }
 
-function applyStable(version) {
+async function checkTarget(action, current) {
+    const stable = versionPattern.test(current);
+    if (action === 'check-restore') {
+        if (stable) {
+            return ['wrong-channel', ''];
+        }
+        try {
+            const backup = readFileSync(path.join(__dirname, 'stable-restore'), 'utf8').trim();
+            return restorePattern.test(backup) ? ['available', backup] : ['no-restore', ''];
+        } catch (error) {
+            if (error.code !== 'ENOENT') throw error;
+            return ['no-restore', ''];
+        }
+    }
+    if (!stable) {
+        return ['wrong-channel', ''];
+    }
+    if (action === 'check-dev') {
+        const branch = await fetchUpstream(devURL);
+        if (branch.name !== 'dev' || typeof branch.commit?.sha !== 'string' || !commitPattern.test(branch.commit.sha)) {
+            throw new Error('Invalid Zigbee2MQTT Dev branch');
+        }
+        return ['available', branch.commit.sha];
+    }
+    const latest = await latestStable();
+    return [compareVersions(latest, current) > 0 ? 'available' : 'current', latest];
+}
+
+function applyUpdate(action, target) {
+    const command = action === 'apply' ? target : action + ':' + target;
     return new Promise((resolve) => {
         const socket = net.connect(socketPath);
         let result = '';
         socket.setEncoding('utf8');
-        socket.on('connect', () => socket.write(version + '\n'));
+        socket.on('connect', () => socket.write(command + '\n'));
         socket.on('data', (data) => {
             result += data;
             if (result.length > 64 || result.includes('\n')) {
@@ -77,8 +117,8 @@ function applyStable(version) {
 
 function installedVersion() {
     const version = JSON.parse(readFileSync(path.join(app, 'package.json'), 'utf8')).version;
-    if (typeof version !== 'string' || !versionPattern.test(version)) {
-        throw new Error('The installed Zigbee2MQTT version is not stable');
+    if (typeof version !== 'string' || (!versionPattern.test(version) && !devVersionPattern.test(version))) {
+        throw new Error('Unrecognized installed Zigbee2MQTT version');
     }
     return version;
 }
@@ -112,13 +152,14 @@ function main() {
     }
     const client = mqtt.connect(settings.server, options);
     let updating = false;
-    client.on('connect', () => client.subscribe([topic + '/request/check', topic + '/request/apply']));
+    const requestTopics = [...checkActions, ...applyTargets.keys()].map((action) => topic + '/request/' + action);
+    client.on('connect', () => client.subscribe(requestTopics));
     client.on('error', () => process.stderr.write('The native maintenance listener could not connect to MQTT.\n'));
 
     function reply(action, request, status, installed = '', target = request.target) {
         const response = {id: request.id, status, installed, target};
         response.signature = sign(key, ['response', base, action, response.id, status, installed, target]);
-        if (action === 'check') {
+        if (checkActions.has(action)) {
             response.transaction = request.transaction;
         }
         client.publish(topic + '/response/' + action, JSON.stringify(response), {qos: 1, retain: false});
@@ -128,7 +169,7 @@ function main() {
         if (packet.retain || payload.length > 1024) {
             return;
         }
-        const action = receivedTopic === topic + '/request/check' ? 'check' : 'apply';
+        const action = receivedTopic.slice((topic + '/request/').length);
         let request;
         try {
             request = JSON.parse(payload.toString());
@@ -136,19 +177,19 @@ function main() {
             return;
         }
         if (receivedTopic !== topic + '/request/' + action || !authenticate(key, base, action, request)
-            || (action === 'check' && !Number.isSafeInteger(request.transaction))) {
+            || (checkActions.has(action) && !Number.isSafeInteger(request.transaction))) {
             return;
         }
 
-        if (action === 'check') {
+        if (checkActions.has(action)) {
             if (updating) {
                 reply(action, request, 'busy');
                 return;
             }
             try {
                 const current = installedVersion();
-                const latest = await latestStable();
-                reply(action, request, compareVersions(latest, current) > 0 ? 'available' : 'current', current, latest);
+                const [status, target] = await checkTarget(action, current);
+                reply(action, request, status, current, target);
             } catch {
                 reply(action, request, 'failed');
             }
@@ -169,7 +210,7 @@ function main() {
         updating = true;
         try {
             reply(action, request, 'running');
-            const status = await applyStable(request.target);
+            const status = await applyUpdate(action, request.target);
             let current = '';
             try {
                 current = installedVersion();

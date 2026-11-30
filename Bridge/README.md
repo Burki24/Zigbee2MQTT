@@ -187,6 +187,10 @@ Für die [native systemd-Installation](../Discovery/README.md#zigbee2mqtt-nativ-
 
 Der Host baut die Zielversion vor der Unterbrechung des Dienstes und legt vor dem Wechsel eine Kopie der bisherigen Anwendung und des Datenordners unter `/opt/zigbee2mqtt/symcon-backups` ab. Startet die neue Version nicht, versucht der Host, die vorige Version samt Daten wiederherzustellen. Den Zustand zeigt die Bridge an. Details stehen in `journalctl -u 'zigbee2mqtt-symcon-worker@*'` auf dem Linux-Host.
 
+Über **Native Installation auf Dev umstellen** zeigt die Bridge die Stable-Version und den konkreten Commit aus dem offiziellen Dev-Zweig an. Der Host baut nach dem abschließenden **OK** genau diesen Stand. Wenn der Dev-Zweig vor dem Abruf inzwischen weitergelaufen ist, prüfen und bestätigen Sie den neuen Commit. Die bisherige Stable-Anwendung und ihr Datenstand bleiben für die Rückkehr gesichert.
+
+**Native Stable-Installation wiederherstellen** zeigt die gesicherte Stable-Version und stellt sie samt Datenstand nach dem abschließenden **OK** wieder her. Änderungen an Geräten, Gruppen oder Einstellungen während der Dev-Nutzung sind danach im aktiven Datenstand nicht mehr enthalten. Der Host sichert den Dev-Datenstand vorher separat. Die Wiederherstellung steht auch zur Verfügung, wenn der Dev-Dienst ausgefallen ist und der Wartungsdienst weiterhin über MQTT erreichbar ist.
+
 #### 5.6.1 Backup
 
 Über **Backup-Datei erstellen** wird ein Backup des Zigbee2MQTT-Datenordners erstellt und als ZIP-Datei auf dem Symcon-Server gespeichert. Bei großen Datenordnern kann die Erstellung bis zu fünf Minuten dauern.
