@@ -84,7 +84,8 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 chmod 0755 "$stage"
-install -d -m 0755 "$stage/install/node"
+# uutils install applies the umask to implicit parent directories.
+install -d -m 0755 "$stage/install" "$stage/install/node"
 install -d -o "$service_user" -g "$service_user" -m 0700 "$stage/build"
 
 node_archive="node-v$node_version-linux-$node_arch.tar.xz"
