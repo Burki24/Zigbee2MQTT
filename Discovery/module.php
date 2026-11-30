@@ -293,6 +293,13 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
             }
             // The validated Linux /dev path cannot contain shell quotes or line breaks.
             $files = ['install.sh' => str_replace('@USB_DEVICE@', $setup['usbDevice'], str_replace("\r\n", "\n", $installer))];
+            foreach (['enable-updates.sh', 'native-update.cjs', 'apply-update.sh'] as $filename) {
+                $file = file_get_contents(__DIR__ . '/' . $filename);
+                if ($file === false) {
+                    return $this->Translate('The native installer is unavailable.');
+                }
+                $files[$filename] = str_replace("\r\n", "\n", $file);
+            }
         } else {
             $files = ['compose.yaml' => $this->BuildDockerCompose($setup['usbDevice'])];
         }

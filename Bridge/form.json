@@ -1062,6 +1062,37 @@
                         },
                         {
                             "type": "Label",
+                            "name": "NativeStableStatus",
+                            "caption": "Enable native maintenance on the Linux host before checking for a stable update."
+                        },
+                        {
+                            "type": "PopupButton",
+                            "name": "NativeStableUpdateWizard",
+                            "caption": "Check for a native stable update",
+                            "popup": {
+                                "caption": "Update native Zigbee2MQTT",
+                                "pages": [
+                                    {
+                                        "caption": "Check stable release",
+                                        "items": [
+                                            {
+                                                "type": "PasswordTextBox",
+                                                "name": "NativeStableKey",
+                                                "caption": "Linux host maintenance key"
+                                            }
+                                        ],
+                                        "validate": "return Z2M_UICheckNativeStableUpdate($id, $NativeStableKey);"
+                                    },
+                                    {
+                                        "caption": "Confirm stable update",
+                                        "items": "return Z2M_UIGetNativeStableUpdateItems($id);",
+                                        "onConfirm": "echo Z2M_UIConfirmNativeStableUpdate($id, $NativeStableKey, $NativeStableOfferID ?? '');"
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "type": "Label",
                             "caption": "Send a Zigbee 3.0 install code once or store it locally for later reuse. Only the install code is sent to Zigbee2MQTT."
                         },
                         {

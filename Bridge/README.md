@@ -183,6 +183,10 @@ Bei OTA-fähigen Geräten bleiben stabile Update-Metadaten wie installierte Vers
 
 Der unter **Erweiterte Administration** einsortierte Bereich **Zigbee2MQTT-Wartung** stellt Werkzeuge für administrative Aufgaben bereit. Backups werden als ZIP-Datei auf dem Symcon-Server gespeichert. Zusätzlich können Zigbee-3.0-Install-Codes gesendet, Touchlink-Scan, Identify sowie Factory-Reset ausgeführt und dokumentierte Zigbee2MQTT-Expertenaktionen an `bridge/request/action` gesendet werden.
 
+Für die [native systemd-Installation](../Discovery/README.md#zigbee2mqtt-nativ-mit-systemd-installieren) richtet `sudo bash enable-updates.sh` den optionalen Wartungsdienst auf dem Linux-Host ein. Öffnen Sie **Auf natives Stable-Update prüfen**, geben Sie den vom Host ausgegebenen Wartungsschlüssel ein und prüfen Sie die vorgeschlagene Version. Erst **OK** auf der Bestätigungsseite erteilt den Update-Auftrag. Der Host akzeptiert nur eine neuere offizielle Stable-Version. Der Schlüssel wird für die Anfrage verwendet und sollte vertraulich bleiben.
+
+Der Host baut die Zielversion vor der Unterbrechung des Dienstes und legt vor dem Wechsel eine Kopie der bisherigen Anwendung und des Datenordners unter `/opt/zigbee2mqtt/symcon-backups` ab. Startet die neue Version nicht, versucht der Host, die vorige Version samt Daten wiederherzustellen. Den Zustand zeigt die Bridge an. Details stehen in `journalctl -u 'zigbee2mqtt-symcon-worker@*'` auf dem Linux-Host.
+
 #### 5.6.1 Backup
 
 Über **Backup-Datei erstellen** wird ein Backup des Zigbee2MQTT-Datenordners erstellt und als ZIP-Datei auf dem Symcon-Server gespeichert. Bei großen Datenordnern kann die Erstellung bis zu fünf Minuten dauern.

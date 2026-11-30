@@ -20,6 +20,7 @@ require_once __DIR__ . '/Helper/BridgeOTACommandHelper.php';
 require_once __DIR__ . '/Helper/BridgeOTAFormHelper.php';
 require_once __DIR__ . '/Helper/BridgeDeviceCommandHelper.php';
 require_once __DIR__ . '/Helper/BridgeDiagnosticHelper.php';
+require_once __DIR__ . '/Helper/BridgeNativeUpdateHelper.php';
 
 /**
  * Repräsentiert und verwaltet die zentrale Zigbee2MQTT-Bridge in Symcon.
@@ -66,6 +67,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
     use BridgeOTAFormHelper;
     use BridgeDeviceCommandHelper;
     use BridgeDiagnosticHelper;
+    use BridgeNativeUpdateHelper;
     use \Zigbee2MQTT\BufferHelper;
     use \Zigbee2MQTT\InstanceConnectionHelper;
     use \Zigbee2MQTT\Semaphore;
@@ -158,6 +160,9 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $this->TraceHelperCall('MQTTHelper', 'ClearTransactionData', fn (): mixed => $this->ClearTransactionData());
         $this->ConfigPermitJoin = false;
         $this->PermitJoinTarget = '';
+        $this->NativeStableOffer = [];
+        $this->NativeStableJob = [];
+        $this->NativeStableStatus = '';
 
         $this->TraceHelperCall(
             'BridgePairingHelper',
@@ -669,6 +674,11 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $this->SendLimitedDebug('MQTT Payload', $payloadJson, 0);
         $Payload = json_decode($payloadJson, true);
         switch ($Topic) {
+            case 'symcon-native-update':
+                if (\is_array($Payload) && !($Buffer['Retain'] ?? false)) {
+                    $this->ReceiveNativeStableUpdate($Payload, $ReceiveTopic, $BaseTopic);
+                }
+                break;
             case 'logging':
                 if (\is_array($Payload)) {
                     $this->TraceHelperCall(
@@ -874,6 +884,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $this->SetBridgeFormField($Form, 'InstallExtension', 'caption', $this->Translate($current ? 'Symcon-Extension is up-to-date' : 'Install or upgrade Symcon-Extension'));
         $this->SetBridgeFormField($Form, 'BridgeVersions', 'caption', $this->BuildBridgeVersionSummary());
         $this->SetBridgeFormField($Form, 'BridgeConnectionStatus', 'caption', $this->BuildBridgeConnectionStatus());
+        $this->SetBridgeFormField($Form, 'NativeStableStatus', 'caption', $this->BuildNativeStableStatus());
         if ($this->ConfigLastSeen == 'epoch') {
             $this->SetBridgeFormField($Form, 'SetLastSeen', 'enabled', false);
             $this->SetBridgeFormField($Form, 'SetLastSeen', 'caption', $this->Translate('last_seen setting is correct'));

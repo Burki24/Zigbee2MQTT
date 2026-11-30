@@ -37,6 +37,8 @@ Extract `zigbee2mqtt-native.zip` on the Linux host and run `sudo bash install.sh
 
 The frontend is accessible locally on the Linux host at `http://127.0.0.1:8080`. Use `systemctl status zigbee2mqtt` to check the service and `journalctl -u zigbee2mqtt -n 50` to diagnose startup failures. Once Zigbee2MQTT is online, refresh Discovery.
 
+To enable stable updates from [Bridge maintenance](../Bridge/README.en.md), run `sudo bash enable-updates.sh` once from the extracted native ZIP on the Linux host. This also works for an existing installation created by the wizard. The command sets up the maintenance listener and prints the key to enter in Symcon.
+
 ## Manually specifying an external broker
 
 Enter the broker URL and, if needed, username and password. Empty credentials are appropriate only if the broker permits anonymous access.

@@ -107,7 +107,7 @@ class DiscoveryTest extends DumpInclude
 
         $usbDevice = '/dev/serial/by-id/usb-adapter';
         $files = $this->readDockerSetupZip($discovery->UIExportNativeSetup('mqtt://broker:1883', 'zigbee2mqtt', 'zstack', $usbDevice, 'test-user', 'test-secret'));
-        $this->assertSame(['data/configuration.yaml', 'data/secret.yaml', 'install.sh'], array_keys($files));
+        $this->assertSame(['apply-update.sh', 'data/configuration.yaml', 'data/secret.yaml', 'enable-updates.sh', 'install.sh', 'native-update.cjs'], array_keys($files));
         $this->assertStringContainsString('port: "' . $usbDevice . '"', $files['data/configuration.yaml']);
         $this->assertStringContainsString('host: "127.0.0.1"', $files['data/configuration.yaml']);
         $this->assertStringContainsString('password: "!secret.yaml password"', $files['data/configuration.yaml']);
@@ -115,9 +115,10 @@ class DiscoveryTest extends DumpInclude
         $this->assertStringContainsString("usb_device='$usbDevice'", $files['install.sh']);
         $this->assertStringNotContainsString('test-secret', $files['install.sh']);
         $this->assertStringNotContainsString("\r", $files['install.sh']);
+        $this->assertStringNotContainsString('test-secret', $files['native-update.cjs']);
 
         $files = $this->readDockerSetupZip($discovery->UIExportNativeSetup('mqtts://broker:8883', 'zigbee2mqtt', 'ember', 'tcp://coordinator:6638'));
-        $this->assertSame(['data/configuration.yaml', 'install.sh'], array_keys($files));
+        $this->assertSame(['apply-update.sh', 'data/configuration.yaml', 'enable-updates.sh', 'install.sh', 'native-update.cjs'], array_keys($files));
         $this->assertStringContainsString('port: "tcp://coordinator:6638"', $files['data/configuration.yaml']);
         $this->assertStringContainsString("usb_device=''", $files['install.sh']);
     }

@@ -84,6 +84,12 @@ The Bridge never deletes another instance's variables. Deletion is local, requir
 
 **Advanced administration → Zigbee2MQTT maintenance → Create backup file** requests a ZIP backup of Zigbee2MQTT's data and stores it in `IPSZigbee2MQTT/backups` in the private Symcon data directory. Applying the bridge configuration moves existing module backups from `user/IPSZigbee2MQTT/backups`. The bridge keeps both files if their names collide and leaves a source file in place if the move fails. The popup shows the absolute destination path. Large backups may take up to five minutes. Temporary file-based processing avoids returning a large Base64 value through Symcon's output buffer. Create a separate full Symcon backup before a module migration.
 
+### Native stable updates
+
+Run `sudo bash enable-updates.sh` from the exported ZIP of the [native setup wizard](../Discovery/README.en.md#installing-zigbee2mqtt-natively-with-systemd) to enable maintenance on the Linux host. In **Zigbee2MQTT maintenance**, choose **Check for a native stable update** and enter the maintenance key shown by the host. Review the target version. The last **OK** sends the update request. The host accepts only a newer official stable release. Keep the maintenance key private.
+
+The host builds the target release before stopping the service and saves the previous application and data under `/opt/zigbee2mqtt/symcon-backups`. If the new version fails to start, the host attempts to restore the previous version and data. The bridge reports the result. Use `journalctl -u 'zigbee2mqtt-symcon-worker@*'` on the Linux host for details.
+
 ### Install codes
 
 ![Install codes](imgs/install-codes.png)
