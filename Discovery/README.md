@@ -38,10 +38,12 @@ Mit dieser Instanz werden alle mit MQTT-Brokern(Servern) verbundenen Zigbee2MQTT
 
 ## 3. Verwendung der Instanzen
 
- Beim Öffnen der Instanz wird der zuletzt bekannte Discovery-Stand sofort angezeigt. Ist der Cache älter als 60 Sekunden, wird im Hintergrund automatisch ein Suchlauf an allen in Symcon eingerichteten MQTT Clients und Servern gestartet und das Formular anschließend aktualisiert. Über `Discovery aktualisieren` kann dieser Suchlauf jederzeit manuell angestoßen werden.
+ Beim Öffnen der Instanz wird der zuletzt bekannte Discovery-Stand sofort angezeigt. Ist der Cache älter als 60 Sekunden, wird im Hintergrund automatisch ein Suchlauf an den in Symcon eingerichteten MQTT-Clients und -Servern gestartet und das Formular anschließend aktualisiert. Über `Discovery aktualisieren` kann dieser Suchlauf jederzeit manuell angestoßen werden.
  Alternativ kann ein externer Broker manuell angegeben werden.  
 ![Übersicht Konfigurator](imgs/config1.png)
 ![Übersicht Konfigurator](imgs/config2.png)
+
+Die Spalte **Gateway** zeigt die zugehörige Symcon-Instanz mit **MQTT 3.1.1** oder **MQTT 5** an. Ein bereits eingerichteter MQTT 5 Client mit MQTT 5 Socket wird zusätzlich erkannt, wenn das Mosquitto-Modul installiert ist. Die direkte Brokersuche verwendet eine eigene MQTT-3.1.1-Verbindung. Beim Erstellen aus einem gefundenen Eintrag verwendet Symcon den dort angegebenen Gateway-Typ.
 
 Beim manuellen Hinzufügen eines externen Brokers entscheidet der Anwender über das Schema der Broker-Adresse:
 

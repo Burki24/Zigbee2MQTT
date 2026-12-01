@@ -1,0 +1,11 @@
+{
+    "id": "{58114D36-F301-4B65-B1B9-E13219051059}",
+    "name": "DiscoveryMqtt5Socket",
+    "type": 1,
+    "vendor": "Test",
+    "aliases": [],
+    "parentRequirements": [],
+    "childRequirements": [],
+    "implemented": [],
+    "prefix": ""
+}

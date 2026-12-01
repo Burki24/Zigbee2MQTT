@@ -19,6 +19,8 @@ The form immediately displays the most recently cached results. If the cache is 
 ![Discovery overview](imgs/config1.png)
 ![Discovery configuration](imgs/config2.png)
 
+**Gateway** shows the associated Symcon instance and identifies **MQTT 3.1.1** and **MQTT 5** clients. Discovery also recognizes an existing MQTT 5 Client with an MQTT 5 Socket when the Mosquitto library is installed. The direct broker search uses a separate MQTT 3.1.1 connection. Creating a Configurator from a discovered entry uses the gateway type shown in that row.
+
 Select a result and choose **Create**. Symcon creates the matching Configurator and, when required for a manually entered external broker, an MQTT Client and Client Socket. Creation requires your use of the normal configurator controls. **Configure** opens the existing Configurator for the next setup steps.
 
 ## Setting up Zigbee2MQTT with Docker

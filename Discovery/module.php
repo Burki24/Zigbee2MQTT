@@ -24,6 +24,8 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
     private const ATTRIBUTE_DISCOVERY_CACHE = 'DiscoveryCache';
     private const TIMER_DISCOVERY_REFRESH = 'DiscoveryRefresh';
     private const DISCOVERY_CACHE_TTL_SECONDS = 60;
+    private const GUID_MQTT5_CLIENT = '{7B0A22DD-3D1D-4812-A178-64F11B37A17D}';
+    private const GUID_MQTT5_SOCKET = '{58114D36-F301-4B65-B1B9-E13219051059}';
 
     /** Merkt, ob der letzte direkte MQTT-Verbindungsaufbau fehlgeschlagen ist. */
     private bool $lastBridgeSearchConnectionFailed = false;
@@ -249,6 +251,54 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
         return $this->checkAllMqttServers($fallbackTopics);
     }
 
+    protected function SearchBridges(array $Config): ?array
+    {
+        $this->lastBridgeSearchConnectionFailed = false;
+        $clientId = IPS_GetName(0) . IPS_GetLicensee();
+        $host = $Config['Host'];
+        $address = filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) ? '[' . $host . ']' : $host;
+        $mqtt = new \Zigbee2MQTT\phpMQTT($address, $Config['Port'], $clientId);
+        if ($Config['UseSSL']) {
+            $verifyPeer = (bool) ($Config['VerifyPeer'] ?? true);
+            $verifyHost = (bool) ($Config['VerifyHost'] ?? true);
+            $sslOptions = [
+                'verify_peer'      => $verifyPeer,
+                'verify_peer_name' => $verifyHost,
+                'allow_self_signed'=> !$verifyPeer,
+                'SNI_enabled'      => true
+            ];
+            if ($verifyHost) {
+                $sslOptions['peer_name'] = trim($host, '[]');
+            }
+            foreach (['CAFile' => 'cafile', 'CertificateFile' => 'local_cert', 'KeyFile' => 'local_pk', 'KeyPassword' => 'passphrase'] as $setting => $option) {
+                if (($Config[$setting] ?? '') !== '') {
+                    $sslOptions[$option] = $Config[$setting];
+                }
+            }
+            $mqtt->setSslContextOptions(['ssl' => $sslOptions]);
+        }
+        if (!$mqtt->connect(true, null, $Config['UserName'], $Config['Password'])) {
+            $this->lastBridgeSearchConnectionFailed = true;
+            return null;
+        }
+
+        $mqtt->subscribe(['+/bridge/state' => 0]);
+
+        $topics = [];
+        for ($i = 0; $i < 5; ++$i) {
+            $result = $mqtt->proc();
+            if (is_array($result)) {
+                $this->SendDebug('Receive ' . $result[0], $result[1], 0);
+                if ($result[1] === '{"state":"online"}') {
+                    $topics[] = strstr($result[0], '/', true);
+                }
+            }
+        }
+        $mqtt->close();
+
+        return $topics ? array_values(array_unique($topics)) : null;
+    }
+
     private function ExportInstallation(string $broker, string $baseTopic, string $adapter, string $coordinator, string $username, string $password, bool $native): string
     {
         $setup = $this->GetInstallationSettings($broker, $baseTopic, $adapter, $coordinator);
@@ -455,6 +505,7 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
                         $value['instanceID'] = 0;
                     }
                     $value['topic'] = $Topic;
+                    $value['gateway'] = $this->FormatGateway((int) $SplitterId);
                     $value['create'] = [
                         [
                             'moduleID'      => self::GUID_MODULE_CONFIGURATOR,
@@ -500,6 +551,8 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
                 $value['instanceID'] = 0;
             }
             $value['topic'] = $Topic;
+            $value['gateway'] = $instanceID ? $this->FormatGateway(IPS_GetInstance($instanceID)['ConnectionID'])
+                : $this->Translate('External broker') . ' (MQTT 3.1.1)';
             $value['create'] = [
                 [
                     'moduleID'      => self::GUID_MODULE_CONFIGURATOR,
@@ -567,6 +620,7 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
             $value['name'] = IPS_GetName($instanceID);
             $value['instanceID'] = $instanceID;
             $value['topic'] = IPS_GetProperty($instanceID, self::MQTT_BASE_TOPIC);
+            $value['gateway'] = $this->FormatGateway(IPS_GetInstance($instanceID)['ConnectionID']);
             $Values[] = $value;
         }
 
@@ -762,6 +816,21 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
         return array_intersect_key($broker, $keys) == array_intersect_key($this->ManuelBrokerConfig, $keys);
     }
 
+    private function FormatGateway(int $splitterID): string
+    {
+        if (!$splitterID || !IPS_InstanceExists($splitterID)) {
+            return '';
+        }
+        $name = IPS_GetName($splitterID);
+        $type = match (IPS_GetInstance($splitterID)['ModuleInfo']['ModuleID']) {
+            self::GUID_MQTT_CLIENT  => 'MQTT 3.1.1',
+            self::GUID_MQTT5_CLIENT => 'MQTT 5',
+            self::GUID_MQTT_SERVER  => $this->Translate('MQTT Server'),
+            default                 => ''
+        };
+        return $type !== '' && $name !== $type ? $name . ' (' . $type . ')' : $name;
+    }
+
     /**
      * GetConfigurators
      *
@@ -779,69 +848,6 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
             $ConfiguratorList[$InstanceID] = @IPS_GetProperty($InstanceID, self::MQTT_BASE_TOPIC);
         }
         return $ConfiguratorList;
-    }
-
-    /**
-     * SearchBridges
-     * @param array $Config
-     * @return ?array
-     *
-     * @uses Zigbee2MQTT\phpMQTT::setSslContextOptions()
-     * @uses Zigbee2MQTT\phpMQTT::connect()
-     * @uses Zigbee2MQTT\phpMQTT::subscribe()
-     * @uses Zigbee2MQTT\phpMQTT::proc()
-     * @uses Zigbee2MQTT\phpMQTT::close()
-     * @uses IPSModule::SendDebug()
-     * @uses IPS_GetName()
-     * @uses IPS_GetLicensee()
-     * @uses array_filter()
-     * @uses strstr()
-     */
-    private function SearchBridges(array $Config): ?array
-    {
-        $this->lastBridgeSearchConnectionFailed = false;
-        $ClientId = IPS_GetName(0) . IPS_GetLicensee();
-        $mqtt = new \Zigbee2MQTT\phpMQTT($Config['Host'], $Config['Port'], $ClientId);
-        if ($Config['UseSSL']) {
-            $verifyPeer = (bool) ($Config['VerifyPeer'] ?? true);
-            $verifyHost = (bool) ($Config['VerifyHost'] ?? true);
-            $sslOptions = [
-                'verify_peer'       => $verifyPeer,
-                'verify_peer_name'  => $verifyHost,
-                'allow_self_signed' => !$verifyPeer,
-                'SNI_enabled'       => true
-            ];
-            if ($verifyHost) {
-                $sslOptions['peer_name'] = $Config['Host'];
-            }
-            $mqtt->setSslContextOptions(
-                [
-                    'ssl' => $sslOptions
-                ]
-            );
-        }
-        if (!$mqtt->connect(true, null, $Config['UserName'], $Config['Password'])) {
-            $this->lastBridgeSearchConnectionFailed = true;
-            return null;
-        }
-
-        $mqtt->subscribe(['+/bridge/state' => 0]);
-
-        $i = 0;
-        $Topics = [];
-        while ($i < 5) {
-            $ret = $mqtt->proc();
-            if (is_array($ret)) {
-                $this->SendDebug('Receive ' . $ret[0], $ret[1], 0);
-                if ($ret[1] === '{"state":"online"}') {
-                    $Topics[] = strstr($ret[0], '/', true);
-                }
-                $ret = false;
-            }
-            $i++;
-        }
-        $mqtt->close();
-        return count($Topics) ? array_unique($Topics) : null;
     }
 
     /**
@@ -869,24 +875,22 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
             return null;
         }
         foreach ($MqttSplitters as $SplitterId => $Config) {
-            // client
-            if (IPS_GetInstance($SplitterId)['ModuleInfo']['ModuleID'] == self::GUID_MQTT_CLIENT) {
-                if (isset($Config['Host'])) {
-                    $FoundTopics = $this->SearchBridges($Config);
-                    if ($FoundTopics !== null) {
-                        $Topics[$SplitterId] = $FoundTopics;
-                    } elseif ($this->lastBridgeSearchConnectionFailed
-                        && isset($fallbackTopics[$SplitterId])
-                        && \is_array($fallbackTopics[$SplitterId])
-                    ) {
-                        $Topics[$SplitterId] = $fallbackTopics[$SplitterId];
-                    }
-                }
-            }
-            if (IPS_GetInstance($SplitterId)['ModuleInfo']['ModuleID'] == self::GUID_MQTT_SERVER) {
+            if (IPS_GetInstance($SplitterId)['ModuleInfo']['ModuleID'] === self::GUID_MQTT_SERVER) {
                 $FoundTopics = $this->FindRetainedBridgeTopics($SplitterId);
                 if (\count($FoundTopics)) {
                     $Topics[$SplitterId] = $FoundTopics;
+                }
+                continue;
+            }
+            if (isset($Config['Host'])) {
+                $FoundTopics = $this->SearchBridges($Config);
+                if ($FoundTopics !== null) {
+                    $Topics[$SplitterId] = $FoundTopics;
+                } elseif ($this->lastBridgeSearchConnectionFailed
+                    && isset($fallbackTopics[$SplitterId])
+                    && \is_array($fallbackTopics[$SplitterId])
+                ) {
+                    $Topics[$SplitterId] = $fallbackTopics[$SplitterId];
                 }
             }
         }
@@ -952,18 +956,50 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
         foreach (IPS_GetInstanceListByModuleID(self::GUID_MQTT_SERVER) as $mqttInstanceId) {
             $MqttSplitter[$mqttInstanceId] = array_intersect_key(json_decode(IPS_GetConfiguration($mqttInstanceId), true), array_flip(['UserName', 'Password']));
         }
-        foreach (IPS_GetInstanceListByModuleID(self::GUID_MQTT_CLIENT) as $mqttInstanceId) {
-            $ioInstance = IPS_GetInstance($mqttInstanceId)['ConnectionID'];
-            if (IPS_InstanceExists($ioInstance) && IPS_GetInstance($ioInstance)['ModuleInfo']['ModuleID'] == self::GUID_CLIENT_SOCKET) {
-                $MqttSplitter[$mqttInstanceId] =
-                    array_merge(
-                        array_intersect_key(json_decode(IPS_GetConfiguration($mqttInstanceId), true), array_flip(['UserName', 'Password'])),
-                        array_intersect_key(json_decode(IPS_GetConfiguration($ioInstance), true), array_flip(['Host', 'Port', 'UseSSL']))
-                    );
+        foreach ([self::GUID_MQTT_CLIENT, self::GUID_MQTT5_CLIENT] as $clientModuleID) {
+            if (!IPS_ModuleExists($clientModuleID)) {
+                continue;
+            }
+            foreach (IPS_GetInstanceListByModuleID($clientModuleID) as $mqttInstanceId) {
+                $broker = $this->GetMqttClientBroker($mqttInstanceId);
+                if ($broker !== null) {
+                    $MqttSplitter[$mqttInstanceId] = $broker;
+                }
             }
         }
         $this->SendRedactedDebug('MQTTSplitter', $MqttSplitter);
         return $MqttSplitter;
+    }
+
+    private function GetMqttClientBroker(int $splitterID): ?array
+    {
+        $splitter = IPS_GetInstance($splitterID);
+        $socketModule = match ($splitter['ModuleInfo']['ModuleID']) {
+            self::GUID_MQTT_CLIENT  => self::GUID_CLIENT_SOCKET,
+            self::GUID_MQTT5_CLIENT => self::GUID_MQTT5_SOCKET,
+            default                 => null
+        };
+        $socketID = $splitter['ConnectionID'];
+        if ($socketModule === null || !$socketID || !IPS_InstanceExists($socketID)
+            || IPS_GetInstance($socketID)['ModuleInfo']['ModuleID'] !== $socketModule) {
+            return null;
+        }
+        $client = json_decode(IPS_GetConfiguration($splitterID), true);
+        $socket = json_decode(IPS_GetConfiguration($socketID), true);
+        $host = trim((string) ($socket['Host'] ?? ''));
+        if ($host === '') {
+            return null;
+        }
+        $broker = [
+            'Host'     => $host,
+            'Port'     => $socket['Port'],
+            'UseSSL'   => $socket['UseTLS'] ?? $socket['UseSSL'] ?? false,
+            'UserName' => $client['Username'] ?? $client['UserName'] ?? '',
+            'Password' => $client['Password'] ?? ''
+        ];
+        return $socketModule === self::GUID_MQTT5_SOCKET
+            ? $broker + array_intersect_key($socket, array_flip(['VerifyPeer', 'VerifyHost', 'CAFile', 'CertificateFile', 'KeyFile', 'KeyPassword']))
+            : $broker;
     }
 
     /**

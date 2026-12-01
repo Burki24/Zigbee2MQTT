@@ -27,6 +27,11 @@
                     "caption": "Name",
                     "name": "name",
                     "width": "auto"
+                },
+                {
+                    "caption": "Gateway",
+                    "name": "gateway",
+                    "width": "300px"
                 }
             ],
             "values": []

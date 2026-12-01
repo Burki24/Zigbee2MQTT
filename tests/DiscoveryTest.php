@@ -363,6 +363,74 @@ class DiscoveryTest extends DumpInclude
         $this->assertSame(array_reverse($configs), array_column($form['actions'][1]['values'], 'instanceID'));
     }
 
+    public function testDiscoveryRecognizesMqtt5GatewayAndDistinguishesTheSameBaseTopic(): void
+    {
+        $library = '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}';
+        foreach (['DiscoveryMqttClient', 'DiscoveryClientSocket', 'DiscoveryMqtt5Client', 'DiscoveryMqtt5Socket'] as $fixture) {
+            IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/' . $fixture, $library);
+        }
+        $client5Module = '{7B0A22DD-3D1D-4812-A178-64F11B37A17D}';
+        $socket5Module = '{58114D36-F301-4B65-B1B9-E13219051059}';
+        $gatewayTypes = [
+            ['{F7A0DD2E-7684-95C0-64C2-D2A9DC47577B}', '{3CFF0FD9-E306-41DB-9B5A-9D06D38576C3}', 'Native gateway', 'MQTT 3.1.1'],
+            [$client5Module, $socket5Module, 'New gateway', 'MQTT 5']
+        ];
+        $expected = [];
+        foreach ($gatewayTypes as [$clientModule, $socketModule, $name, $protocol]) {
+            $socket = IPS_CreateInstance($socketModule);
+            $socketSettings = ['Host' => 'broker.test', 'Port' => 1883];
+            if ($clientModule === $client5Module) {
+                $socketSettings = array_replace($socketSettings, ['Port' => 8883, 'UseTLS' => true, 'VerifyHost' => false, 'CAFile' => '/test/ca.pem']);
+            }
+            IPS_SetConfiguration($socket, json_encode($socketSettings));
+            IPS_ApplyChanges($socket);
+            $client = IPS_CreateInstance($clientModule);
+            IPS_SetName($client, $name);
+            IPS_SetConfiguration($client, json_encode([$clientModule === $client5Module ? 'Username' : 'UserName' => 'discovery-user', 'Password' => 'discovery-password']));
+            IPS_ApplyChanges($client);
+            IPS_ConnectInstance($client, $socket);
+            $configurator = IPS_CreateInstance('{D30BADA8-F261-4D9F-89A9-2E9961AF021F}');
+            IPS_SetConfiguration($configurator, json_encode(['MQTTBaseTopic' => 'shared-fixture']));
+            IPS_ApplyChanges($configurator);
+            IPS_ConnectInstance($configurator, $client);
+            $expected[$configurator] = [$name . ' (' . $protocol . ')', $clientModule, $socketModule];
+        }
+        $discovery = new class(990009) extends Zigbee2MQTTDiscovery {
+            public array $scanned = [];
+
+            protected function SearchBridges(array $Config): ?array
+            {
+                $this->scanned[$Config['Port']] = $Config;
+                return $Config['Host'] === 'broker.test' ? ['shared-fixture'] : [];
+            }
+
+            protected function ReloadForm(): bool
+            {
+                return true;
+            }
+
+            protected function getTime(): int
+            {
+                return time();
+            }
+        };
+        $discovery->Create();
+        $discovery->RequestAction('RefreshDiscoveryCache', true);
+        $list = json_decode($discovery->GetConfigurationForm(), true)['actions'][1];
+        $this->assertContains('gateway', array_column($list['columns'], 'name'));
+        $rows = array_column($list['values'], null, 'instanceID');
+        foreach ($expected as $id => [$gateway, $clientModule, $socketModule]) {
+            $this->assertSame($gateway, $rows[$id]['gateway']);
+            $this->assertSame($clientModule, $rows[$id]['create'][1]['moduleID']);
+            $this->assertSame($socketModule, $rows[$id]['create'][2]['moduleID']);
+        }
+        $this->assertFalse($discovery->scanned[1883]['UseSSL']);
+        $this->assertTrue($discovery->scanned[8883]['UseSSL']);
+        $this->assertFalse($discovery->scanned[8883]['VerifyHost']);
+        $this->assertSame('/test/ca.pem', $discovery->scanned[8883]['CAFile']);
+        $this->assertSame('discovery-user', $discovery->scanned[8883]['UserName']);
+    }
+
     public function testRetainedBridgeTopicDiscoveryKeepsAllOnlineBases(): void
     {
         $GLOBALS['MQTT_RETAINED_MESSAGES'][12345] = [

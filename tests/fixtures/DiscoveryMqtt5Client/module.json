@@ -1,0 +1,11 @@
+{
+    "id": "{7B0A22DD-3D1D-4812-A178-64F11B37A17D}",
+    "name": "DiscoveryMqtt5Client",
+    "type": 2,
+    "vendor": "Test",
+    "aliases": [],
+    "parentRequirements": [],
+    "childRequirements": [],
+    "implemented": [],
+    "prefix": ""
+}
