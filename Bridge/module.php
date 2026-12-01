@@ -149,6 +149,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         //Never delete this line!
         parent::Create();
         $this->RegisterAttributeInteger(self::ATTRIBUTE_TRANSACTION_ID_HIGH_WATER_MARK, 0);
+        $this->RegisterAttributeArray(self::ATTRIBUTE_REPORTED_MQTT_PROTOCOL, []);
         $this->RegisterPropertyString(self::MQTT_BASE_TOPIC, '');
         $this->RegisterPropertyInteger(self::MQTT_PUBLISH_QOS, 0);
 
@@ -769,6 +770,10 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
                 $this->UpdateBridgeVersionFormFields();
                 break;
             case 'info':
+                if ($ReceiveTopic !== $BaseTopic . '/bridge/info' || !\is_array($Payload)) {
+                    break;
+                }
+                $this->RememberReportedMqttProtocol($Payload, $BaseTopic);
                 if (isset($Payload['log_level'])) {
                     $this->SetValue('log_level', $Payload['log_level']);
                 }
@@ -892,6 +897,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $this->SetBridgeFormField($Form, 'InstallExtension', 'caption', $this->Translate($current ? 'Symcon-Extension is up-to-date' : 'Install or upgrade Symcon-Extension'));
         $this->SetBridgeFormField($Form, 'BridgeVersions', 'caption', $this->BuildBridgeVersionSummary());
         $this->SetBridgeFormField($Form, 'BridgeConnectionStatus', 'caption', $this->BuildBridgeConnectionStatus());
+        $this->SetBridgeFormField($Form, 'BridgeMqttProtocols', 'caption', $this->BuildBridgeMqttProtocolsCaption());
         $this->SetBridgeFormField($Form, 'NativeStableStatus', 'caption', $this->BuildNativeStableStatus());
         if ($this->ConfigLastSeen == 'epoch') {
             $this->SetBridgeFormField($Form, 'SetLastSeen', 'enabled', false);

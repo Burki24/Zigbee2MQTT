@@ -7,6 +7,8 @@ declare(strict_types=1);
  */
 trait BridgeConfigurationCommandHelper
 {
+    private const ATTRIBUTE_REPORTED_MQTT_PROTOCOL = 'ReportedMqttProtocol';
+
     /**
      * Installiert die zur erkannten Zigbee-Herdsman-Version passende Symcon-Erweiterung.
      *
@@ -222,13 +224,68 @@ trait BridgeConfigurationCommandHelper
         return $this->Translate($this->HasActiveParent() && $this->GetValue('state') ? 'Online' : 'Offline - version information was last reported');
     }
 
+    /**
+     * Speichert nur die gemeldete MQTT-Protokollstufe fuer die aktuelle Installation.
+     */
+    private function RememberReportedMqttProtocol(array $info, string $baseTopic): void
+    {
+        $version = $info['mqtt']['version'] ?? null;
+        $gateway = $this->GetBridgeMqttGatewayID();
+        $reported = $gateway > 0 && \in_array($version, [3, 4, 5], true)
+            ? ['baseTopic' => $baseTopic, 'gateway' => $gateway, 'version' => $version]
+            : [];
+        if ($reported !== $this->ReadAttributeArray(self::ATTRIBUTE_REPORTED_MQTT_PROTOCOL)) {
+            $this->WriteAttributeArray(self::ATTRIBUTE_REPORTED_MQTT_PROTOCOL, $reported);
+        }
+    }
+
+    private function BuildBridgeMqttProtocolsCaption(): string
+    {
+        $gateway = $this->GetBridgeMqttGatewayID();
+        $module = $gateway > 0 && IPS_InstanceExists($gateway)
+            ? IPS_GetInstance($gateway)['ModuleInfo']['ModuleID']
+            : '';
+        $gatewayProtocol = match ($module) {
+            self::GUID_MQTT5_CLIENT => 'MQTT 5',
+            self::GUID_MQTT_CLIENT  => 'MQTT 3.1.1',
+            self::GUID_MQTT_SERVER  => $this->Translate('MQTT Server'),
+            default                 => $this->Translate('Unknown')
+        };
+        $reported = $this->ReadAttributeArray(self::ATTRIBUTE_REPORTED_MQTT_PROTOCOL);
+        $version = ($reported['gateway'] ?? null) === $gateway && ($reported['baseTopic'] ?? null) === $this->ReadPropertyString(self::MQTT_BASE_TOPIC)
+            ? $reported['version'] ?? null
+            : null;
+        $reportedProtocol = match ($version) {
+            3       => 'MQTT 3.1',
+            4       => 'MQTT 3.1.1',
+            5       => 'MQTT 5',
+            default => ''
+        };
+        if ($reportedProtocol === '') {
+            $reportedProtocol = $this->Translate('not reported');
+        } elseif (!$this->HasActiveParent() || !$this->GetValue('state')) {
+            $reportedProtocol = sprintf($this->Translate('%s (last reported)'), $reportedProtocol);
+        }
+        return sprintf($this->Translate('Symcon gateway %s | Zigbee2MQTT %s'), $gatewayProtocol, $reportedProtocol);
+    }
+
+    private function GetBridgeMqttGatewayID(): int
+    {
+        return IPS_InstanceExists($this->InstanceID) ? (int) IPS_GetInstance($this->InstanceID)['ConnectionID'] : 0;
+    }
+
     /** Observes the current MQTT parent's connection status and follows parent changes. */
     private function SynchronizeBridgeConnectionMessages(): void
     {
         $this->RegisterMessage($this->InstanceID, FM_CONNECT);
         $this->RegisterMessage($this->InstanceID, FM_DISCONNECT);
         $previous = $this->ReadAttributeInteger('ConnectionStatusParentID');
-        $current = IPS_InstanceExists($this->InstanceID) ? (int) IPS_GetInstance($this->InstanceID)['ConnectionID'] : 0;
+        $current = $this->GetBridgeMqttGatewayID();
+        $reported = $this->ReadAttributeArray(self::ATTRIBUTE_REPORTED_MQTT_PROTOCOL);
+        if ($reported !== [] && (($reported['gateway'] ?? null) !== $current
+            || ($reported['baseTopic'] ?? null) !== $this->ReadPropertyString(self::MQTT_BASE_TOPIC))) {
+            $this->WriteAttributeArray(self::ATTRIBUTE_REPORTED_MQTT_PROTOCOL, []);
+        }
         if ($previous > 0 && $previous !== $current) {
             $this->UnregisterMessage($previous, IM_CHANGESTATUS);
         }
@@ -247,7 +304,8 @@ trait BridgeConfigurationCommandHelper
         }
         foreach ([
             'BridgeVersions'         => $this->BuildBridgeVersionSummary(),
-            'BridgeConnectionStatus' => $this->BuildBridgeConnectionStatus()
+            'BridgeConnectionStatus' => $this->BuildBridgeConnectionStatus(),
+            'BridgeMqttProtocols'    => $this->BuildBridgeMqttProtocolsCaption()
         ] as $name => $caption) {
             if (($captions[$name] ?? null) !== $caption && $this->TryUpdateFormField($name, 'caption', $caption)) {
                 $captions[$name] = $caption;

@@ -322,6 +322,47 @@ class BridgeTest extends TestCase
         $this->assertStringContainsString('Zigbee2MQTT: 2.14.3', $calls[0]['Value']);
     }
 
+    public function testBridgeShowsGatewayAndReportedZigbee2MqttProtocolsIndependently(): void
+    {
+        $library = '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}';
+        IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/DiscoveryMqtt5Client', $library);
+        IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/DiscoveryMqttClient', $library);
+        $mqtt5 = IPS_CreateInstance('{7B0A22DD-3D1D-4812-A178-64F11B37A17D}');
+        $mqtt3 = IPS_CreateInstance('{F7A0DD2E-7684-95C0-64C2-D2A9DC47577B}');
+        $id = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
+        IPS_ConnectInstance($id, $mqtt5);
+        $bridge = $this->createBridgeTestDouble(true, $id);
+        $bridge->setBaseTopicForTest('test-z2m');
+        $bridge->parentActive = true;
+        $bridge->setVersionValuesForTest('', '11.1.0', '2.14.3', true);
+        $caption = fn (): string => $this->findFormField(json_decode($bridge->GetConfigurationForm(), true), 'BridgeMqttProtocols')['caption'] ?? '';
+        $report = static function (array $payload, string $topic = 'test-z2m/bridge/info') use ($bridge): void
+        {
+            $bridge->ReceiveData(json_encode(['Topic' => $topic, 'Payload' => json_encode($payload)]));
+        };
+
+        $this->assertSame('Symcon gateway MQTT 5 | Zigbee2MQTT not reported', $caption());
+        $report(['mqtt' => ['version' => 4], 'config' => ['mqtt' => ['version' => 5]]]);
+        $this->assertSame(
+            'Symcon gateway MQTT 5 | Zigbee2MQTT MQTT 3.1.1',
+            $bridge->updatedFields['BridgeMqttProtocols']['caption']
+        );
+        $report(['mqtt' => ['version' => 5]], 'else-z2m/bridge/info');
+        $this->assertSame('Symcon gateway MQTT 5 | Zigbee2MQTT MQTT 3.1.1', $caption());
+        $report(['state' => 'offline'], 'test-z2m/bridge/state');
+        $this->assertSame('Symcon gateway MQTT 5 | Zigbee2MQTT MQTT 3.1.1 (last reported)', $caption());
+
+        IPS_DisconnectInstance($id);
+        IPS_ConnectInstance($id, $mqtt3);
+        $bridge->MessageSink(time(), $id, FM_CONNECT, []);
+        $this->assertSame('Symcon gateway MQTT 3.1.1 | Zigbee2MQTT not reported', $caption());
+        $report(['state' => 'online'], 'test-z2m/bridge/state');
+        $report(['mqtt' => ['version' => 5]]);
+        $this->assertSame('Symcon gateway MQTT 3.1.1 | Zigbee2MQTT MQTT 5', $caption());
+        $report(['config' => ['mqtt' => ['version' => 5]]]);
+        $this->assertSame('Symcon gateway MQTT 3.1.1 | Zigbee2MQTT not reported', $caption());
+    }
+
     public function testConnectionCaptionRetriesAfterTemporaryFormUpdateFailure(): void
     {
         $bridge = $this->createBridgeTestDouble(true);

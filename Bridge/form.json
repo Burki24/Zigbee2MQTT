@@ -66,6 +66,11 @@
             "caption": ""
         },
         {
+            "type": "Label",
+            "name": "BridgeMqttProtocols",
+            "caption": ""
+        },
+        {
             "name": "PasslistWarning",
             "type": "PopupAlert",
             "visible": false,
