@@ -456,23 +456,6 @@ trait DeviceFormHelper
     }
 
     /**
-     * Findet die Bridge-Instanz zum gleichen MQTT-Basistopic und MQTT-Splitter.
-     */
-    protected function FindMatchingBridgeInstanceID(): int|false
-    {
-        $baseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
-        foreach (IPS_GetInstanceListByModuleID(self::GUID_MODULE_BRIDGE) as $bridgeID) {
-            if (@IPS_GetProperty($bridgeID, self::MQTT_BASE_TOPIC) === $baseTopic
-                && $this->IsInstanceConnectedToSameSplitter($bridgeID)
-            ) {
-                return $bridgeID;
-            }
-        }
-
-        return false;
-    }
-
-    /**
      * Liest bekannte Geraete aus dem Bridge-Cache.
      */
     protected function ReadBridgeCachedNetworkDevices(): array

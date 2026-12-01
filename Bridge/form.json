@@ -4,6 +4,26 @@
             "type": "ValidationTextBox",
             "name": "MQTTBaseTopic",
             "caption": "MQTT Base Topic"
+        },
+        {
+            "type": "Select",
+            "name": "MQTTPublishQoS",
+            "caption": "QoS for outgoing MQTT commands",
+            "visible": false,
+            "options": [
+                {
+                    "caption": "QoS 0",
+                    "value": 0
+                },
+                {
+                    "caption": "QoS 1",
+                    "value": 1
+                },
+                {
+                    "caption": "QoS 2",
+                    "value": 2
+                }
+            ]
         }
     ],
     "actions": [

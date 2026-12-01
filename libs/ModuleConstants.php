@@ -13,6 +13,8 @@ trait Constants
     protected const EXPOSES_DIRECTORY = 'Zigbee2MQTTExposes';
     /** @var string Basispfad für MQTT-Nachrichten */
     protected const MQTT_BASE_TOPIC = 'MQTTBaseTopic';
+    /** @var string Konfigurierte QoS-Stufe fuer ausgehende MQTT-Nachrichten einer Bridge */
+    protected const MQTT_PUBLISH_QOS = 'MQTTPublishQoS';
     /** @var string Spezifisches MQTT-Topic für dieses Gerät */
     protected const MQTT_TOPIC = 'MQTTTopic';
     /** @var string Topic für Verfügbarkeit */

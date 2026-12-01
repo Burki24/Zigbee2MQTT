@@ -57,9 +57,8 @@ trait BridgeDiagnosticHelper
      */
     private function BuildMqtt5GatewayFormFields(): array
     {
-        $gateway = IPS_InstanceExists($this->InstanceID) ? (int) IPS_GetInstance($this->InstanceID)['ConnectionID'] : 0;
-        if (!$gateway || !IPS_InstanceExists($gateway)
-            || IPS_GetInstance($gateway)['ModuleInfo']['ModuleID'] !== self::GUID_MQTT5_CLIENT) {
+        $gateway = $this->GetMqtt5GatewayID();
+        if ($gateway === 0) {
             return [['Mqtt5GatewayDiagnostics', 'visible', false]];
         }
 

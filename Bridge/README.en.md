@@ -27,6 +27,8 @@ Create **Zigbee2MQTT Bridge** as a separate instance in the Symcon object tree. 
 | Advanced administration | Network security, variable maintenance and Zigbee2MQTT maintenance. |
 | Test center | Direct access to Bridge status variables from the top-level form. |
 
+With an MQTT 5 Client connected, choose **QoS for outgoing MQTT commands** in the Bridge and apply the configuration. The setting is shared by the Bridge and module instances connected to the same MQTT splitter with the same base topic. The default is QoS 0. QoS 1 can deliver a message more than once. QoS 1 and 2 give a broker confirmation for the MQTT publication. Zigbee2MQTT reports the outcome of the command in its response.
+
 The version line retains the last reported Zigbee2MQTT version. A separate Online/Offline line considers both the reported Zigbee2MQTT status and current MQTT connection, updates while the form is open and marks offline version information as last reported data. Reconnecting does not clear version information.
 
 The library bundles extension `6.11` for Zigbee2MQTT 2.x and `6.09` for 1.x. Both resolve dynamic device exposes for groups using current device options. If a member's device definition is missing or its exposes cannot be resolved, the extension continues evaluating the other members. It logs the affected device and retries it on the next query. OTA detection uses `definition.ota` and falls back to `supports_ota` when `ota` is absent. The normalized information sent to Symcon is still called `supports_ota`. After manually confirming the extension update, request device or group information again.

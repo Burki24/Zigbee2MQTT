@@ -44,4 +44,52 @@ class MQTTTransactionLifecycleTest extends TestCase
             $this->assertSame($next, $payload['transaction'], $moduleID);
         }
     }
+
+    public function testMqtt5BridgePublishQosIsInheritedByDevicesAndGroupsOnTheSameInstallation(): void
+    {
+        $bridgeModule = '{00160D82-9E2F-D1BD-6D0B-952F945332C5}';
+        $clientModule = '{7B0A22DD-3D1D-4812-A178-64F11B37A17D}';
+        IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/DiscoveryMqtt5Client', '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}');
+        $gateway = IPS_CreateInstance($clientModule);
+        $foreignGateway = IPS_CreateInstance($clientModule);
+        $create = static function (string $module, int $parent, string $base, string $topic = ''): int
+        {
+            $id = IPS_CreateInstance($module);
+            IPS_SetProperty($id, 'MQTTBaseTopic', $base);
+            if ($topic !== '') {
+                IPS_SetProperty($id, 'MQTTTopic', $topic);
+            }
+            IPS_ApplyChanges($id);
+            IPS_ConnectInstance($id, $parent);
+            return $id;
+        };
+        $bridgeID = $create($bridgeModule, $gateway, 'test-z2m');
+        $foreignBridgeID = $create($bridgeModule, $foreignGateway, 'test-z2m');
+        $bridge = IPS\InstanceManager::getInstanceInterface($bridgeID);
+        $device = IPS\InstanceManager::getInstanceInterface($create('{E5BB36C6-A70B-EB23-3716-9151A09AC8A2}', $gateway, 'test-z2m', 'fixture-device'));
+        $group = IPS\InstanceManager::getInstanceInterface($create('{11BF3773-E940-469B-9DD7-FB9ACD7199A2}', $gateway, 'test-z2m', 'fixture-group'));
+        $otherDevice = IPS\InstanceManager::getInstanceInterface($create('{E5BB36C6-A70B-EB23-3716-9151A09AC8A2}', $gateway, 'unassigned', 'fixture-device'));
+        $transport = IPS\InstanceManager::getInstanceInterface($gateway);
+        $this->assertSame(0, IPS_GetProperty($bridgeID, 'MQTTPublishQoS'));
+        $this->assertTrue($device->SendSetCommand(['state' => 'ON']));
+        $this->assertSame(0, $transport->publications[array_key_last($transport->publications)]['QualityOfService']);
+
+        IPS_SetProperty($foreignBridgeID, 'MQTTPublishQoS', 2);
+        IPS_ApplyChanges($foreignBridgeID);
+        IPS_SetProperty($bridgeID, 'MQTTPublishQoS', 1);
+        IPS_ApplyChanges($bridgeID);
+        $transport->publications = [];
+        $this->assertTrue($bridge->CommandExt('bridge/request/health_check', '{}'));
+        $this->assertTrue($device->SendSetCommand(['state' => 'ON']));
+        $this->assertTrue($group->SendSetCommand(['state' => 'ON']));
+        $this->assertTrue($otherDevice->SendSetCommand(['state' => 'ON']));
+        $this->assertSame([1, 1, 1, 0], array_column($transport->publications, 'QualityOfService'));
+        $this->assertSame([
+            'test-z2m/bridge/request/health_check',
+            'test-z2m/fixture-device/set',
+            'test-z2m/fixture-group/set',
+            'unassigned/fixture-device/set'
+        ], array_column($transport->publications, 'Topic'));
+        $this->assertSame([false, false, false, false], array_column($transport->publications, 'Retain'));
+    }
 }

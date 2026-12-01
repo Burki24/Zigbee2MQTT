@@ -635,21 +635,6 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
     }
 
     /**
-     * Findet die Bridge-Instanz mit gleichem MQTT-Basistopic.
-     */
-    private function FindMatchingBridgeInstanceID(): int|false
-    {
-        $baseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
-        foreach (IPS_GetInstanceListByModuleID(self::GUID_MODULE_BRIDGE) as $bridgeID) {
-            if ($this->FilterInstancesByConnection($bridgeID) && @IPS_GetProperty($bridgeID, self::MQTT_BASE_TOPIC) === $baseTopic) {
-                return $bridgeID;
-            }
-        }
-
-        return false;
-    }
-
-    /**
      * TopicPathExists
      *
      * @param  array $values

@@ -365,6 +365,7 @@
             "This module is free for non-commercial use,\r\nDonations in support of the author are accepted here:": "Dieses Modul ist für die nicht kommerzielle Nutzung kostenlos, Schenkungen als Unterstützung für den Autor werden hier akzeptiert:",
             "Transaction Data is locked": "Transaktionen Daten sind gesperrt",
             "MQTT Base Topic": "MQTT-Basistopic",
+            "QoS for outgoing MQTT commands": "QoS für ausgehende MQTT-Befehle",
             "Backup": "Backup",
             "Testcenter": "Testcenter"
         }

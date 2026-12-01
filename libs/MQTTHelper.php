@@ -23,18 +23,6 @@ trait SendData
     private const TRANSACTION_ID_MAX = 9007199254740991;
     private const ATTRIBUTE_TRANSACTION_ID_HIGH_WATER_MARK = 'TransactionIdHighWaterMark';
 
-    /** @var mixed $MQTTDataArray
-     *  Vorlage Daten Array zum versenden an einen MQTT-Splitter
-     */
-    private static $MQTTDataArray = [
-        'DataID'           => self::GUID_MQTT_SEND,
-        'PacketType'       => 3,
-        'QualityOfService' => 0,
-        'Retain'           => false,
-        'Topic'            => '',
-        'Payload'          => ''
-    ];
-
     /**
      * Command
      *
@@ -166,6 +154,32 @@ trait SendData
     }
 
     /**
+     * Findet die Bridge zum gleichen MQTT-Basistopic und Splitter.
+     */
+    protected function FindMatchingBridgeInstanceID(): int|false
+    {
+        $splitterID = IPS_InstanceExists($this->InstanceID) ? IPS_GetInstance($this->InstanceID)['ConnectionID'] : 0;
+        $baseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
+        foreach (IPS_GetInstanceListByModuleID(self::GUID_MODULE_BRIDGE) as $bridgeID) {
+            if (IPS_InstanceExists($bridgeID) && IPS_GetInstance($bridgeID)['ConnectionID'] === $splitterID
+                && @IPS_GetProperty($bridgeID, self::MQTT_BASE_TOPIC) === $baseTopic) {
+                return $bridgeID;
+            }
+        }
+        return false;
+    }
+
+    protected function GetMqtt5GatewayID(): int
+    {
+        if (!isset($this->InstanceID) || !IPS_InstanceExists($this->InstanceID)) {
+            return 0;
+        }
+        $gateway = (int) IPS_GetInstance($this->InstanceID)['ConnectionID'];
+        return $gateway > 0 && IPS_InstanceExists($gateway)
+            && IPS_GetInstance($gateway)['ModuleInfo']['ModuleID'] === self::GUID_MQTT5_CLIENT ? $gateway : 0;
+    }
+
+    /**
      * Sendet eine MQTT-Nachricht an den Parent und wartet optional auf die Antwort.
      */
     private function SendDataInternal(string $Topic, array $Payload, int $Timeout, bool $Sensitive): array|bool
@@ -197,7 +211,7 @@ trait SendData
             $this->SendDebug($DebugMethod . ':ConfiguredTopic', $configuredTopic, 0);
         }
         if ($configuredTopic === null
-            || !$this->SendDataToParentSafely(self::BuildRequest($configuredTopic, $Payload))) {
+            || !$this->SendDataToParentSafely($configuredTopic, $Payload)) {
             if ($TransactionId !== null) {
                 $this->RemoveTransactionSafely($TransactionId);
             }
@@ -243,16 +257,30 @@ trait SendData
     /**
      * Sendet Daten an den Parent, sofern dessen Instanzschnittstelle verfügbar ist.
      */
-    private function SendDataToParentSafely(string $Data): bool
+    private function SendDataToParentSafely(string $Topic, array $Payload): bool
     {
         return $this->ExecuteWithAvailableInstanceInterface(
-            function () use ($Data): bool
+            function () use ($Topic, $Payload): bool
             {
-                $this->SendDataToParent($Data);
+                $this->SendDataToParent(self::BuildRequest($Topic, $Payload, $this->ResolveMqttPublishQoS()));
                 return true;
             },
             false
         ) === true;
+    }
+
+    private function ResolveMqttPublishQoS(): int
+    {
+        if ($this->GetMqtt5GatewayID() === 0) {
+            return 0;
+        }
+        if (IPS_GetInstance($this->InstanceID)['ModuleInfo']['ModuleID'] === self::GUID_MODULE_BRIDGE) {
+            $qos = $this->ReadPropertyInteger(self::MQTT_PUBLISH_QOS);
+        } else {
+            $bridgeID = $this->FindMatchingBridgeInstanceID();
+            $qos = $bridgeID === false ? 0 : IPS_GetProperty($bridgeID, self::MQTT_PUBLISH_QOS);
+        }
+        return \in_array($qos, [1, 2], true) ? $qos : 0;
     }
 
     /**
@@ -701,18 +729,20 @@ trait SendData
      *
      * @param  string $Topic MQTT Topic
      * @param  array $Payload MQTT Payload welches als JSON kodierter Payload gesetzt wird.
+     * @param  int   $QoS     QoS-Stufe fuer die ausgehende Nachricht
      * @return string JSON-String des Datenaustausch
      */
-    private static function BuildRequest(string $Topic, array $Payload): string
+    private static function BuildRequest(string $Topic, array $Payload, int $QoS): string
     {
         return json_encode(
-            array_merge(
-                self::$MQTTDataArray,
-                [
-                    'Topic'  => $Topic,
-                    'Payload'=> bin2hex(json_encode($Payload))
-                ]
-            ),
+            [
+                'DataID'           => self::GUID_MQTT_SEND,
+                'PacketType'       => 3,
+                'QualityOfService' => $QoS,
+                'Retain'           => false,
+                'Topic'            => $Topic,
+                'Payload'          => bin2hex(json_encode($Payload))
+            ],
             JSON_UNESCAPED_SLASHES
         );
     }
