@@ -121,6 +121,25 @@ class DevicesTest extends DumpInclude
         $this->assertSame('Löschen', $device->Translate('Delete'));
     }
 
+    public function testIndicatorModeUsesGermanCaptions(): void
+    {
+        $device = $this->createDeviceActionTestDouble();
+        $feature = [
+            'type'     => 'enum',
+            'property' => 'indicator_mode',
+            'access'   => 7,
+            'values'   => ['off', 'off/on', 'on/off', 'on']
+        ];
+        (new \ReflectionMethod($device, 'registerVariable'))->invoke($device, $feature);
+
+        $id = (new \ReflectionMethod($device, 'GetIDForIdent'))->invoke($device, 'indicator_mode');
+        $options = json_decode(IPS_GetVariable($id)['VariablePresentation']['OPTIONS'], true, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame(
+            ['off' => 'Aus', 'off/on' => 'Aus/An', 'on/off' => 'An/Aus', 'on' => 'An'],
+            array_column($options, 'Caption', 'Value')
+        );
+    }
+
     public function testAvailabilityRegistersOnlineOfflineOptionsAcceptedByValuePresentation(): void
     {
         $instanceID = IPS_CreateInstance('{E5BB36C6-A70B-EB23-3716-9151A09AC8A2}');
