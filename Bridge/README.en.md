@@ -29,7 +29,9 @@ Create **Zigbee2MQTT Bridge** as a separate instance in the Symcon object tree. 
 
 The version line retains the last reported Zigbee2MQTT version. A separate Online/Offline line considers both the reported Zigbee2MQTT status and current MQTT connection, updates while the form is open and marks offline version information as last reported data. Reconnecting does not clear version information.
 
-The bundled **extension 6.09** resolves dynamic device exposes for groups using current device options. A failing/unresolved group member no longer aborts the entire response: available members are retained, the failed member is logged and is tried again on the next query. OTA detection uses modern `definition.ota`, falling back to legacy `supports_ota` only when `ota` is absent. The normalized information sent to Symcon is still called `supports_ota`. Apply these fixes by manually updating the extension and requesting device/group information again.
+The library bundles extension `6.11` for Zigbee2MQTT 2.x and `6.09` for 1.x. Both resolve dynamic device exposes for groups using current device options. If a member's device definition is missing or its exposes cannot be resolved, the extension continues evaluating the other members. It logs the affected device and retries it on the next query. OTA detection uses `definition.ota` and falls back to `supports_ota` when `ota` is absent. The normalized information sent to Symcon is still called `supports_ota`. After manually confirming the extension update, request device or group information again.
+
+With `6.11` and a Z-Stack or Ember coordinator, the device form and network map show the last observed path to the coordinator and its timestamp once the extension captures a path.
 
 ## Bridge functions
 
