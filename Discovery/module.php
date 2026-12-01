@@ -199,15 +199,15 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
     }
 
     /** Exports a ready-to-start Docker project without persisting its credentials in Symcon. */
-    public function UIExportDockerSetup(string $Broker, string $BaseTopic, string $Adapter, string $Coordinator, string $Username = '', string $Password = ''): string
+    public function UIExportDockerSetup(string $Broker, string $BaseTopic, string $Adapter, string $Coordinator, string $Username = '', string $Password = '', bool $Mqtt5 = false): string
     {
-        return $this->ExportInstallation($Broker, $BaseTopic, $Adapter, $Coordinator, $Username, $Password, false);
+        return $this->ExportInstallation($Broker, $BaseTopic, $Adapter, $Coordinator, $Username, $Password, false, $Mqtt5);
     }
 
     /** Exports a native installer and configuration for the Linux host. */
-    public function UIExportNativeSetup(string $Broker, string $BaseTopic, string $Adapter, string $Coordinator, string $Username = '', string $Password = ''): string
+    public function UIExportNativeSetup(string $Broker, string $BaseTopic, string $Adapter, string $Coordinator, string $Username = '', string $Password = '', bool $Mqtt5 = false): string
     {
-        return $this->ExportInstallation($Broker, $BaseTopic, $Adapter, $Coordinator, $Username, $Password, true);
+        return $this->ExportInstallation($Broker, $BaseTopic, $Adapter, $Coordinator, $Username, $Password, true, $Mqtt5);
     }
 
     /**
@@ -298,7 +298,7 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
         return $topics ? array_values(array_unique($topics)) : null;
     }
 
-    private function ExportInstallation(string $broker, string $baseTopic, string $adapter, string $coordinator, string $username, string $password, bool $native): string
+    private function ExportInstallation(string $broker, string $baseTopic, string $adapter, string $coordinator, string $username, string $password, bool $native, bool $mqtt5): string
     {
         $setup = $this->GetInstallationSettings($broker, $baseTopic, $adapter, $coordinator);
         if (is_string($setup)) {
@@ -309,6 +309,9 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
             return $this->Translate('Enter a username when using an MQTT password.');
         }
         $mqtt = ['server: ' . $this->QuoteSetupYaml($setup['broker']), 'base_topic: ' . $this->QuoteSetupYaml($setup['baseTopic'])];
+        if ($mqtt5) {
+            $mqtt[] = 'version: 5';
+        }
         $secrets = [];
         foreach (['user' => $username, 'password' => $password] as $key => $credential) {
             if (strlen($credential) > 65535 || preg_match('~[\x00-\x1F\x7F-\x9F]~u', $credential) !== 0) {

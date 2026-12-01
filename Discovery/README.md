@@ -68,6 +68,8 @@ Bei einem Umzug auf eine andere MQTT-Verbindung kann unter **Vorhandenen Konfigu
 
 Öffnen Sie in der Discovery **Zigbee2MQTT einrichten** und wählen Sie **Docker**. Geben Sie die aus dem Container erreichbare MQTT-Broker-Adresse, ein einteiliges Basistopic wie `zigbee2mqtt` und bei Bedarf die MQTT-Zugangsdaten für Zigbee2MQTT ein. Wählen Sie den Adaptertyp des Koordinators. Für USB verwenden Sie den Gerätepfad auf dem Linux-Docker-Host, vorzugsweise `/dev/serial/by-id/...`. Für einen Netzwerkkoordinator geben Sie eine Adresse wie `tcp://koordinator:6638` ein.
 
+MQTT 3.1.1 ist bei beiden Installationsarten voreingestellt. Wenn Ihr Broker MQTT 5 unterstützt, können Sie im Assistenten **MQTT 5 für Zigbee2MQTT verwenden** aktivieren. Dann enthält die exportierte `data/configuration.yaml` den Eintrag `mqtt.version: 5`. Das Symcon-Gateway wird separat konfiguriert.
+
 Laden Sie `zigbee2mqtt-docker.zip` herunter und entpacken Sie die Dateien in einen neuen Ordner auf dem Docker-Host. Das ZIP enthält `compose.yaml` sowie `data/configuration.yaml`. Wenn Sie Zugangsdaten angegeben haben, enthält es zusätzlich `data/secret.yaml` mit den Zugangsdaten im Klartext. Bewahren Sie das ZIP und die Datei vertraulich auf. Der Assistent speichert die Zugangsdaten nicht in Symcon.
 
 Führen Sie im neuen Ordner `docker compose up -d` aus. Zigbee2MQTT liest die fertige Konfiguration beim Start. Das Zigbee2MQTT-Frontend ist auf dem Docker-Host unter `http://127.0.0.1:8080` erreichbar. Sobald Zigbee2MQTT online ist, aktualisieren Sie die Discovery und erstellen den passenden Konfigurator.

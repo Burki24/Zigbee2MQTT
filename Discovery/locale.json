@@ -23,6 +23,7 @@
             "Installation method": "Installationsart",
             "Native with systemd (Debian or Ubuntu)": "Nativ mit systemd (Debian oder Ubuntu)",
             "MQTT Base Topic": "MQTT-Basistopic",
+            "Use MQTT 5 for Zigbee2MQTT (requires a broker with MQTT 5 support)": "MQTT 5 für Zigbee2MQTT verwenden (Broker muss MQTT 5 unterstützen)",
             "MQTT username (optional)": "MQTT-Benutzername (optional)",
             "MQTT password (optional)": "MQTT-Passwort (optional)",
             "Use a broker address that Zigbee2MQTT can reach from its installation host.": "Verwenden Sie eine Broker-Adresse, die Zigbee2MQTT vom Installationshost aus erreichen kann.",

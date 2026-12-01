@@ -123,6 +123,30 @@ class DiscoveryTest extends DumpInclude
         $this->assertStringContainsString("usb_device=''", $files['install.sh']);
     }
 
+    public function testSetupWizardsExportMqtt5OnlyWhenSelected(): void
+    {
+        $discovery = $this->createMoveDiscovery([]);
+        $arguments = ['mqtt://broker:1883', 'zigbee2mqtt', 'ember', 'tcp://coordinator:6638', 'demo-user', 'demo-password'];
+        foreach (['UIExportDockerSetup', 'UIExportNativeSetup'] as $export) {
+            $default = $this->readDockerSetupZip($discovery->$export(...$arguments));
+            $mqtt5 = $this->readDockerSetupZip($discovery->$export(...[...$arguments, true]));
+            $this->assertStringStartsWith("version: 5\nmqtt:\n", $default['data/configuration.yaml']);
+            $this->assertStringNotContainsString('  version:', $default['data/configuration.yaml']);
+            $this->assertMatchesRegularExpression('/^mqtt:\n(?:  [^\n]*\n)*  version: 5\n/m', $mqtt5['data/configuration.yaml']);
+            $this->assertSame($default['data/secret.yaml'], $mqtt5['data/secret.yaml']);
+        }
+
+        $form = json_decode($discovery->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
+        $pages = array_column($form['actions'], null, 'name')['Zigbee2MQTTSetupWizard']['popup']['pages'];
+        $fields = array_column($pages[0]['items'], null, 'name');
+        $this->assertSame('CheckBox', $fields['SetupMqtt5']['type']);
+        $this->assertFalse($fields['SetupMqtt5']['value']);
+        $pagesByName = array_column($pages, null, 'name');
+        foreach (['docker', 'native'] as $name) {
+            $this->assertStringContainsString('$SetupMqtt5', $pagesByName[$name]['items'][1]['onClick']);
+        }
+    }
+
     public function testDockerSetupRejectsInvalidAndSecretBearingInputs(): void
     {
         $discovery = $this->createMoveDiscovery([]);

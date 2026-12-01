@@ -202,6 +202,12 @@
                                 "value": "zigbee2mqtt"
                             },
                             {
+                                "type": "CheckBox",
+                                "name": "SetupMqtt5",
+                                "caption": "Use MQTT 5 for Zigbee2MQTT (requires a broker with MQTT 5 support)",
+                                "value": false
+                            },
+                            {
                                 "type": "ValidationTextBox",
                                 "name": "SetupUsername",
                                 "caption": "MQTT username (optional)"
@@ -283,7 +289,7 @@
                                 "type": "Button",
                                 "caption": "Download Docker setup ZIP",
                                 "download": "zigbee2mqtt-docker.zip",
-                                "onClick": "echo Z2M_UIExportDockerSetup($id, $SetupBroker, $SetupBaseTopic, $SetupAdapter, $SetupCoordinator, $SetupUsername, $SetupPassword);"
+                                "onClick": "echo Z2M_UIExportDockerSetup($id, $SetupBroker, $SetupBaseTopic, $SetupAdapter, $SetupCoordinator, $SetupUsername, $SetupPassword, $SetupMqtt5);"
                             }
                         ]
                     },
@@ -299,7 +305,7 @@
                                 "type": "Button",
                                 "caption": "Download native setup ZIP",
                                 "download": "zigbee2mqtt-native.zip",
-                                "onClick": "echo Z2M_UIExportNativeSetup($id, $SetupBroker, $SetupBaseTopic, $SetupAdapter, $SetupCoordinator, $SetupUsername, $SetupPassword);"
+                                "onClick": "echo Z2M_UIExportNativeSetup($id, $SetupBroker, $SetupBaseTopic, $SetupAdapter, $SetupCoordinator, $SetupUsername, $SetupPassword, $SetupMqtt5);"
                             }
                         ]
                     }
