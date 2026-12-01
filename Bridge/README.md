@@ -119,6 +119,8 @@ Der vorhandene Schalter **Beitritt zum Netzwerk zulassen** bleibt für Skripte u
 
 Der Diagnosebereich bündelt zentrale Prüfungen für die Zigbee2MQTT-Installation. Er führt Health Check und Coordinator Check aus, fordert die Netzwerkkarte an und zeigt auffällige Zustände wie fehlende Router, nicht unterstützte Geräte, Interview-Probleme, Bridge-Events sowie Warnungen und Fehler an. Wenn Zigbee2MQTT nicht läuft oder nicht auf MQTT antwortet, zeigen Health Check und Coordinator Check in der Bridge-Konfiguration eine lesbare Meldung anstatt einer technischen Symcon-Notice.
 
+Ist die Bridge mit einem MQTT 5 Client aus dem Mosquitto-Modul verbunden, zeigt **MQTT‑5-Gateway-Diagnose** den Verbindungsstatus, die Ergebnisse der Abonnements und die letzte Sendebestätigung dieses Gateways samt MQTT-Reason-Code. Die Sendebestätigung kann von jeder Instanz stammen, die dieses Gateway verwendet. Für einen Zigbee2MQTT-Auftrag bleibt die Zigbee2MQTT-Antwort maßgeblich. **MQTT‑5-Diagnose aktualisieren** liest die vorhandenen Gateway-Werte erneut ein.
+
 ![Diagnose der Zigbee2MQTT-Bridge](imgs/diagnostics.png)
 
 | Nr. | Bereich | Bedeutung |

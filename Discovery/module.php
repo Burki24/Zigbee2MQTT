@@ -24,7 +24,6 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
     private const ATTRIBUTE_DISCOVERY_CACHE = 'DiscoveryCache';
     private const TIMER_DISCOVERY_REFRESH = 'DiscoveryRefresh';
     private const DISCOVERY_CACHE_TTL_SECONDS = 60;
-    private const GUID_MQTT5_CLIENT = '{7B0A22DD-3D1D-4812-A178-64F11B37A17D}';
     private const GUID_MQTT5_SOCKET = '{58114D36-F301-4B65-B1B9-E13219051059}';
 
     /** Merkt, ob der letzte direkte MQTT-Verbindungsaufbau fehlgeschlagen ist. */

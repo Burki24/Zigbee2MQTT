@@ -398,6 +398,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
             'permit_join', 'StopPairing', 'log_level', 'restart_request'      => 'BridgeConfigurationCommandHelper',
             'StartPairing', 'UpdatePermitJoinStatus'                          => 'BridgePairingHelper',
             'ClearBridgeDiagnostics', 'RunHealthCheck', 'RunCoordinatorCheck' => 'BridgeDiagnosticHelper',
+            'RefreshMqtt5GatewayDiagnostics'                                  => 'BridgeDiagnosticHelper',
             'CreateBackupFile'                                                => 'BridgeBackupHelper',
             'SendInstallCode', 'SaveInstallCode', 'SelectStoredInstallCode', 'SendStoredInstallCode',
             'RequestDeleteStoredInstallCode', 'ConfirmDeleteStoredInstallCode'                     => 'BridgeInstallCodeHelper',
@@ -441,6 +442,11 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
                     break;
                 case 'RunCoordinatorCheck':
                     $this->RunCoordinatorCheckFromForm();
+                    break;
+                case 'RefreshMqtt5GatewayDiagnostics':
+                    foreach ($this->BuildMqtt5GatewayFormFields() as [$name, $field, $newValue]) {
+                        $this->TryUpdateFormField($name, $field, $field === 'values' ? json_encode($newValue) : $newValue);
+                    }
                     break;
                 case 'CreateBackupFile':
                     $this->CreateBackupFileFromForm();
@@ -1155,6 +1161,9 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
      */
     private function BuildBridgeConfigurationForm(array $form): array
     {
+        foreach ($this->BuildMqtt5GatewayFormFields() as [$name, $field, $value]) {
+            $this->SetBridgeFormField($form, $name, $field, $value);
+        }
         $this->TraceHelperCall(
             'BridgeOTAFormHelper',
             'SynchronizeOTAMessageSubscriptions',

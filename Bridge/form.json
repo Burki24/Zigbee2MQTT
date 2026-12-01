@@ -159,6 +159,55 @@
                     "caption": "Coordinator status: not checked"
                 },
                 {
+                    "type": "ExpansionPanel",
+                    "name": "Mqtt5GatewayDiagnostics",
+                    "caption": "MQTT 5 gateway diagnostics",
+                    "expanded": false,
+                    "visible": false,
+                    "items": [
+                        {
+                            "type": "Label",
+                            "name": "Mqtt5GatewayConnection"
+                        },
+                        {
+                            "type": "Label",
+                            "name": "Mqtt5GatewayPublication"
+                        },
+                        {
+                            "type": "List",
+                            "name": "Mqtt5GatewaySubscriptions",
+                            "caption": "Broker subscription confirmations",
+                            "add": false,
+                            "delete": false,
+                            "rowCount": 4,
+                            "loadValuesFromConfiguration": false,
+                            "columns": [
+                                {
+                                    "name": "topic",
+                                    "caption": "Topic filter",
+                                    "width": "auto"
+                                },
+                                {
+                                    "name": "result",
+                                    "caption": "Result",
+                                    "width": "230px"
+                                },
+                                {
+                                    "name": "reason",
+                                    "caption": "MQTT reason code",
+                                    "width": "140px"
+                                }
+                            ],
+                            "values": []
+                        },
+                        {
+                            "type": "Button",
+                            "caption": "Refresh MQTT 5 diagnostics",
+                            "onClick": "IPS_RequestAction($id, 'RefreshMqtt5GatewayDiagnostics', true);"
+                        }
+                    ]
+                },
+                {
                     "type": "RowLayout",
                     "items": [
                         {

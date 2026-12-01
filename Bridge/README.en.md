@@ -45,6 +45,8 @@ For existing scripts, enabling **Allow joining the network** still opens joining
 
 ### Diagnostics
 
+When the Bridge is connected to the MQTT 5 Client from the Mosquitto library, **MQTT 5 gateway diagnostics** shows broker connection status, subscription results and the gateway's latest publish confirmation with its MQTT reason code. The confirmation can come from any instance using that gateway. The Zigbee2MQTT response remains authoritative for a Zigbee2MQTT request. **Refresh MQTT 5 diagnostics** reads the existing gateway values again.
+
 ![Diagnostics](imgs/diagnostics.png)
 
 - **Health check** asks whether Zigbee2MQTT is healthy and displays the last result and timestamp.

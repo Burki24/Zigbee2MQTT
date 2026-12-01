@@ -1645,6 +1645,50 @@ class BridgeTest extends TestCase
         $this->assertSame(10000, $bridge->lastTimeout);
     }
 
+    public function testMqtt5BrokerDiagnosticsReadsOnlyTheConnectedGateway(): void
+    {
+        $id = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
+        $bridge = $this->createBridgeTestDouble(true, $id);
+        $form = json_decode($bridge->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
+        $this->assertFalse($this->findFormField($form, 'Mqtt5GatewayDiagnostics')['visible']);
+
+        IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/DiscoveryMqtt5Client', '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}');
+        $gateway = IPS_CreateInstance('{7B0A22DD-3D1D-4812-A178-64F11B37A17D}');
+        IPS_ConnectInstance($id, $gateway);
+        $variables = [];
+        foreach ([
+            'Connection'          => 'Connected to the broker via MQTT 5.',
+            'SubscriptionsResult' => '[{"Topic":"zigbee2mqtt/#","ReasonCode":1},{"Topic":"denied/#","ReasonCode":135},{"Topic":"invalid/#","ReasonCode":999}]',
+            'PublicationResult'   => '{"PacketId":8,"ReasonCode":135}'
+        ] as $ident => $value) {
+            $variable = IPS_CreateVariable(VARIABLETYPE_STRING);
+            IPS_SetParent($variable, $gateway);
+            IPS_SetIdent($variable, $ident);
+            SetValueString($variable, $value);
+            $variables[$ident] = $variable;
+        }
+        $form = json_decode($bridge->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
+        $this->assertTrue($this->findFormField($form, 'Mqtt5GatewayDiagnostics')['visible']);
+        $this->assertStringContainsString('Connected to the broker', $this->findFormField($form, 'Mqtt5GatewayConnection')['caption']);
+        $this->assertStringContainsString('0x87', $this->findFormField($form, 'Mqtt5GatewayPublication')['caption']);
+        $this->assertStringContainsString('Rejected by broker', $this->findFormField($form, 'Mqtt5GatewayPublication')['caption']);
+        $subscriptions = $this->findFormField($form, 'Mqtt5GatewaySubscriptions')['values'];
+        $this->assertSame(['zigbee2mqtt/#', 'denied/#'], array_column($subscriptions, 'topic'));
+        $this->assertSame(['Granted QoS 1', 'Rejected by broker'], array_column($subscriptions, 'result'));
+
+        SetValueString($variables['PublicationResult'], '{"PacketId":9,"ReasonCode":16}');
+        $bridge->RequestAction('RefreshMqtt5GatewayDiagnostics', true);
+        $publication = $bridge->updatedFields['Mqtt5GatewayPublication']['caption'];
+        $this->assertStringContainsString('0x10', $publication);
+        $this->assertStringContainsString('No matching subscribers', $publication);
+        $this->assertSame('', $bridge->lastTopic);
+
+        IPS_DisconnectInstance($id);
+        $bridge->RequestAction('RefreshMqtt5GatewayDiagnostics', true);
+        $this->assertFalse($bridge->updatedFields['Mqtt5GatewayDiagnostics']['visible']);
+        $this->assertSame('', $bridge->lastTopic);
+    }
+
     public function testHealthCheckStoresDiagnosticResult(): void
     {
         $bridge = $this->createBridgeTestDouble([

@@ -52,6 +52,100 @@ trait BridgeDiagnosticHelper
         $this->WriteAttributeArray(self::ATTRIBUTE_DIAGNOSTIC_INTERVIEW_DEVICES, []);
         return true;
     }
+    /**
+     * Liest die Diagnose des verbundenen MQTT-5-Gateways ohne MQTT-Anfrage.
+     */
+    private function BuildMqtt5GatewayFormFields(): array
+    {
+        $gateway = IPS_InstanceExists($this->InstanceID) ? (int) IPS_GetInstance($this->InstanceID)['ConnectionID'] : 0;
+        if (!$gateway || !IPS_InstanceExists($gateway)
+            || IPS_GetInstance($gateway)['ModuleInfo']['ModuleID'] !== self::GUID_MQTT5_CLIENT) {
+            return [['Mqtt5GatewayDiagnostics', 'visible', false]];
+        }
+
+        [$connection] = $this->ReadMqtt5GatewayString($gateway, 'Connection');
+        [$subscriptionJson] = $this->ReadMqtt5GatewayString($gateway, 'SubscriptionsResult');
+        [$publication, $updated] = $this->ReadMqtt5GatewayString($gateway, 'PublicationResult');
+        $subscriptions = json_decode($subscriptionJson, true);
+        $rows = [];
+        foreach (\is_array($subscriptions) ? $subscriptions : [] as $subscription) {
+            $topic = $subscription['Topic'] ?? null;
+            $reason = $subscription['ReasonCode'] ?? null;
+            if (!\is_string($topic) || !$this->IsMqttReasonCode($reason)) {
+                continue;
+            }
+            $rows[] = [
+                'topic'  => $topic,
+                'result' => match (true) {
+                    $reason <= 2    => sprintf($this->Translate('Granted QoS %d'), $reason),
+                    $reason >= 0x80 => $this->Translate('Rejected by broker'),
+                    default         => $this->Translate('Unrecognized broker result')
+                },
+                'reason' => sprintf('0x%02X', $reason)
+            ];
+        }
+
+        return [
+            ['Mqtt5GatewayDiagnostics', 'visible', true],
+            ['Mqtt5GatewayConnection', 'caption', sprintf(
+                $this->Translate('Gateway %s. %s'),
+                IPS_GetName($gateway),
+                $connection !== '' ? $connection : $this->Translate('Broker connection status is unavailable.')
+            )],
+            ['Mqtt5GatewayPublication', 'caption', $this->BuildMqtt5PublicationCaption($publication, $updated)],
+            ['Mqtt5GatewaySubscriptions', 'values', $rows]
+        ];
+    }
+
+    /**
+     * Liest einen Diagnosewert ausschließlich vom verbundenen MQTT-5-Gateway.
+     */
+    private function ReadMqtt5GatewayString(int $gateway, string $ident): array
+    {
+        $id = @IPS_GetObjectIDByIdent($ident, $gateway);
+        if (!$id || !IPS_VariableExists($id)) {
+            return ['', 0];
+        }
+        $variable = IPS_GetVariable($id);
+        if ($variable['VariableType'] !== VARIABLETYPE_STRING) {
+            return ['', 0];
+        }
+        return [GetValueString($id), (int) $variable['VariableUpdated']];
+    }
+
+    private function BuildMqtt5PublicationCaption(string $publication, int $updated): string
+    {
+        $entry = json_decode($publication, true);
+        $packet = $entry['PacketId'] ?? null;
+        $reason = $entry['ReasonCode'] ?? null;
+        if (!\is_int($packet) || $packet < 1 || $packet > 65535 || !$this->IsMqttReasonCode($reason)) {
+            return $this->Translate('No broker publish confirmation recorded for this gateway.');
+        }
+
+        $caption = sprintf(
+            $this->Translate('Last broker publish confirmation for this gateway. %s (0x%02X, packet %d).'),
+            $this->DescribeMqtt5ReasonCode($reason),
+            $reason,
+            $packet
+        );
+        $time = $this->FormatDiagnosticTimestamp($updated);
+        return $time === '' ? $caption : $caption . ' ' . $time;
+    }
+
+    private function IsMqttReasonCode(mixed $reason): bool
+    {
+        return \is_int($reason) && $reason >= 0 && $reason <= 0xFF;
+    }
+
+    private function DescribeMqtt5ReasonCode(int $reason): string
+    {
+        return $this->Translate(match (true) {
+            $reason === 0     => 'Accepted by broker',
+            $reason === 0x10  => 'No matching subscribers',
+            $reason >= 0x80   => 'Rejected by broker',
+            default           => 'Unrecognized broker result'
+        });
+    }
 
     /**
      * Fuehrt den Health-Check aus der Bridge-Konfiguration ohne technische Notice aus.
