@@ -11,6 +11,10 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## 6.1 compared with dev_V6
 
+- Targeted routing-table requests and confirmed native Linux maintenance requests show MQTT 5 broker rejections with their reason codes. Accepted requests still wait for the router or the maintenance listener to respond.
+- With a current MQTT 5 Client, the Bridge displays broker limits and warns when the configured QoS exceeds the broker maximum.
+- Discovery finds Zigbee2MQTT installations through an existing MQTT 5 Client connection when the client subscribes to their online states.
+- The `retention` device option shows whether Zigbee2MQTT last reported MQTT 5. The expiry applies to device messages published by Zigbee2MQTT.
 - The MQTT 5 branch reports broker rejections and their reason codes for individual QoS 1 or 2 requests. On a response timeout, it distinguishes broker acceptance from the missing Zigbee2MQTT response. This requires an MQTT 5 Client with per-publication confirmations.
 - The network map shows the broker acknowledgement for the current MQTT 5 scan at QoS 1 or 2. A rejection or a lack of matching subscribers ends the local wait and preserves the last complete topology.
 - The OTA centre shows the broker acknowledgement for a confirmed OTA start at MQTT 5 QoS 1 or 2. A rejection or a lack of matching subscribers ends the local wait and records the reason code in the results.

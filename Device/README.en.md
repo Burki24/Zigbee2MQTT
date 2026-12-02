@@ -113,6 +113,8 @@ Known general options and device-specific `definition.options` appear under **Ad
 
 General options include `debounce`, `debounce_ignore`, `disable_automatic_update_check`, `disabled`, `filtered_attributes`, `filtered_cache`, `filtered_optimistic`, `homeassistant`, `icon`, `optimistic`, `qos`, `retain`, `retention`, `throttle` and `transition`.
 
+Selecting `retention` shows the MQTT version last reported by Zigbee2MQTT. The expiry in seconds applies to Zigbee2MQTT device publications and requires `mqtt.version: 5` in Zigbee2MQTT. Symcon commands have their own expiry setting in the Bridge.
+
 | Common option | Meaning |
 | --- | --- |
 | `transition` | Default transition duration, e.g. for lights. |

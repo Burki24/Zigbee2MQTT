@@ -378,6 +378,11 @@
                             "onChange": "IPS_RequestAction($id, 'SelectDeviceOption', json_encode(['name' => $DeviceOptionName]));"
                         },
                         {
+                            "type": "Label",
+                            "name": "DeviceOptionRetentionHint",
+                            "visible": false
+                        },
+                        {
                             "type": "Select",
                             "name": "DeviceOptionEditor",
                             "caption": "Type",

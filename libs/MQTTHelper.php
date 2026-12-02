@@ -89,6 +89,11 @@ trait SendData
         return $this->SendDataInternal($Topic, $Payload, 0, false, true);
     }
 
+    protected function SendSensitiveAsyncMqttRequest(string $Topic, array $Payload): array|bool
+    {
+        return $this->SendDataInternal($Topic, $Payload, 0, true, true);
+    }
+
     /**
      * Sendet sensible Daten an den Parent, ohne den Payload im Debug-Protokoll offenzulegen.
      */
@@ -186,6 +191,21 @@ trait SendData
         $gateway = (int) IPS_GetInstance($this->InstanceID)['ConnectionID'];
         return $gateway > 0 && IPS_InstanceExists($gateway)
             && IPS_GetInstance($gateway)['ModuleInfo']['ModuleID'] === self::GUID_MQTT5_CLIENT ? $gateway : 0;
+    }
+
+    protected function ReadMqttPublishReason(array $publication): ?int
+    {
+        if (!\function_exists('MOSQ5_GetPublishConfirmation')) {
+            return null;
+        }
+        [$gatewayID, $reference] = $publication;
+        try {
+            $result = \MOSQ5_GetPublishConfirmation($gatewayID, $reference);
+        } catch (\Exception) {
+            return null;
+        }
+        $reason = $result['ReasonCode'] ?? null;
+        return \is_int($reason) && $reason >= 0 && $reason <= 0xFF ? $reason : null;
     }
 
     /**
@@ -328,21 +348,6 @@ trait SendData
             $this->SendDebug(__FUNCTION__, 'Unable to publish the MQTT 5 command.', 0);
             return false;
         }
-    }
-
-    private function ReadMqttPublishReason(array $publication): ?int
-    {
-        if (!\function_exists('MOSQ5_GetPublishConfirmation')) {
-            return null;
-        }
-        [$gatewayID, $reference] = $publication;
-        try {
-            $result = \MOSQ5_GetPublishConfirmation($gatewayID, $reference);
-        } catch (\Exception) {
-            return null;
-        }
-        $reason = $result['ReasonCode'] ?? null;
-        return \is_int($reason) && $reason >= 0 && $reason <= 0xFF ? $reason : null;
     }
 
     private function ReportMqttRequestFailure(string $topic, bool $tracked, ?int $reason): void

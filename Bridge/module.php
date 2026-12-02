@@ -168,6 +168,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $this->NativeStableOffer = [];
         $this->NativeStableJob = [];
         $this->NativeStableStatus = '';
+        $this->RegisterNativeUpdatePublicationTimer();
 
         $this->TraceHelperCall(
             'BridgePairingHelper',
@@ -404,6 +405,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
             'StartPairing', 'UpdatePermitJoinStatus'                          => 'BridgePairingHelper',
             'ClearBridgeDiagnostics', 'RunHealthCheck', 'RunCoordinatorCheck' => 'BridgeDiagnosticHelper',
             'RefreshMqtt5GatewayDiagnostics'                                  => 'BridgeDiagnosticHelper',
+            'CheckNativeUpdatePublication'                                    => 'BridgeNativeUpdateHelper',
             'CreateBackupFile'                                                => 'BridgeBackupHelper',
             'SendInstallCode', 'SaveInstallCode', 'SelectStoredInstallCode', 'SendStoredInstallCode',
             'RequestDeleteStoredInstallCode', 'ConfirmDeleteStoredInstallCode'                     => 'BridgeInstallCodeHelper',
@@ -528,6 +530,9 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
                     break;
                 case 'RefreshOTAStatus':
                     $this->UpdateOTAFormLists();
+                    break;
+                case 'CheckNativeUpdatePublication':
+                    $this->CheckNativeUpdatePublication();
                     break;
                 case 'UpdateOTAFormFromMessages':
                     $this->UpdateOTAFormFromMessages();

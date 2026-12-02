@@ -181,6 +181,19 @@ trait BridgeConfigurationCommandHelper
             self::TIMEOUT_ZIGBEE_DEVICE_MAINTENANCE_REQUEST
         ) !== false;
     }
+
+    /**
+     * Liefert die zuletzt gemeldete MQTT-Protokollstufe fuer die aktuelle Installation, sonst 0.
+     */
+    public function GetReportedMQTTProtocol(): int
+    {
+        $gateway = $this->GetBridgeMqttGatewayID();
+        $reported = $this->ReadAttributeArray(self::ATTRIBUTE_REPORTED_MQTT_PROTOCOL);
+        $version = $reported['version'] ?? null;
+        return $gateway > 0 && ($reported['gateway'] ?? null) === $gateway
+            && ($reported['baseTopic'] ?? null) === $this->ReadPropertyString(self::MQTT_BASE_TOPIC)
+            && \in_array($version, [3, 4, 5], true) ? $version : 0;
+    }
     /** Reads the bundled version afresh; never installs an extension. */
     private function RefreshExtensionVersionStatus(): bool
     {
@@ -251,11 +264,7 @@ trait BridgeConfigurationCommandHelper
             self::GUID_MQTT_SERVER  => $this->Translate('MQTT Server'),
             default                 => $this->Translate('Unknown')
         };
-        $reported = $this->ReadAttributeArray(self::ATTRIBUTE_REPORTED_MQTT_PROTOCOL);
-        $version = ($reported['gateway'] ?? null) === $gateway && ($reported['baseTopic'] ?? null) === $this->ReadPropertyString(self::MQTT_BASE_TOPIC)
-            ? $reported['version'] ?? null
-            : null;
-        $reportedProtocol = match ($version) {
+        $reportedProtocol = match ($this->GetReportedMQTTProtocol()) {
             3       => 'MQTT 3.1',
             4       => 'MQTT 3.1.1',
             5       => 'MQTT 5',

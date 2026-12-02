@@ -277,6 +277,8 @@ Soweit der Typ bekannt ist, zeigt das Formular passende Editoren:
 
 Das Modul kennt die häufigsten allgemeinen Zigbee2MQTT-Geräteoptionen wie `debounce`, `debounce_ignore`, `disable_automatic_update_check`, `disabled`, `filtered_attributes`, `filtered_cache`, `filtered_optimistic`, `homeassistant`, `icon`, `optimistic`, `qos`, `retain`, `retention`, `throttle` und `transition`. Zusätzlich werden gerätespezifische Optionen aus `definition.options` angezeigt, wenn Zigbee2MQTT sie für das Gerät liefert.
 
+Bei `retention` zeigt das Formular die zuletzt von Zigbee2MQTT gemeldete MQTT-Version an. Die Ablaufzeit in Sekunden betrifft Gerätenachrichten von Zigbee2MQTT und setzt dort `mqtt.version: 5` voraus. Symcon-Befehle haben eine eigene Ablaufzeit in der Bridge.
+
 Häufige Optionen in Kurzform:
 
 | Option | Bedeutung |

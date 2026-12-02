@@ -7,6 +7,8 @@ class DiscoveryMqtt5Client extends IPSModule
     public array $publications = [];
     public bool $failPublish = false;
     public array $confirmations = [];
+    public array $brokerCapabilities = [];
+    public array $zigbeeBridgeTopics = [];
     public ?Closure $onTrackedPublish = null;
     public ?Closure $onConfirmationRead = null;
 
@@ -45,6 +47,16 @@ class DiscoveryMqtt5Client extends IPSModule
             ($this->onTrackedPublish)($reference, json_decode($Payload, true, 512, JSON_THROW_ON_ERROR));
         }
         return $reference;
+    }
+
+    public function GetBrokerCapabilities(): array
+    {
+        return $this->brokerCapabilities;
+    }
+
+    public function GetZigbeeBridgeTopics(): array
+    {
+        return $this->zigbeeBridgeTopics;
     }
 
     public function GetPublishConfirmation(string $Reference): array

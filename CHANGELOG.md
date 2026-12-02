@@ -11,6 +11,11 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## 6.1 gegenüber dev_V6
 
+- Die gezielte Routing-Abfrage und bestätigte Linux-Wartungsaufträge zeigen MQTT-5-Broker-Ablehnungen mit Reason-Code an. Ein angenommener Auftrag wartet weiterhin auf die Antwort des Routers beziehungsweise des Wartungsdienstes.
+- Die Bridge zeigt mit einem aktuellen MQTT 5 Client die Broker-Grenzen an und weist auf einen zu hohen eingestellten QoS-Wert hin.
+- Discovery findet Zigbee2MQTT-Installationen über die bestehende Verbindung eines aktuellen MQTT 5 Clients, wenn dieser die Online-Meldungen des jeweiligen Basistopics abonniert hat.
+- Die Geräteoption `retention` zeigt an, ob Zigbee2MQTT zuletzt MQTT 5 gemeldet hat. Sie betrifft Gerätenachrichten, die Zigbee2MQTT veröffentlicht.
+
 - Der MQTT-5-Zweig meldet Broker-Ablehnungen bei QoS 1 oder 2 für einzelne Anfragen mit Reason-Code. Bleibt die Zigbee2MQTT-Antwort aus, zeigt die Meldung an, ob der Broker die Nachricht angenommen hat. Dafür ist ein MQTT 5 Client mit auftragsbezogenen Bestätigungen erforderlich.
 - Die Netzwerkkarte zeigt bei QoS 1 oder 2 im MQTT-5-Zweig die Broker-Bestätigung zur laufenden Analyse. Eine Ablehnung oder fehlende Abonnenten beendet den lokalen Wartezustand. Die letzte vollständige Analyse bleibt verfügbar.
 - Die OTA-Zentrale zeigt im MQTT-5-Zweig bei QoS 1 oder 2 die Broker-Bestätigung für den bestätigten OTA-Start. Bei Ablehnung oder fehlenden Abonnenten erscheint der Reason-Code im Ergebnis und der lokale Wartezustand endet.

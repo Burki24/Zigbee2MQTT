@@ -47,6 +47,8 @@
             "Route refresh failed": "Routen konnten nicht aktualisiert werden",
             "Select a connection with a known router and network addresses.": "Wählen Sie eine Verbindung mit bekanntem Router und bekannten Netzwerkadressen aus.",
             "The routing table request could not be sent.": "Die Anfrage der Routing-Tabelle konnte nicht gesendet werden.",
+            "The MQTT broker rejected the routing table request (0x%02X).": "Der MQTT-Broker hat die Abfrage der Routing-Tabelle abgelehnt (0x%02X).",
+            "The MQTT broker found no matching subscribers for the routing table request (0x%02X).": "Der MQTT-Broker hat für die Abfrage der Routing-Tabelle keine passenden Abonnenten gefunden (0x%02X).",
             "Zigbee2MQTT did not answer the routing table request.": "Zigbee2MQTT hat auf die Anfrage der Routing-Tabelle nicht geantwortet.",
             "The router did not respond to the routing table request.": "Der Router hat auf die Anfrage seiner Routing-Tabelle nicht geantwortet.",
             "The router does not support routing table requests.": "Der Router meldet, dass er Routing-Tabellenabfragen nicht unterstützt.",

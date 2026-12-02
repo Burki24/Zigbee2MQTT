@@ -65,6 +65,20 @@ trait BridgeDiagnosticHelper
         [$connection] = $this->ReadMqtt5GatewayString($gateway, 'Connection');
         [$subscriptionJson] = $this->ReadMqtt5GatewayString($gateway, 'SubscriptionsResult');
         [$publication, $updated] = $this->ReadMqtt5GatewayString($gateway, 'PublicationResult');
+        $capabilities = [];
+        if (\function_exists('MOSQ5_GetBrokerCapabilities')) {
+            try {
+                $capabilities = MOSQ5_GetBrokerCapabilities($gateway);
+            } catch (\Exception) {
+                // The gateway can become unavailable between reading its ID and calling its interface.
+            }
+        }
+        $maxQos = $capabilities['MaximumQoS'] ?? null;
+        $receiveMax = $capabilities['ReceiveMaximum'] ?? null;
+        $retain = $capabilities['RetainAvailable'] ?? null;
+        $hasCapabilities = \in_array($maxQos, [0, 1, 2], true) && \is_int($receiveMax) && \is_bool($retain);
+        $qos = $this->ReadPropertyInteger(self::MQTT_PUBLISH_QOS);
+        $packetSize = $capabilities['MaximumPacketSize'] ?? null;
         $subscriptions = json_decode($subscriptionJson, true);
         $rows = [];
         foreach (\is_array($subscriptions) ? $subscriptions : [] as $subscription) {
@@ -91,6 +105,20 @@ trait BridgeDiagnosticHelper
                 IPS_GetName($gateway),
                 $connection !== '' ? $connection : $this->Translate('Broker connection status is unavailable.')
             )],
+            ['Mqtt5GatewayCapabilities', 'visible', $hasCapabilities],
+            ['Mqtt5GatewayCapabilities', 'caption', $hasCapabilities ? sprintf(
+                $this->Translate('Broker limits: QoS %d, packet size %s, receive maximum %d, retained messages %s.'),
+                $maxQos,
+                \is_int($packetSize) ? sprintf($this->Translate('%d bytes'), $packetSize) : $this->Translate('not advertised'),
+                $receiveMax,
+                $this->Translate($retain ? 'supported' : 'unsupported')
+            ) : ''],
+            ['Mqtt5GatewayQosWarning', 'visible', $hasCapabilities && $qos > $maxQos],
+            ['Mqtt5GatewayQosWarning', 'caption', $hasCapabilities && $qos > $maxQos ? sprintf(
+                $this->Translate('Commands are blocked: configured QoS %d exceeds the broker maximum of %d. Choose a supported QoS.'),
+                $qos,
+                $maxQos
+            ) : ''],
             ['Mqtt5GatewayPublication', 'caption', $this->BuildMqtt5PublicationCaption($publication, $updated)],
             ['Mqtt5GatewaySubscriptions', 'values', $rows]
         ];

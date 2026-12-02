@@ -2284,6 +2284,10 @@ trait DeviceFormHelper
         $editor = $this->GetDeviceOptionEditor($definition);
 
         $this->UpdateFormField('DeviceOptionEditor', 'value', $editor);
+        $this->UpdateFormField('DeviceOptionRetentionHint', 'visible', $name === 'retention');
+        if ($name === 'retention') {
+            $this->UpdateFormField('DeviceOptionRetentionHint', 'caption', $this->BuildDeviceRetentionHint());
+        }
 
         if ($editor === 'boolean') {
             $this->UpdateFormField('DeviceOptionBoolean', 'value', $this->ParseDeviceOptionBoolean($rawValue));
@@ -2309,6 +2313,24 @@ trait DeviceFormHelper
         }
 
         $this->UpdateFormField('DeviceOptionValue', 'value', $rawValue);
+    }
+
+    private function BuildDeviceRetentionHint(): string
+    {
+        $bridgeID = $this->FindMatchingBridgeInstanceID();
+        $version = 0;
+        if ($bridgeID !== false && \function_exists('Z2M_GetReportedMQTTProtocol')) {
+            try {
+                $version = \Z2M_GetReportedMQTTProtocol($bridgeID);
+            } catch (\Exception) {
+                // The bridge can become unavailable between reading its ID and calling its interface.
+            }
+        }
+        return $this->Translate(match ($version) {
+            5       => 'Zigbee2MQTT last reported MQTT 5. This expiry applies to device messages published by Zigbee2MQTT.',
+            3, 4    => 'Zigbee2MQTT last reported MQTT 3. This device message expiry requires MQTT 5 in Zigbee2MQTT.',
+            default => 'The Zigbee2MQTT MQTT version is unknown. This device message expiry requires MQTT 5 in Zigbee2MQTT.'
+        });
     }
 
     /**

@@ -2459,6 +2459,45 @@ class DevicesTest extends DumpInclude
         $this->assertArrayNotHasKey('DeviceOptionValue', $device->updatedFields);
     }
 
+    public function testRetentionHintUsesTheZigbee2MqttVersionOnTheMatchingGateway(): void
+    {
+        $library = '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}';
+        IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/DiscoveryMqtt5Client', $library);
+        $deviceID = IPS_CreateInstance('{E5BB36C6-A70B-EB23-3716-9151A09AC8A2}');
+        $device = $this->createDeviceOptionFormTestDouble($deviceID);
+        foreach ([5, 4] as $version) {
+            $gateway = IPS_CreateInstance('{7B0A22DD-3D1D-4812-A178-64F11B37A17D}');
+            $bridge = IPS_CreateInstance('{00160D82-9E2F-D1BD-6D0B-952F945332C5}');
+            IPS_SetProperty($bridge, 'MQTTBaseTopic', 'zigbee2mqtt');
+            IPS_ApplyChanges($bridge);
+            IPS_ConnectInstance($bridge, $gateway);
+            $this->writeStubAttributeArray($bridge, 'ReportedMqttProtocol', [
+                'baseTopic' => 'zigbee2mqtt', 'gateway' => $gateway, 'version' => $version
+            ]);
+            if ($version === 4) {
+                IPS_ConnectInstance($deviceID, $gateway);
+            }
+        }
+
+        $retention = '{"name":"retention","value":"60"}';
+        $device->RequestAction('SelectDeviceOption', $retention);
+        $this->assertTrue($device->updatedFields['DeviceOptionRetentionHint']['visible']);
+        $this->assertStringContainsString('last reported MQTT 3', $device->updatedFields['DeviceOptionRetentionHint']['caption']);
+        $this->assertSame(60.0, $device->updatedFields['DeviceOptionNumber']['value']);
+
+        $this->writeStubAttributeArray($bridge, 'ReportedMqttProtocol', [
+            'baseTopic' => 'zigbee2mqtt', 'gateway' => $gateway, 'version' => 5
+        ]);
+        $device->RequestAction('SelectDeviceOption', $retention);
+        $this->assertStringContainsString('last reported MQTT 5', $device->updatedFields['DeviceOptionRetentionHint']['caption']);
+        $this->writeStubAttributeArray($bridge, 'ReportedMqttProtocol', []);
+        $device->RequestAction('SelectDeviceOption', $retention);
+        $this->assertStringContainsString('unknown', $device->updatedFields['DeviceOptionRetentionHint']['caption']);
+        $device->RequestAction('SelectDeviceOption', '{"name":"retain"}');
+        $this->assertFalse($device->updatedFields['DeviceOptionRetentionHint']['visible']);
+        $this->assertSame('', $device->sentTopic);
+    }
+
     public function testBindingAndReportingEndpointsAreShownInConfigurationForm(): void
     {
         [$iid] = $this->createTestInstance('MixedLightSensor.json');
@@ -3786,6 +3825,11 @@ class DevicesTest extends DumpInclude
             public string $calledBridgeFunction = '';
             public array $calledBridgeArguments = [];
             public bool $bridgeFunctionResult = false;
+
+            protected function SendAsyncMqttRequest(string $Topic, array $Payload): array|bool
+            {
+                return $this->SendData($Topic, $Payload, 0);
+            }
 
             protected function SendData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
             {

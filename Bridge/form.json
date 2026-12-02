@@ -205,6 +205,16 @@
                         },
                         {
                             "type": "Label",
+                            "name": "Mqtt5GatewayCapabilities",
+                            "visible": false
+                        },
+                        {
+                            "type": "Label",
+                            "name": "Mqtt5GatewayQosWarning",
+                            "visible": false
+                        },
+                        {
+                            "type": "Label",
                             "name": "Mqtt5GatewayPublication"
                         },
                         {

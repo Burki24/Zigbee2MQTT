@@ -129,6 +129,8 @@ Der Diagnosebereich bündelt zentrale Prüfungen für die Zigbee2MQTT-Installati
 
 Ist die Bridge mit einem MQTT 5 Client aus dem Mosquitto-Modul verbunden, zeigt **MQTT‑5-Gateway-Diagnose** den Verbindungsstatus, die Ergebnisse der Abonnements und die letzte Sendebestätigung dieses Gateways samt MQTT-Reason-Code. Die Sendebestätigung kann von jeder Instanz stammen, die dieses Gateway verwendet. Für einen Zigbee2MQTT-Auftrag bleibt die Zigbee2MQTT-Antwort maßgeblich. **MQTT‑5-Diagnose aktualisieren** liest die vorhandenen Gateway-Werte erneut ein.
 
+Mit einem aktuellen MQTT 5 Client zeigt die Diagnose außerdem die Broker-Grenzen für QoS, Paketgröße, unbestätigte QoS-1/2-Nachrichten und Retain. Überschreitet die eingestellte QoS-Stufe das Broker-Limit, erscheint ein Hinweis. Die Bridge behält die Einstellung bei.
+
 ![Diagnose der Zigbee2MQTT-Bridge](imgs/diagnostics.png)
 
 | Nr. | Bereich | Bedeutung |

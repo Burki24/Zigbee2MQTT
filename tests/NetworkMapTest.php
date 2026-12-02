@@ -542,6 +542,7 @@ class NetworkMapTest extends TestCase
         $this->assertSame('', $map->lastTopic);
         $this->assertTrue($map->updatedFields['RefreshSelectedNodeLinkRoutes']['visible']);
 
+        $map->publications = ['first', 'second'];
         $map->RequestAction('RefreshNetworkMapLinkRoutes', $linkKey);
         $this->assertSame('/bridge/request/action', $map->lastTopic);
         $this->assertSame(0, $map->lastTimeout);
@@ -571,6 +572,10 @@ class NetworkMapTest extends TestCase
         $this->assertSame($target, $map->lastPayload['params']['ieee_address']);
         $this->assertSame([1], $map->lastPayload['params']['zdo_params']);
         $this->assertSame($original, $map->readMapAttribute('Topology'));
+
+        $map->publishReasons = ['first' => 0x87, 'second' => 0];
+        $map->RequestAction('CheckRoutingTableRefresh', true);
+        $this->assertSame($second, $map->readMapAttribute('RoutingTableRefresh')['transaction']);
 
         $map->ReceiveData($this->buildRouteResponse($first, [0, $page]));
         $this->assertSame($second, $map->lastPayload['transaction']);
@@ -628,6 +633,14 @@ class NetworkMapTest extends TestCase
             $map->updatedFields['MessageText']['caption']
         );
         $this->assertSame($transaction, $map->lastPayload['transaction']);
+        $this->assertSame($original, $map->readMapAttribute('Topology'));
+
+        $map->publications = ['denied'];
+        $map->RequestAction('RefreshNetworkMapLinkRoutes', $linkKey);
+        $map->publishReasons = ['denied' => 0x10];
+        $map->RequestAction('CheckRoutingTableRefresh', true);
+        $this->assertStringContainsString('0x10', $map->updatedFields['MessageText']['caption']);
+        $this->assertSame([], $map->readMapAttribute('RoutingTableRefresh'));
         $this->assertSame($original, $map->readMapAttribute('Topology'));
 
         $map->RequestAction('RefreshNetworkMapLinkRoutes', $linkKey);
@@ -775,6 +788,8 @@ class NetworkMapTest extends TestCase
             public int $lastTimeout = -1;
             public mixed $lastVisualizationValue = null;
             public array $updatedFields = [];
+            public array $publications = [];
+            public array $publishReasons = [];
             private string $baseTopic = 'zigbee2mqtt';
 
             protected function SendData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
@@ -787,7 +802,18 @@ class NetworkMapTest extends TestCase
 
             protected function SendAsyncMqttRequest(string $Topic, array $Payload): array|bool
             {
-                return $this->SendData($Topic, $Payload, 0);
+                $result = $this->SendData($Topic, $Payload, 0);
+                return $this->publications === [] ? $result : [12345, array_shift($this->publications)];
+            }
+
+            protected function GetMqtt5GatewayID(): int
+            {
+                return 12345;
+            }
+
+            protected function ReadMqttPublishReason(array $publication): ?int
+            {
+                return $this->publishReasons[$publication[1]] ?? null;
             }
 
             protected function ReadPropertyString(string $Name): string

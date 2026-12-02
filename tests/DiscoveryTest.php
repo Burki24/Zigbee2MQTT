@@ -413,6 +413,9 @@ class DiscoveryTest extends DumpInclude
             IPS_SetConfiguration($client, json_encode([$clientModule === $client5Module ? 'Username' : 'UserName' => 'discovery-user', 'Password' => 'discovery-password']));
             IPS_ApplyChanges($client);
             IPS_ConnectInstance($client, $socket);
+            if ($clientModule === $client5Module) {
+                IPS\InstanceManager::getInstanceInterface($client)->zigbeeBridgeTopics = ['shared-fixture'];
+            }
             $configurator = IPS_CreateInstance('{D30BADA8-F261-4D9F-89A9-2E9961AF021F}');
             IPS_SetConfiguration($configurator, json_encode(['MQTTBaseTopic' => 'shared-fixture']));
             IPS_ApplyChanges($configurator);
@@ -449,10 +452,7 @@ class DiscoveryTest extends DumpInclude
             $this->assertSame($socketModule, $rows[$id]['create'][2]['moduleID']);
         }
         $this->assertFalse($discovery->scanned[1883]['UseSSL']);
-        $this->assertTrue($discovery->scanned[8883]['UseSSL']);
-        $this->assertFalse($discovery->scanned[8883]['VerifyHost']);
-        $this->assertSame('/test/ca.pem', $discovery->scanned[8883]['CAFile']);
-        $this->assertSame('discovery-user', $discovery->scanned[8883]['UserName']);
+        $this->assertArrayNotHasKey(8883, $discovery->scanned);
     }
 
     public function testRetainedBridgeTopicDiscoveryKeepsAllOnlineBases(): void

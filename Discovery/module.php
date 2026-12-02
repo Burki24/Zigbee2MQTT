@@ -877,10 +877,22 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
             return null;
         }
         foreach ($MqttSplitters as $SplitterId => $Config) {
-            if (IPS_GetInstance($SplitterId)['ModuleInfo']['ModuleID'] === self::GUID_MQTT_SERVER) {
+            $moduleID = IPS_GetInstance($SplitterId)['ModuleInfo']['ModuleID'];
+            if ($moduleID === self::GUID_MQTT_SERVER) {
                 $FoundTopics = $this->FindRetainedBridgeTopics($SplitterId);
                 if (\count($FoundTopics)) {
                     $Topics[$SplitterId] = $FoundTopics;
+                }
+                continue;
+            }
+            if ($moduleID === self::GUID_MQTT5_CLIENT && function_exists('MOSQ5_GetZigbeeBridgeTopics')) {
+                try {
+                    $foundTopics = array_filter(MOSQ5_GetZigbeeBridgeTopics($SplitterId), static fn (mixed $topic): bool => is_string($topic) && preg_match('~^[^/+#\x00]+$~D', $topic) === 1);
+                    if ($foundTopics !== []) {
+                        $Topics[$SplitterId] = array_values(array_unique($foundTopics));
+                    }
+                } catch (\Exception) {
+                    $this->SendDebug('MQTT 5 Discovery', 'The gateway state is unavailable.', 0);
                 }
                 continue;
             }
@@ -963,6 +975,10 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
                 continue;
             }
             foreach (IPS_GetInstanceListByModuleID($clientModuleID) as $mqttInstanceId) {
+                if ($clientModuleID === self::GUID_MQTT5_CLIENT && function_exists('MOSQ5_GetZigbeeBridgeTopics')) {
+                    $MqttSplitter[$mqttInstanceId] = [];
+                    continue;
+                }
                 $broker = $this->GetMqttClientBroker($mqttInstanceId);
                 if ($broker !== null) {
                     $MqttSplitter[$mqttInstanceId] = $broker;

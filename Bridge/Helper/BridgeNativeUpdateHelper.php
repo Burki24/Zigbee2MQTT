@@ -9,6 +9,7 @@ declare(strict_types=1);
 trait BridgeNativeUpdateHelper
 {
     private const NATIVE_UPDATE_TOPIC = '/bridge/symcon-native-update';
+    private const NATIVE_UPDATE_CONFIRMATION_TIMER = 'CheckNativeUpdatePublication';
     private const NATIVE_UPDATE_SUFFIX = ['update' => '', 'dev' => '-dev', 'restore' => '-restore'];
     private const STABLE_VERSION_PATTERN = '/^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$/D';
     private const DEV_VERSION_PATTERN = '/^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}-dev$/D';
@@ -144,13 +145,71 @@ trait BridgeNativeUpdateHelper
         $this->SetNativeStableStatus($this->Translate($Operation === 'update'
             ? 'Update requested. Waiting for the Linux host.'
             : 'Channel change requested. Waiting for the Linux host.'));
-        if ($this->SendSensitiveData(self::NATIVE_UPDATE_TOPIC . '/request/' . $action, $request, 0) !== true) {
-            $this->NativeStableJob = [];
-            $this->SetNativeStableStatus($this->Translate($Operation === 'update'
-                ? 'The native update request could not be sent.'
-                : 'The channel change request could not be sent.'));
+        $publication = $this->SendSensitiveAsyncMqttRequest(self::NATIVE_UPDATE_TOPIC . '/request/' . $action, $request);
+        if ($publication !== true && $this->lock('NativeStableUpdate')) {
+            try {
+                $job = $this->NativeStableJob;
+                if (($job['id'] ?? '') === $request['id'] && !($job['answered'] ?? false)) {
+                    if ($publication === false) {
+                        $this->NativeStableJob = [];
+                        $this->SetNativeStableStatus($this->Translate($Operation === 'update'
+                            ? 'The native update request could not be sent.'
+                            : 'The channel change request could not be sent.'));
+                    } else {
+                        $job['publication'] = $publication;
+                        $job['confirmationDeadline'] = time() + 15;
+                        $this->NativeStableJob = $job;
+                        $this->SetNativeUpdatePublicationTimer(1000);
+                    }
+                }
+            } finally {
+                $this->unlock('NativeStableUpdate');
+            }
         }
         return $this->BuildNativeStableStatus();
+    }
+
+    private function RegisterNativeUpdatePublicationTimer(): void
+    {
+        try {
+            $this->RegisterTimer(self::NATIVE_UPDATE_CONFIRMATION_TIMER, 0, '@IPS_RequestAction($_IPS["TARGET"], "CheckNativeUpdatePublication", true);');
+        } catch (\Throwable) {
+            // The instance interface can be unavailable during a module reload.
+        }
+    }
+
+    private function SetNativeUpdatePublicationTimer(int $milliseconds): void
+    {
+        try {
+            $this->SetTimerInterval(self::NATIVE_UPDATE_CONFIRMATION_TIMER, $milliseconds);
+        } catch (\Throwable) {
+            // The instance interface can be unavailable during a module reload.
+        }
+    }
+
+    private function CheckNativeUpdatePublication(): void
+    {
+        if (!$this->lock('NativeStableUpdate')) {
+            return;
+        }
+        try {
+            $job = $this->NativeStableJob;
+            $publication = $job['publication'] ?? null;
+            $reason = $publication !== null
+                && $job['base'] === $this->ReadPropertyString(self::MQTT_BASE_TOPIC)
+                && $publication[0] === $this->GetMqtt5GatewayID() ? $this->ReadMqttPublishReason($publication) : null;
+            if ($reason === 0x10 || $reason >= 0x80) {
+                $this->NativeStableJob = [];
+                $this->SetNativeStableStatus(sprintf($this->Translate($reason === 0x10
+                    ? 'The MQTT broker found no matching subscribers for the maintenance request (0x%02X).'
+                    : 'The MQTT broker rejected the maintenance request (0x%02X).'), $reason));
+            } elseif ($reason === null && $publication !== null && $job['confirmationDeadline'] > time()) {
+                return;
+            }
+            $this->SetNativeUpdatePublicationTimer(0);
+        } finally {
+            $this->unlock('NativeStableUpdate');
+        }
     }
 
     private function IsNativeUpdateOffer(string $operation, string $installed, string $target): bool
@@ -172,6 +231,18 @@ trait BridgeNativeUpdateHelper
             $this->UpdateTransaction($response);
             return;
         }
+        if (!$this->lock('NativeStableUpdate')) {
+            return;
+        }
+        try {
+            $this->ProcessNativeStableUpdate($response, $receiveTopic, $base, $prefix);
+        } finally {
+            $this->unlock('NativeStableUpdate');
+        }
+    }
+
+    private function ProcessNativeStableUpdate(array $response, string $receiveTopic, string $base, string $prefix): void
+    {
         $job = $this->NativeStableJob ?? [];
         if (($job['deadline'] ?? 0) < time() || $receiveTopic !== $prefix . $job['action'] || $job['base'] !== $base
             || !$this->IsSignedNativeUpdateResponse($response, $job['id'], $job['key'], $base, $job['action'])
@@ -188,9 +259,10 @@ trait BridgeNativeUpdateHelper
             default           => ''
         };
         if ($status !== '') {
-            if ($response['status'] !== 'running') {
-                $this->NativeStableJob = [];
-            }
+            unset($job['publication'], $job['confirmationDeadline']);
+            $job['answered'] = true;
+            $this->NativeStableJob = $response['status'] === 'running' ? $job : [];
+            $this->SetNativeUpdatePublicationTimer(0);
             $this->SetNativeStableStatus($status);
         }
     }

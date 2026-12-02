@@ -425,6 +425,23 @@ class BridgeTest extends TestCase
         $bridge = new class($id) extends Zigbee2MQTTBridge {
             public array $sent = [];
             public bool $signReply = false;
+            public ?int $publishReason = null;
+
+            protected function SendSensitiveAsyncMqttRequest(string $Topic, array $Payload): array|bool
+            {
+                $this->sent[] = [$Topic, $Payload, 0];
+                return [12345, $Payload['id']];
+            }
+
+            protected function GetMqtt5GatewayID(): int
+            {
+                return 12345;
+            }
+
+            protected function ReadMqttPublishReason(array $publication): ?int
+            {
+                return $this->publishReason;
+            }
 
             protected function SendSensitiveData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
             {
@@ -478,6 +495,15 @@ class BridgeTest extends TestCase
         ], JSON_THROW_ON_ERROR));
         $this->assertStringContainsString('restored', $bridge->NativeStableStatus);
         $this->assertSame([], $bridge->NativeStableJob);
+
+        $this->assertSame('', $bridge->UICheckNativeStableUpdate($key));
+        $offer = $bridge->UIGetNativeStableUpdateItems()[1]['value'];
+        $bridge->UIConfirmNativeStableUpdate($key, $offer);
+        $bridge->publishReason = 0x87;
+        $bridge->RequestAction('CheckNativeUpdatePublication', true);
+        $this->assertStringContainsString('0x87', $bridge->NativeStableStatus);
+        $this->assertSame([], $bridge->NativeStableJob);
+        $this->assertSame('', $bridge->UICheckNativeStableUpdate($key));
     }
 
     public function testNativeChannelChangesConfirmTheExactCommitAndStableBackup(): void
@@ -491,6 +517,11 @@ class BridgeTest extends TestCase
             public array $sent = [];
             public string $installed;
             public string $target;
+
+            protected function SendSensitiveAsyncMqttRequest(string $Topic, array $Payload): array|bool
+            {
+                return $this->SendSensitiveData($Topic, $Payload, 0);
+            }
 
             protected function SendSensitiveData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
             {
@@ -1785,6 +1816,16 @@ class BridgeTest extends TestCase
         $subscriptions = $this->findFormField($form, 'Mqtt5GatewaySubscriptions')['values'];
         $this->assertSame(['zigbee2mqtt/#', 'denied/#'], array_column($subscriptions, 'topic'));
         $this->assertSame(['Granted QoS 1', 'Rejected by broker'], array_column($subscriptions, 'result'));
+        $this->assertFalse($this->findFormField($form, 'Mqtt5GatewayCapabilities')['visible']);
+        $client = IPS\InstanceManager::getInstanceInterface($gateway);
+        $client->brokerCapabilities = ['MaximumQoS' => 1, 'MaximumPacketSize' => 8192, 'ReceiveMaximum' => 4, 'RetainAvailable' => false];
+        $bridge->SetProperty('MQTTPublishQoS', 2);
+        $bridge->ApplyChanges();
+        $form = json_decode($bridge->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
+        $this->assertStringContainsString('8192 bytes', $this->findFormField($form, 'Mqtt5GatewayCapabilities')['caption']);
+        $this->assertTrue($this->findFormField($form, 'Mqtt5GatewayQosWarning')['visible']);
+        $this->assertStringContainsString('QoS 2', $this->findFormField($form, 'Mqtt5GatewayQosWarning')['caption']);
+        $this->assertSame(2, $bridge->GetProperty('MQTTPublishQoS'));
 
         SetValueString($variables['PublicationResult'], '{"PacketId":9,"ReasonCode":16}');
         $bridge->RequestAction('RefreshMqtt5GatewayDiagnostics', true);

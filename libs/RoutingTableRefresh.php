@@ -72,8 +72,9 @@ trait RoutingTableRefresh
     {
         // Zigbee2MQTT echoes this ID. Use a fresh one for every page and avoid numeric bridge transactions.
         $request['transaction'] = 'symcon-routing-' . bin2hex(random_bytes(12));
+        unset($request['publication']);
         $this->WriteAttributeArray(self::ROUTING_TABLE_REFRESH, $request);
-        if ($this->SendData('/bridge/request/action', [
+        $publication = $this->SendAsyncMqttRequest('/bridge/request/action', [
             'action'      => 'raw',
             'params'      => [
                 'ieee_address'    => $request['device']['ieee'],
@@ -83,8 +84,12 @@ trait RoutingTableRefresh
                 'zdo_params'      => [$request['offset']]
             ],
             'transaction' => $request['transaction']
-        ], 0) !== true) {
+        ]);
+        if ($publication === false) {
             $this->FinishRoutingTableRefresh('The routing table request could not be sent.');
+        } elseif (\is_array($publication) && ($this->ReadAttributeArray(self::ROUTING_TABLE_REFRESH)['transaction'] ?? null) === $request['transaction']) {
+            $request['publication'] = $publication;
+            $this->WriteAttributeArray(self::ROUTING_TABLE_REFRESH, $request);
         }
     }
 
@@ -176,6 +181,22 @@ trait RoutingTableRefresh
         $this->WithRoutingTableLock(function (): void
         {
             $request = $this->ReadAttributeArray(self::ROUTING_TABLE_REFRESH);
+            $publication = $request['publication'] ?? null;
+            if ($publication !== null
+                && $request['base_topic'] === trim($this->ReadPropertyString(self::MQTT_BASE_TOPIC), '/')
+                && $publication[0] === $this->GetMqtt5GatewayID()) {
+                $reason = $this->ReadMqttPublishReason($publication);
+                if ($reason === 0x10 || $reason >= 0x80) {
+                    $this->FinishRoutingTableRefresh(sprintf($this->Translate($reason === 0x10
+                        ? 'The MQTT broker found no matching subscribers for the routing table request (0x%02X).'
+                        : 'The MQTT broker rejected the routing table request (0x%02X).'), $reason));
+                    return;
+                }
+                if ($reason !== null) {
+                    unset($request['publication']);
+                    $this->WriteAttributeArray(self::ROUTING_TABLE_REFRESH, $request);
+                }
+            }
             if ($request !== [] && $request['deadline'] <= time()) {
                 $this->FinishRoutingTableRefresh(self::ROUTING_TABLE_NO_RESPONSE);
             }
