@@ -104,6 +104,10 @@ trait VariableRuntimeHelper
             $this->UpdateActionTileValueIfRelevant($ident);
             return;
         }
+        if ($this->ShouldUseRoomClimateTile()) {
+            $this->UpdateRoomClimateTileValueIfRelevant($ident);
+            return;
+        }
         if ($this->ShouldUseSensorTile()) {
             $this->UpdateSensorTileValueIfRelevant($ident);
         }

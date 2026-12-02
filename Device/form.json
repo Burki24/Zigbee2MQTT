@@ -159,6 +159,13 @@
                     "visible": false
                 },
                 {
+                    "type": "Select",
+                    "name": "RoomClimatePrimary",
+                    "caption": "Room climate primary value",
+                    "options": [],
+                    "visible": false
+                },
+                {
                     "type": "ExpansionPanel",
                     "name": "TemperatureVisualization",
                     "caption": "Temperature visualization",
