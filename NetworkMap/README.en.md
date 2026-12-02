@@ -27,6 +27,8 @@ Scanning queries reachable routers sequentially and increases Zigbee traffic. Ru
 
 Scanning is asynchronous; Symcon does not block while waiting and the form shows elapsed time. A second scan cannot start while one is running. **Reset scan status** resets only Symcon's local state, not an already running Zigbee2MQTT scan.
 
+With QoS 1 or 2 and an MQTT 5 Client that supports per-publication confirmations, the scan status shows broker acceptance with its reason code. A rejection or no matching subscribers ends the local wait on the next status refresh. The last complete topology remains available. The new scan finishes when Zigbee2MQTT returns the matching topology.
+
 ## Diagnostic views
 
 The form lists devices (type, model, network/IEEE address, last seen and scan status), directed links (LQI, relationship, depth and associated route count), routing entries (destination, next hop, status) and failed LQI/routing queries.

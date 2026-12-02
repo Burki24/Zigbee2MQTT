@@ -85,6 +85,65 @@ class NetworkMapTest extends TestCase
         $this->assertTrue($map->lastPayload['routes']);
     }
 
+    #[RunInSeparateProcess]
+    public function testMqtt5NetworkScanUsesItsOwnBrokerConfirmationAndWaitsForTopology(): void
+    {
+        define('INSTANCE_VISUALIZATION_TYPE_HTML_FULLSCREEN', 2);
+        IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/DiscoveryMqtt5Client', '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}');
+        $gatewayID = IPS_CreateInstance('{7B0A22DD-3D1D-4812-A178-64F11B37A17D}');
+        $bridgeID = IPS_CreateInstance('{00160D82-9E2F-D1BD-6D0B-952F945332C5}');
+        $mapID = IPS_CreateInstance('{C07834E7-9821-218C-C3EC-A4A87FFB8D7D}');
+        foreach ([$bridgeID, $mapID] as $instanceID) {
+            IPS_SetProperty($instanceID, 'MQTTBaseTopic', 'scan-test');
+            IPS_ConnectInstance($instanceID, $gatewayID);
+        }
+        IPS_SetProperty($bridgeID, 'MQTTPublishQoS', 1);
+        IPS_ApplyChanges($bridgeID);
+        IPS_ApplyChanges($mapID);
+        $map = IPS\InstanceManager::getInstanceInterface($mapID);
+        $gateway = IPS\InstanceManager::getInstanceInterface($gatewayID);
+        $gateway->publications = [];
+        $read = new ReflectionMethod($map, 'ReadAttributeArray');
+        $write = new ReflectionMethod($map, 'WriteAttributeArray');
+        $topology = ['captured_at' => time(), 'nodes' => [], 'links' => []];
+        $write->invoke($map, 'Topology', $topology);
+
+        $this->assertTrue($map->StartNetworkScan(false));
+        $this->assertCount(1, $gateway->publications);
+        $this->assertSame('scan-test/bridge/request/networkmap', $gateway->publications[0]['Topic']);
+        $gateway->confirmations['unrelated'] = ['PacketId' => 90, 'ReasonCode' => 0x87];
+        $map->RequestAction('UpdateScanStatus', true);
+        $this->assertTrue($read->invoke($map, 'Scan')['running']);
+        $gateway->confirmations['publish-1'] = ['PacketId' => 1, 'ReasonCode' => 0x87];
+        $map->RequestAction('UpdateScanStatus', true);
+        $this->assertFalse($read->invoke($map, 'Scan')['running']);
+        $this->assertStringContainsString('0x87', $map->GetConfigurationForm());
+        $this->assertSame($topology, $read->invoke($map, 'Topology'));
+
+        $this->assertTrue($map->StartNetworkScan(true));
+        $gateway->confirmations['publish-2'] = ['PacketId' => 2, 'ReasonCode' => 0];
+        $map->RequestAction('UpdateScanStatus', true);
+        $this->assertTrue($read->invoke($map, 'Scan')['running']);
+        $this->assertStringContainsString('0x00', $map->GetConfigurationForm());
+        $transaction = $read->invoke($map, 'Scan')['transaction'];
+        $map->ReceiveData(json_encode([
+            'Topic'   => 'scan-test/bridge/response/networkmap',
+            'Payload' => bin2hex(json_encode([
+                'transaction' => $transaction,
+                'status'      => 'ok',
+                'data'        => ['type' => 'raw', 'value' => ['nodes' => [], 'links' => []], 'routes' => true]
+            ]))
+        ]));
+        $this->assertFalse($read->invoke($map, 'Scan')['running']);
+        $this->assertTrue($read->invoke($map, 'Topology')['routes_included']);
+
+        $this->assertTrue($map->StartNetworkScan(false));
+        $gateway->confirmations['publish-3'] = ['PacketId' => 3, 'ReasonCode' => 0x10];
+        $map->RequestAction('UpdateScanStatus', true);
+        $this->assertFalse($read->invoke($map, 'Scan')['running']);
+        $this->assertStringContainsString('0x10', $map->GetConfigurationForm());
+    }
+
     public function testRunningScanPreventsAnotherRequest(): void
     {
         $map = $this->createMapTestDouble();
@@ -724,6 +783,11 @@ class NetworkMapTest extends TestCase
                 $this->lastPayload = $Payload;
                 $this->lastTimeout = $Timeout;
                 return true;
+            }
+
+            protected function SendAsyncMqttRequest(string $Topic, array $Payload): array|bool
+            {
+                return $this->SendData($Topic, $Payload, 0);
             }
 
             protected function ReadPropertyString(string $Name): string

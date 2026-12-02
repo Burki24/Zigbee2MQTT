@@ -12,6 +12,7 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 ## 6.1 gegenüber dev_V6
 
 - Der MQTT-5-Zweig meldet Broker-Ablehnungen bei QoS 1 oder 2 für einzelne Anfragen mit Reason-Code. Bleibt die Zigbee2MQTT-Antwort aus, zeigt die Meldung an, ob der Broker die Nachricht angenommen hat. Dafür ist ein MQTT 5 Client mit auftragsbezogenen Bestätigungen erforderlich.
+- Die Netzwerkkarte zeigt bei QoS 1 oder 2 im MQTT-5-Zweig die Broker-Bestätigung zur laufenden Analyse. Eine Ablehnung oder fehlende Abonnenten beendet den lokalen Wartezustand. Die letzte vollständige Analyse bleibt verfügbar.
 - `Symcon-9.1` setzt Symcon 9.1 voraus. Unter Symcon 9.0 kann `dev_V6` weiter genutzt werden. Beim Wechsel zuerst Symcon aktualisieren und dann die vorhandene Modulbibliothek auf den neuen Zweig umstellen.
 - Zeilenauswahl übernimmt das Gerät und den Endpoint für Gruppenmitglieder sowie die Angaben für Gruppenszenen, Gruppenoptionen, Geräteoptionen, Bindings, Reportings und Netzwerksicherheit. Änderungen werden über eigene Aktionen ausgeführt.
 - Die Assistenten für Binding und Reporting senden erst nach der letzten Bestätigung. Erweiterte Reporting-Parameter in JSON werden nur bei eingeblendeten erweiterten Optionen mitgesendet.

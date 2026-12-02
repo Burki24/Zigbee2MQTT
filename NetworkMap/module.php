@@ -130,13 +130,17 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
      */
     public function ResetNetworkScanStatus(): bool
     {
-        $scan = $this->ReadAttributeArray(self::ATTRIBUTE_SCAN);
-        $scan['running'] = false;
-        $scan['error'] = '';
-        $this->WriteAttributeArray(self::ATTRIBUTE_SCAN, $scan);
-        $this->SetScanStatusTimerInterval(0);
-        $this->UpdateVisibleData();
-        return true;
+        return $this->WithRoutingTableLock(function (): bool
+        {
+            $scan = $this->ReadAttributeArray(self::ATTRIBUTE_SCAN);
+            $scan['running'] = false;
+            $scan['error'] = '';
+            unset($scan['publication'], $scan['broker_reason']);
+            $this->WriteAttributeArray(self::ATTRIBUTE_SCAN, $scan);
+            $this->SetScanStatusTimerInterval(0);
+            $this->UpdateVisibleData();
+            return true;
+        }) === true;
     }
 
     /**
@@ -295,7 +299,7 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
                 );
                 break;
             case 'UpdateScanStatus':
-                $this->UpdateVisibleData();
+                $this->WithRoutingTableLock(fn () => $this->UpdateNetworkScanStatus());
                 break;
             case 'RefreshVisualization':
                 $this->UpdateVisibleData();
@@ -377,18 +381,19 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
             'started_at'  => time(),
             'finished_at' => 0,
             'transaction' => $transaction,
+            'base_topic'  => trim($this->ReadPropertyString(self::MQTT_BASE_TOPIC), '/'),
             'error'       => ''
         ];
         $this->WriteAttributeArray(self::ATTRIBUTE_SCAN, $scan);
         $this->SetScanStatusTimerInterval(self::SCAN_TIMER_INTERVAL);
         $this->UpdateVisibleData();
 
-        $sent = $this->SendData('/bridge/request/networkmap', [
+        $sent = $this->SendAsyncMqttRequest('/bridge/request/networkmap', [
             'type'        => 'raw',
             'routes'      => $IncludeRoutes,
             'transaction' => $transaction
-        ], 0);
-        if ($sent !== true) {
+        ]);
+        if ($sent === false) {
             $scan['running'] = false;
             $scan['error'] = 'Request could not be sent';
             $this->WriteAttributeArray(self::ATTRIBUTE_SCAN, $scan);
@@ -396,8 +401,36 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
             $this->UpdateVisibleData();
             return false;
         }
+        if (\is_array($sent)) {
+            $scan['publication'] = $sent;
+            $this->WriteAttributeArray(self::ATTRIBUTE_SCAN, $scan);
+        }
 
         return true;
+    }
+
+    private function UpdateNetworkScanStatus(): void
+    {
+        $scan = $this->ReadAttributeArray(self::ATTRIBUTE_SCAN);
+        $publication = $scan['publication'] ?? null;
+        if (($scan['running'] ?? false) && \is_array($publication)) {
+            $sameNetwork = ($publication[0] ?? 0) === $this->GetMqtt5GatewayID()
+                && ($scan['base_topic'] ?? '') === trim($this->ReadPropertyString(self::MQTT_BASE_TOPIC), '/');
+            $reason = $sameNetwork ? $this->ReadMqttPublishReason($publication) : null;
+            if ($reason !== null && ($reason >= 0x80 || $reason === 0x10)) {
+                $message = $reason === 0x10
+                    ? 'The MQTT broker found no matching subscribers for the scan request (0x%02X).'
+                    : 'The MQTT broker rejected the scan request (0x%02X).';
+                $this->FinishScanWithError(sprintf($this->Translate($message), $reason));
+                return;
+            }
+            if (!$sameNetwork || $reason !== null) {
+                unset($scan['publication']);
+                $scan['broker_reason'] = $reason;
+                $this->WriteAttributeArray(self::ATTRIBUTE_SCAN, $scan);
+            }
+        }
+        $this->UpdateVisibleData();
     }
 
     /**
@@ -475,6 +508,7 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
         $scan['routes'] = $topology['routes_included'];
         $scan['finished_at'] = time();
         $scan['error'] = '';
+        unset($scan['publication'], $scan['broker_reason']);
         $this->WriteAttributeArray(self::ATTRIBUTE_SCAN, $scan);
         $this->SetScanStatusTimerInterval(0);
         $this->UpdateSelectedNodeConnections('');
@@ -893,11 +927,15 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
     {
         if ((bool) ($scan['running'] ?? false)) {
             $seconds = max(0, time() - (int) ($scan['started_at'] ?? time()));
-            return \sprintf(
+            $status = \sprintf(
                 $this->Translate('Network scan running for %s (%s)'),
                 self::FormatDuration($seconds),
                 (bool) ($scan['routes'] ?? false) ? $this->Translate('with routes') : $this->Translate('without routes')
             );
+            if (isset($scan['broker_reason'])) {
+                $status .= ' ' . sprintf($this->Translate('MQTT broker accepted the request (0x%02X). Waiting for Zigbee2MQTT.'), $scan['broker_reason']);
+            }
+            return $status;
         }
         if ((string) ($scan['error'] ?? '') !== '') {
             return $this->Translate('Last network scan failed') . ': ' . (string) $scan['error'];
@@ -925,6 +963,7 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
         $scan['running'] = false;
         $scan['finished_at'] = time();
         $scan['error'] = $error;
+        unset($scan['publication'], $scan['broker_reason']);
         $this->WriteAttributeArray(self::ATTRIBUTE_SCAN, $scan);
         $this->SetScanStatusTimerInterval(0);
         $this->UpdateVisibleData();

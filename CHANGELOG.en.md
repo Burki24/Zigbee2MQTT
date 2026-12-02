@@ -12,6 +12,7 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 ## 6.1 compared with dev_V6
 
 - The MQTT 5 branch reports broker rejections and their reason codes for individual QoS 1 or 2 requests. On a response timeout, it distinguishes broker acceptance from the missing Zigbee2MQTT response. This requires an MQTT 5 Client with per-publication confirmations.
+- The network map shows the broker acknowledgement for the current MQTT 5 scan at QoS 1 or 2. A rejection or a lack of matching subscribers ends the local wait and preserves the last complete topology.
 - `Symcon-9.1` requires Symcon 9.1. The `dev_V6` branch remains available for Symcon 9.0. Upgrade Symcon first, then switch the existing module library to the new branch.
 - Row selection fills in the device and endpoint for group members and the fields for group scenes, group options, device options, bindings, reports, and network security. Changes have separate actions.
 - The binding and reporting wizards send their requests only after final confirmation. Advanced reporting JSON parameters are included only when the advanced options are visible.

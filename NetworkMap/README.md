@@ -39,6 +39,8 @@ Die Anfrage läuft vollständig asynchron. Die Symcon-Instanz wartet nicht block
 
 Während einer laufenden Analyse kann keine zweite Analyse gestartet werden. Falls Zigbee2MQTT keine Antwort mehr liefert, setzt **Scanstatus zurücksetzen** ausschließlich den lokalen Symcon-Status zurück.
 
+Mit QoS 1 oder 2 und einem MQTT 5 Client mit auftragsbezogenen Bestätigungen zeigt der Scanstatus die Broker-Annahme mit Reason-Code an. Eine Ablehnung oder die Meldung über fehlende Abonnenten beendet den lokalen Wartezustand beim nächsten Statusabgleich. Die letzte vollständige Topologie bleibt verfügbar. Die neue Analyse ist abgeschlossen, sobald Zigbee2MQTT die zugehörigen Topologiedaten liefert.
+
 ## Diagnoseansichten
 
 Die Konfiguration zeigt:

@@ -82,6 +82,14 @@ trait SendData
     }
 
     /**
+     * Sendet ohne Wartezeit und liefert bei MQTT 5 mit QoS 1 oder 2 die Publikationsreferenz.
+     */
+    protected function SendAsyncMqttRequest(string $Topic, array $Payload): array|bool
+    {
+        return $this->SendDataInternal($Topic, $Payload, 0, false, true);
+    }
+
+    /**
      * Sendet sensible Daten an den Parent, ohne den Payload im Debug-Protokoll offenzulegen.
      */
     protected function SendSensitiveData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
@@ -183,7 +191,7 @@ trait SendData
     /**
      * Sendet eine MQTT-Nachricht an den Parent und wartet optional auf die Antwort.
      */
-    private function SendDataInternal(string $Topic, array $Payload, int $Timeout, bool $Sensitive): array|bool
+    private function SendDataInternal(string $Topic, array $Payload, int $Timeout, bool $Sensitive, bool $trackPublication = false): array|bool
     {
         $TransactionId = null;
         $Deadline = $Timeout > 0 ? microtime(true) + ($Timeout / 1000) : null;
@@ -211,7 +219,7 @@ trait SendData
             $configuredTopic = ltrim($configuredTopic, '/');
             $this->SendDebug($DebugMethod . ':ConfiguredTopic', $configuredTopic, 0);
         }
-        $publication = $configuredTopic === null ? false : $this->SendDataToParentSafely($configuredTopic, $Payload, $TransactionId !== null);
+        $publication = $configuredTopic === null ? false : $this->SendDataToParentSafely($configuredTopic, $Payload, $trackPublication || $TransactionId !== null);
         if ($publication === false) {
             if ($TransactionId !== null) {
                 $this->RemoveTransactionSafely($TransactionId);
@@ -230,7 +238,7 @@ trait SendData
             }
             return $Result;
         }
-        return true;
+        return $publication;
     }
 
     /**
@@ -260,14 +268,14 @@ trait SendData
     /**
      * Sendet Daten über das verbundene MQTT-Gateway.
      */
-    private function SendDataToParentSafely(string $Topic, array $Payload, bool $awaitResponse): array|bool
+    private function SendDataToParentSafely(string $Topic, array $Payload, bool $trackPublication): array|bool
     {
         return $this->ExecuteWithAvailableInstanceInterface(
-            function () use ($Topic, $Payload, $awaitResponse): array|bool
+            function () use ($Topic, $Payload, $trackPublication): array|bool
             {
                 $gatewayID = $this->GetMqtt5GatewayID();
                 [$qos, $expiry] = $this->ResolveMqttPublishSettings($gatewayID);
-                $track = $awaitResponse && $qos !== 0
+                $track = $trackPublication && $qos !== 0
                     && \function_exists('MOSQ5_PublishTracked') && \function_exists('MOSQ5_GetPublishConfirmation');
                 if ($track || $expiry !== 0) {
                     return $this->PublishMqtt5($gatewayID, $Topic, $Payload, $qos, $expiry, $track);
@@ -324,6 +332,9 @@ trait SendData
 
     private function ReadMqttPublishReason(array $publication): ?int
     {
+        if (!\function_exists('MOSQ5_GetPublishConfirmation')) {
+            return null;
+        }
         [$gatewayID, $reference] = $publication;
         try {
             $result = \MOSQ5_GetPublishConfirmation($gatewayID, $reference);
