@@ -17,6 +17,7 @@ require_once __DIR__ . '/Visualization/VariablePresentationHelper.php';
 require_once __DIR__ . '/Visualization/TileHelpers/MeteredSwitchTileHelper.php';
 require_once __DIR__ . '/Visualization/TileHelpers/HeatingTileHelper.php';
 require_once __DIR__ . '/Visualization/TileHelpers/SensorTileHelper.php';
+require_once __DIR__ . '/Visualization/TileHelpers/RoomClimateTileHelper.php';
 require_once __DIR__ . '/Visualization/TileHelpers/SecurityTileHelper.php';
 require_once __DIR__ . '/Visualization/TileHelpers/WindowHandleTileHelper.php';
 require_once __DIR__ . '/Visualization/TileHelpers/ActionTileHelper.php';
@@ -83,6 +84,7 @@ abstract class ModulBase extends \IPSModuleStrict
     use MeteredSwitchTileHelper;
     use HeatingTileHelper;
     use SensorTileHelper;
+    use RoomClimateTileHelper;
     use SecurityTileHelper;
     use WindowHandleTileHelper;
     use ActionTileHelper;
@@ -933,7 +935,14 @@ abstract class ModulBase extends \IPSModuleStrict
             return;
         }
 
-        $this->SetVisualizationType(($this->ShouldUseHeatingTile() || $this->ShouldUseMeteredSwitchTile() || $this->ShouldUseWindowHandleTile() || $this->ShouldUseSecurityTile() || $this->ShouldUseActionTile() || $this->ShouldUseSensorTile()) ? 1 : 0);
+        $hasCustomTile = $this->ShouldUseHeatingTile()
+            || $this->ShouldUseMeteredSwitchTile()
+            || $this->ShouldUseWindowHandleTile()
+            || $this->ShouldUseSecurityTile()
+            || $this->ShouldUseActionTile()
+            || $this->ShouldUseRoomClimateTile()
+            || $this->ShouldUseSensorTile();
+        $this->SetVisualizationType($hasCustomTile ? 1 : 0);
     }
 
     /**

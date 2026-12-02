@@ -1,0 +1,370 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    __THEME_SUPPORT__
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+        }
+
+        [hidden] {
+            display: none !important;
+        }
+
+        .room-climate-tile {
+            --accent: color-mix(in srgb, #10c8b2 66%, currentColor);
+            display: flex;
+            flex-direction: column;
+            min-height: 100vh;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .climate-hero {
+            flex: 1;
+            display: grid;
+            grid-template-rows: auto 1fr;
+            justify-items: center;
+            gap: 4px;
+            padding: clamp(8px, 3vw, 16px);
+            overflow: hidden;
+        }
+
+        .climate-heading {
+            display: flex;
+            align-items: center;
+            align-self: start;
+            justify-self: stretch;
+            gap: 8px;
+            min-width: 0;
+            margin: 0;
+            font-size: clamp(0.85rem, 3.8vw, 1.05rem);
+            font-weight: 500;
+        }
+
+        .climate-heading span {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .climate-heading svg {
+            flex: 0 0 auto;
+            width: 26px;
+            height: 26px;
+            padding: 5px;
+            border-radius: 8px;
+            background: var(--chip);
+        }
+
+        .climate-focus {
+            position: relative;
+            display: grid;
+            align-self: center;
+            place-items: center;
+            width: 100%;
+            min-height: 102px;
+        }
+
+        .climate-focus.is-gauge {
+            width: min(74vw, calc((100vh - 94px) * 1.43), 220px);
+            min-width: 105px;
+            min-height: 0;
+            aspect-ratio: 160 / 112;
+        }
+
+        .climate-arc {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            fill: none;
+            stroke-width: 6;
+            stroke-linecap: round;
+            pointer-events: none;
+        }
+
+        .climate-arc-track {
+            stroke: var(--line);
+        }
+
+        .climate-arc-fill {
+            stroke: var(--accent);
+        }
+
+        .climate-reading {
+            position: relative;
+            min-width: 0;
+            max-width: 100%;
+            text-align: center;
+        }
+
+        .climate-focus.is-gauge .climate-reading {
+            max-width: 85%;
+        }
+
+        .climate-main-label {
+            margin: 0 0 2px;
+            color: var(--muted);
+            font-size: clamp(0.72rem, 3.3vw, 0.95rem);
+        }
+
+        .climate-main-value {
+            display: block;
+            font-size: clamp(1.65rem, min(14vw, 15vh), 3.5rem);
+            font-weight: 600;
+            letter-spacing: -0.045em;
+            line-height: 1;
+            overflow-wrap: anywhere;
+        }
+
+        .is-gauge .climate-main-value {
+            font-size: clamp(1.2rem, min(11vw, 12vh), 3.6rem);
+            white-space: nowrap;
+        }
+
+        .climate-main-unit {
+            display: block;
+            margin-top: 2px;
+            color: var(--muted);
+            font-size: clamp(0.67rem, 3vw, 0.83rem);
+        }
+
+        .climate-scale {
+            position: absolute;
+            inset-inline: 0;
+            bottom: 0;
+            display: flex;
+            justify-content: space-between;
+            gap: 4px;
+            color: var(--muted);
+            font-size: clamp(0.63rem, 2.8vw, 0.8rem);
+            white-space: nowrap;
+        }
+
+        .climate-secondary {
+            display: grid;
+            grid-auto-columns: minmax(0, 1fr);
+            grid-auto-flow: column;
+            margin: 0;
+            padding: 9px 5px;
+            border-block-start: 1px solid var(--line);
+        }
+
+        .climate-metric {
+            min-width: 0;
+            padding-inline: clamp(4px, 2vw, 12px);
+        }
+
+        .climate-metric + .climate-metric {
+            border-inline-start: 1px solid var(--line);
+        }
+
+        .climate-metric-label {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            margin-bottom: 2px;
+            color: var(--muted);
+            font-size: clamp(0.73rem, 2.9vw, 0.85rem);
+        }
+
+        .climate-metric-label svg {
+            flex: 0 0 13px;
+            width: 13px;
+            height: 13px;
+        }
+
+        .climate-metric-value {
+            margin: 0;
+            font-size: clamp(0.82rem, 3.4vw, 1.1rem);
+            font-weight: 500;
+        }
+
+        .climate-metric-label span,
+        .climate-metric-value {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        @media (max-width: 305px) {
+            .climate-metric-label svg {
+                display: none;
+            }
+        }
+
+        @media (max-height: 220px) {
+            .climate-hero {
+                padding-block: 6px;
+            }
+
+            .climate-heading svg {
+                width: 22px;
+                height: 22px;
+                padding: 3px;
+            }
+
+            .climate-secondary {
+                padding-block: 6px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+        <defs>
+            <symbol id="climate-icon-co2" viewBox="0 0 24 24">
+                <path d="M3 8h12a3 3 0 1 0-3-3M2 12h17a3 3 0 1 1-3 3M5 16h6a3 3 0 1 1-3 3"/>
+            </symbol>
+            <symbol id="climate-icon-temperature" viewBox="0 0 24 24">
+                <path d="M14 4v8.2a5 5 0 1 1-4 0V4a2 2 0 1 1 4 0ZM12 14v4"/>
+            </symbol>
+            <symbol id="climate-icon-humidity" viewBox="0 0 24 24">
+                <path d="M12 3.5s6 6.2 6 10.6a6 6 0 0 1-12 0C6 9.7 12 3.5 12 3.5Z"/>
+            </symbol>
+            <symbol id="climate-icon-air_quality" viewBox="0 0 24 24">
+                <path d="M20 4C9 4 5 8 5 14a5 5 0 0 0 5 5c6 0 10-4 10-15ZM4 20l8-8"/>
+            </symbol>
+        </defs>
+    </svg>
+    <main class="room-climate-tile">
+        <section class="climate-hero" aria-labelledby="climate-title">
+            <h1 class="climate-heading">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <use href="#climate-icon-co2"></use>
+                </svg>
+                <span id="climate-title"></span>
+            </h1>
+            <div class="climate-focus" id="climate-focus">
+                <svg class="climate-arc" id="climate-arc" viewBox="0 0 160 112" aria-hidden="true" hidden>
+                    <path class="climate-arc-track" d="M7 82 A73 73 0 0 1 153 82"/>
+                    <path class="climate-arc-fill" id="climate-arc-fill" d="M7 82 A73 73 0 0 1 153 82" pathLength="100" hidden/>
+                </svg>
+                <div class="climate-reading" aria-live="polite" aria-atomic="true">
+                    <p class="climate-main-label" id="climate-main-label"></p>
+                    <strong class="climate-main-value" id="climate-main-value">—</strong>
+                    <span class="climate-main-unit" id="climate-main-unit" hidden></span>
+                </div>
+                <div class="climate-scale" id="climate-scale" hidden>
+                    <span id="climate-min"></span>
+                    <span id="climate-max"></span>
+                </div>
+            </div>
+        </section>
+        <dl class="climate-secondary" id="climate-secondary" hidden></dl>
+    </main>
+    <template id="climate-metric-template">
+        <div class="climate-metric">
+            <dt class="climate-metric-label">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <use></use>
+                </svg>
+                <span></span>
+            </dt>
+            <dd class="climate-metric-value"></dd>
+        </div>
+    </template>
+    <script>
+        const initialData = __INITIAL_DATA__;
+        const tileTitle = document.getElementById("climate-title");
+        const focus = document.getElementById("climate-focus");
+        const arc = document.getElementById("climate-arc");
+        const arcFill = document.getElementById("climate-arc-fill");
+        const mainLabel = document.getElementById("climate-main-label");
+        const mainValue = document.getElementById("climate-main-value");
+        const mainUnit = document.getElementById("climate-main-unit");
+        const scale = document.getElementById("climate-scale");
+        const scaleMin = document.getElementById("climate-min");
+        const scaleMax = document.getElementById("climate-max");
+        const secondaryList = document.getElementById("climate-secondary");
+        const metricTemplate = document.getElementById("climate-metric-template");
+
+        function handleMessage(message) {
+            if (Array.isArray(message) && message.length === 1) {
+                message = message[0];
+            }
+            if (typeof message === "string") {
+                try {
+                    message = JSON.parse(message);
+                } catch {
+                    return;
+                }
+            }
+            if (message?.type === "roomClimate") {
+                render(message);
+            }
+        }
+
+        function render(data) {
+            const { name, locale, primary, values, secondary } = data;
+            const item = values[primary];
+            document.documentElement.lang = locale;
+            tileTitle.textContent = name;
+            mainLabel.textContent = item?.label ?? "";
+            mainValue.textContent = item ? formatValue(primary, item.value, locale) : "—";
+            mainUnit.textContent = item?.unit ?? "";
+            mainUnit.hidden = !item?.unit || item.value === null;
+            renderGauge(item, locale);
+
+            const metrics = Object.entries(values)
+                .filter(([ident]) => ident !== primary)
+                .map(([ident, metric]) => renderMetric(ident, metric, locale));
+            secondaryList.replaceChildren(...metrics);
+            secondaryList.hidden = metrics.length === 0;
+            secondaryList.setAttribute("aria-label", secondary);
+        }
+
+        function renderGauge(item, locale) {
+            const hasScale = Boolean(item?.range);
+            arc.toggleAttribute("hidden", !hasScale);
+            scale.hidden = !hasScale;
+            focus.classList.toggle("is-gauge", hasScale);
+            if (!hasScale) {
+                return;
+            }
+
+            const [min, max] = item.range;
+            const formatter = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+            scaleMin.textContent = `Min ${formatter.format(min)} ${item.unit}`;
+            scaleMax.textContent = `Max ${formatter.format(max)} ${item.unit}`;
+            const progress = item.value === null ? 0 : (item.value - min) / (max - min);
+            const percent = Math.max(0, Math.min(1, progress)) * 100;
+            arcFill.toggleAttribute("hidden", percent === 0);
+            arcFill.setAttribute("stroke-dasharray", `${percent} 100`);
+        }
+
+        function renderMetric(ident, metric, locale) {
+            const cell = metricTemplate.content.firstElementChild.cloneNode(true);
+            const label = cell.querySelector("dt span");
+            const value = cell.querySelector("dd");
+            cell.querySelector("use").setAttribute("href", `#climate-icon-${ident}`);
+            label.textContent = metric.label;
+            label.title = metric.label;
+            value.textContent = formatValue(ident, metric.value, locale);
+            if (metric.unit && metric.value !== null) {
+                value.textContent += ` ${metric.unit}`;
+            }
+            value.title = value.textContent;
+            return cell;
+        }
+
+        function formatValue(ident, value, locale) {
+            if (typeof value !== "number") {
+                return value ?? "—";
+            }
+            return new Intl.NumberFormat(locale, {
+                minimumFractionDigits: ident === "temperature" ? 1 : 0,
+                maximumFractionDigits: ident === "co2" ? 0 : 1
+            }).format(value);
+        }
+
+        handleMessage(initialData);
+    </script>
+</body>
+</html>

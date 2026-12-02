@@ -1954,6 +1954,88 @@ class DevicesTest extends DumpInclude
         $this->assertStringContainsString('Sensor-Kachel', $status['caption']);
     }
 
+    public function testRoomClimateTileOffersAvailableMetricsAndUpdatesAfterApplyAndMqtt(): void
+    {
+        [$iid, $debug] = $this->createTestInstance('RTCGQ01LM.json');
+        $device = IPS\InstanceManager::getInstanceInterface($iid);
+        $topic = $debug['Config']['MQTTBaseTopic'] . '/' . $debug['Config']['MQTTTopic'];
+        $co2Expose = ['property' => 'co2', 'type' => 'numeric', 'access' => 1, 'unit' => 'ppm'];
+        $device->ReceiveData(self::buildMqttRequest($topic, ['exposes' => [$co2Expose], 'co2' => 400]));
+        $this->assertSame(['co2'], array_keys($this->readRoomClimateTileData($device)['values']));
+
+        $device->ReceiveData(self::buildMqttRequest($topic, [
+            'exposes' => [
+                $co2Expose,
+                ['property' => 'temperature', 'type' => 'numeric', 'access' => 1, 'unit' => '°C', 'value_min' => 5, 'value_max' => 45],
+                ['property' => 'humidity', 'type' => 'numeric', 'access' => 1, 'unit' => '%'],
+                ['property' => 'air_quality', 'type' => 'enum', 'access' => 1, 'values' => ['excellent', 'poor']]
+            ],
+            'co2'         => 400,
+            'temperature' => 22.0,
+            'humidity'    => 42,
+            'air_quality' => 'excellent'
+        ]));
+
+        $tile = $this->readRoomClimateTileData($device);
+        $this->assertSame('co2', $tile['primary']);
+        $this->assertSame(400, $tile['values']['co2']['value']);
+        $this->assertSame([0, 2000], $tile['values']['co2']['range']);
+        $this->assertSame([5, 45], $tile['values']['temperature']['range']);
+        $this->assertSame('Exzellent', $tile['values']['air_quality']['value']);
+        $this->assertNull($tile['values']['air_quality']['range']);
+
+        $form = json_decode(IPS_GetConfigurationForm($iid), true);
+        $this->assertFormItemVisible($form, 'VisualizationSettings');
+        $this->assertFormItemVisible($form, 'RoomClimatePrimary');
+        $this->assertStringContainsString('Raumklima-Kachel', $this->findFormItemByName($form, 'VisualizationStatus')['caption']);
+        $this->assertSame(
+            ['', 'co2', 'temperature', 'humidity', 'air_quality'],
+            array_column($this->findFormItemByName($form, 'RoomClimatePrimary')['options'], 'value')
+        );
+
+        $messageCount = count($device->getMessages());
+        IPS_SetProperty($iid, 'RoomClimatePrimary', 'humidity');
+        IPS_ApplyChanges($iid);
+        $device->ReceiveData(self::buildMqttRequest($topic, ['humidity' => 57]));
+        $device->ReceiveData(self::buildMqttRequest($topic, ['occupancy' => false]));
+        $updates = array_values(array_filter(
+            array_slice($device->getMessages(), $messageCount),
+            static fn (array $message): bool => $message['Message'] === 10541
+        ));
+        $this->assertCount(2, $updates);
+        $applied = json_decode($updates[0]['Data'][0], true);
+        $this->assertSame('humidity', $applied['primary']);
+        $this->assertSame(42, $applied['values']['humidity']['value']);
+        $live = json_decode($updates[1]['Data'][0], true);
+        $this->assertSame(57, $live['values']['humidity']['value']);
+        $this->assertSame([0, 100], $live['values']['humidity']['range']);
+    }
+
+    public function testRoomClimateTileSupportsAirQualityAloneAndFallsBackFromMissingSelection(): void
+    {
+        [$iid, $debug] = $this->createTestInstance('RTCGQ01LM.json');
+        $device = IPS\InstanceManager::getInstanceInterface($iid);
+        $topic = $debug['Config']['MQTTBaseTopic'] . '/' . $debug['Config']['MQTTTopic'];
+        $device->ReceiveData(self::buildMqttRequest($topic, [
+            'exposes' => [
+                ['property' => 'air_quality', 'type' => 'enum', 'access' => 1, 'values' => ['excellent', 'poor']]
+            ]
+        ]));
+
+        IPS_SetProperty($iid, 'RoomClimatePrimary', 'co2');
+        IPS_ApplyChanges($iid);
+        $tile = $this->readRoomClimateTileData($device);
+        $this->assertSame('air_quality', $tile['primary']);
+        $this->assertSame(['air_quality'], array_keys($tile['values']));
+        $this->assertNull($tile['values']['air_quality']['value']);
+
+        $form = json_decode(IPS_GetConfigurationForm($iid), true);
+        $this->assertSame(
+            ['', 'air_quality'],
+            array_column($this->findFormItemByName($form, 'RoomClimatePrimary')['options'], 'value')
+        );
+    }
+
     public function testSensorTileTreatsSoilMoistureLikeHumidity(): void
     {
         [$iid] = $this->createTestInstance('RTCGQ01LM.json');
@@ -3240,6 +3322,15 @@ class DevicesTest extends DumpInclude
         $this->assertArrayHasKey('wifi_config__enabled', $catalog);
         $this->assertSame([], $this->readStubAttributeArray($iid, 'DisabledVariables'));
         $this->assertSame([], $this->readStubAttributeArray($iid, 'DeletedVariables'));
+    }
+
+    private function readRoomClimateTileData(Zigbee2MQTTDevice $device): array
+    {
+        $html = $device->GetVisualizationTile();
+        $this->assertSame(1, preg_match('/const initialData = (.+);/', $html, $matches));
+        $tile = json_decode($matches[1], true, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame('roomClimate', $tile['type']);
+        return $tile;
     }
 
     private function assertFormItemVisible(array $form, string $name): void
