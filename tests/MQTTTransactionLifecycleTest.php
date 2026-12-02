@@ -106,4 +106,58 @@ class MQTTTransactionLifecycleTest extends TestCase
         $this->assertSame([], $transport->publications);
         $this->assertSame([], (new ReflectionMethod($bridge, 'ReadTransactionData'))->invoke($bridge));
     }
+
+    public function testMqtt5WaitUsesOnlyTheConfirmationForThisPublication(): void
+    {
+        $library = '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}';
+        IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/DiscoveryMqtt5Client', $library);
+        $gatewayID = IPS_CreateInstance('{7B0A22DD-3D1D-4812-A178-64F11B37A17D}');
+        $bridgeID = IPS_CreateInstance('{00160D82-9E2F-D1BD-6D0B-952F945332C5}');
+        IPS_SetProperty($bridgeID, 'MQTTBaseTopic', 'ack-test');
+        IPS_SetProperty($bridgeID, 'MQTTPublishQoS', 1);
+        IPS_ApplyChanges($bridgeID);
+        IPS_ConnectInstance($bridgeID, $gatewayID);
+        $bridge = IPS\InstanceManager::getInstanceInterface($bridgeID);
+        $gateway = IPS\InstanceManager::getInstanceInterface($gatewayID);
+        $send = new ReflectionMethod($bridge, 'SendData');
+        $receive = new ReflectionMethod($bridge, 'UpdateTransaction');
+        $transactions = [];
+        $denied = null;
+        $messages = [];
+
+        $gateway->onTrackedPublish = static function (string $reference, array $payload) use ($gateway, &$transactions): void
+        {
+            $transactions[] = $payload['transaction'];
+            $id = count($transactions);
+            $gateway->confirmations[$reference] = ['PacketId' => $id, 'ReasonCode' => $id === 1 ? 0 : 0x87];
+        };
+        $gateway->onConfirmationRead = static function () use ($bridge, $send, $receive, &$transactions, &$denied): void
+        {
+            $denied = $send->invoke($bridge, '/bridge/request/health_check', [], 250);
+            $receive->invoke($bridge, ['transaction' => $transactions[0], 'status' => 'ok', 'data' => ['healthy' => true]]);
+        };
+        set_error_handler(static function (int $severity, string $message) use (&$messages): bool
+        {
+            $messages[] = $message;
+            return true;
+        }, E_USER_NOTICE | E_USER_WARNING);
+        try {
+            $this->assertTrue($bridge->HealthCheck());
+            $this->assertFalse($denied);
+            $this->assertCount(2, array_unique($transactions));
+            $this->assertCount(1, $messages);
+            $this->assertStringContainsString('0x87', $messages[0]);
+            $this->assertSame([], (new ReflectionMethod($bridge, 'ReadTransactionData'))->invoke($bridge));
+
+            $gateway->onTrackedPublish = static function (string $reference) use ($gateway): void
+            {
+                $gateway->confirmations[$reference] = ['PacketId' => 3, 'ReasonCode' => 0];
+            };
+            $this->assertFalse($send->invoke($bridge, '/bridge/request/health_check', [], 100));
+            $this->assertStringContainsString('0x00', $messages[1]);
+            $this->assertStringContainsString('Zigbee2MQTT', $messages[1]);
+        } finally {
+            restore_error_handler();
+        }
+    }
 }

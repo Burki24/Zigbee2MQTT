@@ -31,6 +31,8 @@ With an MQTT 5 Client connected, choose **QoS for outgoing MQTT commands** in th
 
 Use **MQTT command expiry (0 = off)** to set a lifetime in seconds for those outgoing commands and requests. The MQTT 5 broker drops queued messages whose delivery has yet to start when the interval expires. Commands already delivered continue to run. The default `0` sends messages without an expiry interval. This setting is available with the connected MQTT 5 Client from the Mosquitto module.
 
+With QoS 1 or 2 and an MQTT 5 Client that supports per-publication confirmations, Symcon immediately reports a rejection and its MQTT reason code for the affected request. If the broker accepted the message, a subsequent response timeout reports that outcome. This applies to requests that wait for a Zigbee2MQTT response. Zigbee2MQTT still identifies the response with `transaction`.
+
 The version line retains the last reported Zigbee2MQTT version. A separate Online/Offline line considers both the reported Zigbee2MQTT status and current MQTT connection, updates while the form is open and marks offline version information as last reported data. Reconnecting does not clear version information.
 
 The line below shows the Symcon gateway's MQTT protocol and the protocol reported by Zigbee2MQTT through `bridge/info` separately. If the connection is offline, the Zigbee2MQTT value is marked as last reported. After changing the gateway or base topic, the form waits for Zigbee2MQTT to report its protocol for the new connection.

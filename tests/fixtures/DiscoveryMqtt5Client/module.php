@@ -6,6 +6,9 @@ class DiscoveryMqtt5Client extends IPSModule
 {
     public array $publications = [];
     public bool $failPublish = false;
+    public array $confirmations = [];
+    public ?Closure $onTrackedPublish = null;
+    public ?Closure $onConfirmationRead = null;
 
     public function Create()
     {
@@ -33,5 +36,24 @@ class DiscoveryMqtt5Client extends IPSModule
             'Properties'       => json_decode($Properties, true, 512, JSON_THROW_ON_ERROR)
         ];
         return $QoS === 0 ? 0 : count($this->publications);
+    }
+
+    public function PublishTracked(string $Topic, string $Payload, int $QoS, bool $Retain, string $Properties): string
+    {
+        $reference = 'publish-' . $this->Publish($Topic, $Payload, $QoS, $Retain, $Properties);
+        if ($this->onTrackedPublish !== null) {
+            ($this->onTrackedPublish)($reference, json_decode($Payload, true, 512, JSON_THROW_ON_ERROR));
+        }
+        return $reference;
+    }
+
+    public function GetPublishConfirmation(string $Reference): array
+    {
+        if ($this->onConfirmationRead !== null) {
+            $callback = $this->onConfirmationRead;
+            $this->onConfirmationRead = null;
+            $callback();
+        }
+        return $this->confirmations[$Reference] ?? [];
     }
 }

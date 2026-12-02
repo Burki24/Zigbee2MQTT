@@ -211,8 +211,8 @@ trait SendData
             $configuredTopic = ltrim($configuredTopic, '/');
             $this->SendDebug($DebugMethod . ':ConfiguredTopic', $configuredTopic, 0);
         }
-        if ($configuredTopic === null
-            || !$this->SendDataToParentSafely($configuredTopic, $Payload)) {
+        $publication = $configuredTopic === null ? false : $this->SendDataToParentSafely($configuredTopic, $Payload, $TransactionId !== null);
+        if ($publication === false) {
             if ($TransactionId !== null) {
                 $this->RemoveTransactionSafely($TransactionId);
             }
@@ -220,10 +220,12 @@ trait SendData
         }
 
         if ($Timeout) {
-            $Result = $this->WaitForTransactionEnd($TransactionId, $Timeout, $Deadline);
+            $brokerReason = null;
+            $tracked = \is_array($publication);
+            $Result = $this->WaitForTransactionEnd($TransactionId, $Timeout, $Deadline, $tracked ? $publication : null, $brokerReason);
             $this->SendLimitedDebug($DebugMethod . ' :Result', $Sensitive ? '[redacted]' : json_encode($Result), 0);
             if ($Result === false) {
-                trigger_error(\sprintf($this->Translate('Zigbee2MQTT did not response on Topic %s'), $Topic), E_USER_NOTICE);
+                $this->ReportMqttRequestFailure($tracked ? $configuredTopic : $Topic, $tracked, $brokerReason);
                 return false;
             }
             return $Result;
@@ -258,22 +260,24 @@ trait SendData
     /**
      * Sendet Daten über das verbundene MQTT-Gateway.
      */
-    private function SendDataToParentSafely(string $Topic, array $Payload): bool
+    private function SendDataToParentSafely(string $Topic, array $Payload, bool $awaitResponse): array|bool
     {
         return $this->ExecuteWithAvailableInstanceInterface(
-            function () use ($Topic, $Payload): bool
+            function () use ($Topic, $Payload, $awaitResponse): array|bool
             {
                 $gatewayID = $this->GetMqtt5GatewayID();
                 [$qos, $expiry] = $this->ResolveMqttPublishSettings($gatewayID);
-                if ($expiry !== 0) {
-                    return $this->PublishMqtt5WithExpiry($gatewayID, $Topic, $Payload, $qos, $expiry);
+                $track = $awaitResponse && $qos !== 0
+                    && \function_exists('MOSQ5_PublishTracked') && \function_exists('MOSQ5_GetPublishConfirmation');
+                if ($track || $expiry !== 0) {
+                    return $this->PublishMqtt5($gatewayID, $Topic, $Payload, $qos, $expiry, $track);
                 }
 
                 $this->SendDataToParent(self::BuildRequest($Topic, $Payload, $qos));
                 return true;
             },
             false
-        ) === true;
+        );
     }
 
     private function ResolveMqttPublishSettings(int $gatewayID): array
@@ -295,21 +299,51 @@ trait SendData
         return [\in_array($qos, [1, 2], true) ? $qos : 0, $expiry];
     }
 
-    private function PublishMqtt5WithExpiry(int $gatewayID, string $topic, array $payload, int $qos, int $expiry): bool
+    private function PublishMqtt5(int $gatewayID, string $topic, array $payload, int $qos, int $expiry, bool $track): array|bool
     {
-        if ($expiry < 1 || $expiry > self::MQTT_MESSAGE_EXPIRY_MAX || !\function_exists('MOSQ5_Publish')) {
-            $this->SendDebug(__FUNCTION__, 'Invalid MQTT message expiry or MQTT 5 publish function unavailable.', 0);
+        if ($expiry < 0 || $expiry > self::MQTT_MESSAGE_EXPIRY_MAX || (!$track && !\function_exists('MOSQ5_Publish'))
+            || $gatewayID !== $this->GetMqtt5GatewayID()) {
+            $this->SendDebug(__FUNCTION__, 'Invalid MQTT message expiry or MQTT 5 publisher unavailable.', 0);
             return false;
         }
 
         try {
-            // The native MQTT data flow does not carry MQTT 5 properties.
-            \MOSQ5_Publish($gatewayID, $topic, json_encode($payload, JSON_THROW_ON_ERROR), $qos, false, json_encode(['MessageExpiryInterval' => $expiry], JSON_THROW_ON_ERROR));
+            // The native MQTT data flow carries neither properties nor a publication reference.
+            $properties = $expiry === 0 ? '{}' : json_encode(['MessageExpiryInterval' => $expiry], JSON_THROW_ON_ERROR);
+            $message = json_encode($payload, JSON_THROW_ON_ERROR);
+            if ($track) {
+                return [$gatewayID, \MOSQ5_PublishTracked($gatewayID, $topic, $message, $qos, false, $properties)];
+            }
+            \MOSQ5_Publish($gatewayID, $topic, $message, $qos, false, $properties);
             return true;
         } catch (\Exception) {
-            $this->SendDebug(__FUNCTION__, 'Unable to send the command with MQTT message expiry.', 0);
+            $this->SendDebug(__FUNCTION__, 'Unable to publish the MQTT 5 command.', 0);
             return false;
         }
+    }
+
+    private function ReadMqttPublishReason(array $publication): ?int
+    {
+        [$gatewayID, $reference] = $publication;
+        try {
+            $result = \MOSQ5_GetPublishConfirmation($gatewayID, $reference);
+        } catch (\Exception) {
+            return null;
+        }
+        $reason = $result['ReasonCode'] ?? null;
+        return \is_int($reason) && $reason >= 0 && $reason <= 0xFF ? $reason : null;
+    }
+
+    private function ReportMqttRequestFailure(string $topic, bool $tracked, ?int $reason): void
+    {
+        $message = match (true) {
+            !$tracked         => 'Zigbee2MQTT did not response on Topic %s',
+            $reason === null  => 'No MQTT broker confirmation or Zigbee2MQTT response for %s.',
+            $reason >= 0x80   => 'The MQTT broker rejected the command on %s (0x%02X).',
+            $reason === 0x10  => 'The MQTT broker found no matching subscribers for %s (0x%02X).',
+            default           => 'The MQTT broker accepted the command on %s (0x%02X), but Zigbee2MQTT did not respond.'
+        };
+        trigger_error(sprintf($this->Translate($message), $topic, $reason), $tracked ? E_USER_WARNING : E_USER_NOTICE);
     }
 
     /**
@@ -360,7 +394,7 @@ trait SendData
      * @param  int $Timeout
      * @return array|false Enthält die Antwort, oder false beim erreichen des Timeout oder im Fehlerfall.
      */
-    private function WaitForTransactionEnd(int $TransactionId, int $Timeout, ?float $Deadline = null): array|false
+    private function WaitForTransactionEnd(int $TransactionId, int $Timeout, ?float $Deadline = null, ?array $publication = null, ?int &$brokerReason = null): array|false
     {
         $Deadline ??= microtime(true) + ($Timeout / 1000);
         $Sleep = max(10, min(250, intdiv($Timeout, 100)));
@@ -385,6 +419,13 @@ trait SendData
                 return ['state' => 'complete', 'result' => $result];
             });
             if ($poll === false || $poll['state'] === 'pending') {
+                if ($publication !== null && $brokerReason === null) {
+                    $brokerReason = $this->ReadMqttPublishReason($publication);
+                    if ($brokerReason !== null && $brokerReason >= 0x80) {
+                        $this->RemoveTransactionSafely($TransactionId);
+                        return false;
+                    }
+                }
                 IPS_Sleep($Sleep);
                 continue;
             }
