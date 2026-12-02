@@ -37,6 +37,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
         parent::Create();
 
         $this->RegisterPropertyString('IEEE', '');
+        $this->RegisterPropertyString(self::PROPERTY_ROOM_CLIMATE_PRIMARY, '');
         $this->RegisterAttributeString('IEEE', '');
         $this->RegisterAttributeString('Model', '');
         $this->RegisterAttributeString('Icon', '');
@@ -69,6 +70,9 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
         parent::ApplyChanges();
         $this->WithRoutingTableLock(fn () => $this->ClearRoutingTableRefresh());
         $this->MigratePersistedDeviceIconToCache();
+        if ($this->GetStatus() === IS_ACTIVE && ($this->GetVisualizationTileDefinition()['template'] ?? '') === 'room_climate_tile.html') {
+            $this->UpdateRoomClimateTileValue();
+        }
     }
 
     /**
@@ -754,6 +758,12 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
             return [
                 'template' => 'action_tile.html',
                 'data'     => fn (): array => $this->BuildActionTileData()
+            ];
+        }
+        if ($this->ShouldUseRoomClimateTile()) {
+            return [
+                'template' => 'room_climate_tile.html',
+                'data'     => fn (): array => $this->BuildRoomClimateTileData()
             ];
         }
         if ($this->ShouldUseSensorTile()) {

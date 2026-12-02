@@ -606,6 +606,12 @@ trait DeviceFormHelper
             'enabled'   => $this->ShouldUseSensorTile(),
             'label'     => $this->Translate('Sensor tile')
         ];
+        $hasRoomClimate = $this->ShouldUseRoomClimateTile();
+        $tiles[self::PROPERTY_ROOM_CLIMATE_PRIMARY] = [
+            'available' => $hasRoomClimate,
+            'enabled'   => $hasRoomClimate,
+            'label'     => $this->Translate('Room climate tile')
+        ];
 
         return $tiles;
     }
@@ -639,6 +645,14 @@ trait DeviceFormHelper
         }
 
         $this->SetDeviceFormField($form, 'VisualizationSettings', 'visible', $hasVisibleTileOption);
+        if ($tiles[self::PROPERTY_ROOM_CLIMATE_PRIMARY]['available']) {
+            $this->SetDeviceFormField(
+                $form,
+                self::PROPERTY_ROOM_CLIMATE_PRIMARY,
+                'options',
+                $this->BuildRoomClimatePrimaryOptions()
+            );
+        }
         $this->SetDeviceFormField(
             $form,
             'VisualizationStatus',
@@ -2997,6 +3011,9 @@ trait DeviceFormHelper
         }
         if ($tiles[self::PROPERTY_DISABLE_ACTION_TILE]['enabled']) {
             return $tiles[self::PROPERTY_DISABLE_ACTION_TILE]['label'];
+        }
+        if ($tiles[self::PROPERTY_ROOM_CLIMATE_PRIMARY]['enabled']) {
+            return $tiles[self::PROPERTY_ROOM_CLIMATE_PRIMARY]['label'];
         }
         if ($tiles['SensorTile']['enabled']) {
             return $tiles['SensorTile']['label'];

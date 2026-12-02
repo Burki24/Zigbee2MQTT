@@ -83,6 +83,8 @@ trait Constants
     protected const PROPERTY_DISABLE_ACTION_TILE = 'DisableActionTile';
     /** @var string Property zum Erzwingen der Sensor-Kachel bei Kombigeraeten */
     protected const PROPERTY_USE_SENSOR_TILE = 'UseSensorTile';
+    /** @var string Property fuer den bevorzugten Hauptwert der Raumklima-Kachel */
+    protected const PROPERTY_ROOM_CLIMATE_PRIMARY = 'RoomClimatePrimary';
     /** @var string Property fuer den unteren Temperatur-Fallback der Sensor-Kachel */
     protected const PROPERTY_TEMPERATURE_PRESENTATION_FALLBACK_MIN = 'TemperaturePresentationFallbackMin';
     /** @var string Property fuer den oberen Temperatur-Fallback der Sensor-Kachel */
