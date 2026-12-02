@@ -126,6 +126,8 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
     private const MAX_OTA_RESULT_ENTRIES = 25;
     private const OTA_CHECK_RESULT_LIFETIME = 300;
     private const OTA_PENDING_REQUEST_LIFETIME = 300;
+    private const OTA_BROKER_CONFIRMATION_LIFETIME = 15;
+    private const OTA_START_REQUEST_TOPIC = '/bridge/request/device/ota_update/update';
     private const MAX_PERMIT_JOIN_DURATION = 254;
     private const TIMER_PERMIT_JOIN_STATUS = 'UpdatePermitJoinStatus';
     private const TIMER_OTA_FORM_REFRESH = 'UpdateOTAFormFromMessages';

@@ -45,6 +45,9 @@ trait BridgeOTAFormHelper
         } catch (\Throwable) {
             // Timer operations can be temporarily unavailable while the module is being updated.
         }
+        if ($this->PollOTABrokerConfirmations() !== false) {
+            $this->ScheduleOTAFormRefresh();
+        }
         $this->TryUpdateOTAFormLists(false);
     }
 
@@ -100,6 +103,7 @@ trait BridgeOTAFormHelper
                 'model'             => (string) ($networkDevice['model'] ?? ''),
                 'power_source'      => (string) ($networkDevice['powerSource'] ?? ''),
                 'state'             => $state,
+                'broker_reason'     => $state === 'requested' ? ($pendingRequests[$deviceName]['broker_reason'] ?? null) : null,
                 'installed_version' => $this->FormatOTAValue($this->ReadOTADeviceVariable($instanceID, 'update__installed_version', '')),
                 'latest_version'    => $this->FormatOTAValue($this->ReadOTADeviceVariable($instanceID, 'update__latest_version', '')),
                 'progress'          => $this->FormatOTAProgress($this->ReadOTADeviceVariable($instanceID, 'update__progress', '')),
@@ -246,8 +250,12 @@ trait BridgeOTAFormHelper
         $values = [];
         foreach ($rows as $row) {
             $state = (string) ($row['state'] ?? '');
+            $caption = $this->TranslateOTAState($state);
+            if (isset($row['broker_reason'])) {
+                $caption .= ' · ' . sprintf($this->TranslateOTAFormText('MQTT broker accepted (0x%02X)'), $row['broker_reason']);
+            }
             $values[] = array_merge($row, [
-                'state_caption'  => $this->TranslateOTAState((string) ($row['state'] ?? 'unknown')),
+                'state_caption'  => $caption,
                 'action'         => $this->BuildOTAActiveUpdateActionCaption($state),
                 'action_request' => $this->BuildOTAActiveUpdateActionRequest($state)
             ]);
@@ -551,7 +559,7 @@ trait BridgeOTAFormHelper
         if ($pending['schedule']) {
             $this->SubmitOTASchedule($row);
         } else {
-            $this->SubmitOTAUpdate($row);
+            $this->SubmitOTAUpdate($row, $token);
         }
     }
 
@@ -571,20 +579,58 @@ trait BridgeOTAFormHelper
         return true;
     }
 
-    private function SubmitOTAUpdate(array $row): void
+    private function SubmitOTAUpdate(array $row, string $token): void
     {
-        if (!$this->PerformOTAUpdate($row['device_name'])) {
-            $this->ShowOTAMessage('OTA update could not be submitted', 'Zigbee2MQTT did not accept the OTA update request.');
+        $deviceName = $row['device_name'];
+        $baseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
+        $reserved = $this->WithOTAPendingRequestsLock(function () use ($row, $deviceName, $token): bool
+        {
+            if ($this->ReadActiveOTAPendingRequests() !== []) {
+                return false;
+            }
+            $this->WriteAttributeArray(self::ATTRIBUTE_OTA_PENDING_REQUESTS, [$deviceName => [
+                'instance_id'  => $row['instance_id'],
+                'requested_at' => time(),
+                'request_id'   => $token
+            ]]);
+            return true;
+        });
+        if ($reserved !== true) {
+            $this->ShowOTAMessage('OTA update cannot be started', 'Another OTA update is already running. Please wait until it has finished.');
             return;
         }
 
-        $requests = $this->ReadActiveOTAPendingRequests();
-        $requests[$row['device_name']] = [
-            'instance_id'  => $row['instance_id'],
-            'requested_at' => time()
-        ];
-        $this->WriteAttributeArray(self::ATTRIBUTE_OTA_PENDING_REQUESTS, $requests);
+        $publication = $this->SendAsyncMqttRequest(self::OTA_START_REQUEST_TOPIC, $this->BuildOTAPayload($deviceName, ''));
+        $pending = $this->WithOTAPendingRequestsLock(function () use ($deviceName, $token, $baseTopic, $publication): bool
+        {
+            $requests = $this->ReadActiveOTAPendingRequests();
+            if (($requests[$deviceName]['request_id'] ?? null) !== $token) {
+                return false;
+            }
+            if ($publication === false) {
+                unset($requests[$deviceName]);
+            } elseif (\is_array($publication)) {
+                $requests[$deviceName]['publication'] = $publication;
+                $requests[$deviceName]['base_topic'] = $baseTopic;
+            }
+            $this->WriteAttributeArray(self::ATTRIBUTE_OTA_PENDING_REQUESTS, $requests);
+            return true;
+        });
+        if ($pending !== true) {
+            // An OTA response can arrive before the send operation returns.
+            return;
+        }
+
         $this->UpdateOTAFormLists();
+        if ($publication === false) {
+            $this->ShowOTAMessage('OTA update could not be submitted', 'The OTA start request could not be sent.');
+            return;
+        }
+        if (\is_array($publication)) {
+            $this->ScheduleOTAFormRefresh();
+            $this->ShowOTAMessage('OTA update submitted', 'The OTA start request is waiting for MQTT broker confirmation.');
+            return;
+        }
         $this->ShowOTAMessage('OTA update submitted', 'The OTA update was submitted to Zigbee2MQTT. Use Refresh status to read the current progress.');
     }
 
@@ -642,9 +688,7 @@ trait BridgeOTAFormHelper
             return false;
         }
 
-        $requests = $this->ReadAttributeArray(self::ATTRIBUTE_OTA_PENDING_REQUESTS);
-        unset($requests[$row['device_name']]);
-        $this->WriteAttributeArray(self::ATTRIBUTE_OTA_PENDING_REQUESTS, $requests);
+        $this->WithOTAPendingRequestsLock(fn (): bool => $this->ClearOTAPendingRequest($row['device_name']));
         $this->StoreOTACheckResult($row['device_name'], false, 'idle');
         $this->UpdateOTAFormLists();
         $this->ShowOTAMessage('OTA update abort requested', 'The OTA abort request was sent to Zigbee2MQTT.');
@@ -683,15 +727,74 @@ trait BridgeOTAFormHelper
     {
         $requests = $this->ReadAttributeArray(self::ATTRIBUTE_OTA_PENDING_REQUESTS);
         $minimumTimestamp = time() - self::OTA_PENDING_REQUEST_LIFETIME;
-        $activeRequests = array_filter(
+        return array_filter(
             $requests,
             static fn (mixed $request): bool => \is_array($request) && (int) ($request['requested_at'] ?? 0) >= $minimumTimestamp
         );
-        if ($activeRequests !== $requests) {
-            $this->WriteAttributeArray(self::ATTRIBUTE_OTA_PENDING_REQUESTS, $activeRequests);
-        }
+    }
 
-        return $activeRequests;
+    private function WithOTAPendingRequestsLock(\Closure $operation): ?bool
+    {
+        if (!$this->lock(self::ATTRIBUTE_OTA_PENDING_REQUESTS)) {
+            return null;
+        }
+        try {
+            return $operation();
+        } finally {
+            $this->unlock(self::ATTRIBUTE_OTA_PENDING_REQUESTS);
+        }
+    }
+
+    private function ClearOTAPendingRequest(string $deviceName): bool
+    {
+        $requests = $this->ReadActiveOTAPendingRequests();
+        unset($requests[$deviceName]);
+        $this->WriteAttributeArray(self::ATTRIBUTE_OTA_PENDING_REQUESTS, $requests);
+        return true;
+    }
+
+    private function PollOTABrokerConfirmations(): ?bool
+    {
+        return $this->WithOTAPendingRequestsLock(function (): bool
+        {
+            $requests = $this->ReadActiveOTAPendingRequests();
+            $waiting = false;
+            $changed = false;
+            $failures = [];
+            foreach ($requests as $deviceName => $request) {
+                $publication = $request['publication'] ?? null;
+                if (!\is_array($publication)) {
+                    continue;
+                }
+                $sameNetwork = $publication[0] === $this->GetMqtt5GatewayID()
+                    && $request['base_topic'] === $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
+                $updating = $this->ReadOTADeviceVariable($request['instance_id'], 'update__state', '') === 'updating';
+                $reason = $sameNetwork && !$updating ? $this->ReadMqttPublishReason($publication) : null;
+                if ($reason === null && $sameNetwork && !$updating && $request['requested_at'] + self::OTA_BROKER_CONFIRMATION_LIFETIME > time()) {
+                    $waiting = true;
+                    continue;
+                }
+                $changed = true;
+                unset($requests[$deviceName]['publication']);
+                if ($reason !== null && ($reason >= 0x80 || $reason === 0x10)) {
+                    unset($requests[$deviceName]);
+                    $message = sprintf($this->TranslateOTAFormText($reason === 0x10
+                        ? 'The MQTT broker found no matching subscribers for the OTA start on %s (0x%02X).'
+                        : 'The MQTT broker rejected the OTA start on %s (0x%02X).'), $deviceName, $reason);
+                    $failures[] = ['time' => time(), 'device_name' => $deviceName, 'status' => 'failed', 'message' => $message];
+                } elseif ($reason !== null) {
+                    $requests[$deviceName]['broker_reason'] = $reason;
+                }
+            }
+            if ($changed) {
+                $this->WriteAttributeArray(self::ATTRIBUTE_OTA_PENDING_REQUESTS, $requests);
+            }
+            foreach ($failures as $failure) {
+                $this->AppendOTAUpdateResult($failure);
+                $this->ShowOTAMessage('OTA update could not be submitted', $failure['message']);
+            }
+            return $waiting;
+        });
     }
 
     /**
@@ -725,16 +828,17 @@ trait BridgeOTAFormHelper
         $message = $success
             ? $this->Translate($isAbort ? 'The OTA update was aborted.' : 'The OTA update completed successfully.')
             : (string) ($payload['error'] ?? $data['error'] ?? $this->Translate('Zigbee2MQTT reported an OTA update error.'));
-        $this->AppendOTAUpdateResult([
+        $result = [
             'time'        => time(),
             'device_name' => $deviceName,
             'status'      => $isAbort && $success ? 'aborted' : ($success ? 'successful' : 'failed'),
             'message'     => $message
-        ]);
-
-        $requests = $this->ReadAttributeArray(self::ATTRIBUTE_OTA_PENDING_REQUESTS);
-        unset($requests[$deviceName]);
-        $this->WriteAttributeArray(self::ATTRIBUTE_OTA_PENDING_REQUESTS, $requests);
+        ];
+        $this->WithOTAPendingRequestsLock(function () use ($deviceName, $result): bool
+        {
+            $this->AppendOTAUpdateResult($result);
+            return $this->ClearOTAPendingRequest($deviceName);
+        });
         $checks = $this->ReadAttributeArray(self::ATTRIBUTE_OTA_CHECK_RESULTS);
         unset($checks[$deviceName]);
         if ($isAbort && $success && $deviceName !== '') {

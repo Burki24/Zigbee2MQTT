@@ -74,7 +74,7 @@ trait BridgeOTACommandHelper
      */
     public function PerformOTAUpdate(string $DeviceName): bool
     {
-        return $this->SendOTABridgeCommand('/bridge/request/device/ota_update/update', $DeviceName, '');
+        return $this->SendOTABridgeCommand(self::OTA_START_REQUEST_TOPIC, $DeviceName, '');
     }
 
     /**
@@ -87,7 +87,7 @@ trait BridgeOTACommandHelper
      */
     public function PerformOTAUpdateWithUrl(string $DeviceName, string $Url): bool
     {
-        return $this->SendOTABridgeCommand('/bridge/request/device/ota_update/update', $DeviceName, $Url);
+        return $this->SendOTABridgeCommand(self::OTA_START_REQUEST_TOPIC, $DeviceName, $Url);
     }
 
     /**

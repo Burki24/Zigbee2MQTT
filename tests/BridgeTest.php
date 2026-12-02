@@ -1204,6 +1204,73 @@ class BridgeTest extends TestCase
         $this->assertSame('idle', $this->readOTADeviceState($bridge));
     }
 
+    public function testMqtt5OTAStartReportsOnlyItsOwnBrokerOutcome(): void
+    {
+        IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/DiscoveryMqtt5Client', '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}');
+        $gatewayID = IPS_CreateInstance('{7B0A22DD-3D1D-4812-A178-64F11B37A17D}');
+        $bridgeID = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
+        IPS_SetProperty($bridgeID, 'MQTTBaseTopic', 'zigbee2mqtt');
+        IPS_SetProperty($bridgeID, 'MQTTPublishQoS', 1);
+        IPS_ApplyChanges($bridgeID);
+        IPS_ConnectInstance($bridgeID, $gatewayID);
+        $bridge = IPS\InstanceManager::getInstanceInterface($bridgeID);
+        $gateway = IPS\InstanceManager::getInstanceInterface($gatewayID);
+        $deviceID = $this->createConfiguredOTACapableDevice($bridge);
+        IPS_ConnectInstance($deviceID, $gatewayID);
+        $read = new ReflectionMethod($bridge, 'ReadAttributeArray');
+        $write = new ReflectionMethod($bridge, 'WriteAttributeArray');
+        $write->invoke($bridge, 'OTACheckResults', ['Kitchen/Light' => ['checked_at' => time(), 'update_available' => true]]);
+        $gateway->publications = [];
+        $start = static function () use ($bridge, $read, $deviceID): void
+        {
+            $bridge->RequestAction('RequestOTAUpdate', json_encode(['instance_id' => $deviceID]));
+            $bridge->RequestAction('ConfirmOTAUpdate', $read->invoke($bridge, 'PendingOTAUpdate')['token']);
+        };
+
+        $start();
+        $this->assertCount(1, $gateway->publications);
+        $this->assertSame('zigbee2mqtt/bridge/request/device/ota_update/update', $gateway->publications[0]['Topic']);
+        $gateway->confirmations['other'] = ['PacketId' => 90, 'ReasonCode' => 0x87];
+        $bridge->RequestAction('UpdateOTAFormFromMessages', true);
+        $this->assertSame('requested', $this->readOTADeviceState($bridge));
+        $gateway->confirmations['publish-1'] = ['PacketId' => 1, 'ReasonCode' => 0x87];
+        $bridge->RequestAction('UpdateOTAFormFromMessages', true);
+        $this->assertSame('available', $this->readOTADeviceState($bridge));
+        $this->assertStringContainsString('0x87', $read->invoke($bridge, 'OTAUpdateResults')[0]['message']);
+
+        $start();
+        $gateway->confirmations['publish-2'] = ['PacketId' => 2, 'ReasonCode' => 0];
+        $bridge->RequestAction('UpdateOTAFormFromMessages', true);
+        $this->assertSame('requested', $this->readOTADeviceState($bridge));
+        $active = $this->findFormField(json_decode($bridge->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR), 'OTAActiveUpdates');
+        $this->assertStringContainsString('0x00', $active['values'][0]['state_caption']);
+        $this->assertCount(1, $read->invoke($bridge, 'OTAUpdateResults'));
+        $bridge->ReceiveData(json_encode([
+            'Topic'   => 'zigbee2mqtt/bridge/response/device/ota_update/update',
+            'Payload' => bin2hex(json_encode(['status' => 'ok', 'data' => ['id' => 'Kitchen/Light']]))
+        ]));
+        $this->assertSame([], $read->invoke($bridge, 'OTAPendingRequests'));
+        $this->assertSame('successful', $read->invoke($bridge, 'OTAUpdateResults')[0]['status']);
+
+        $write->invoke($bridge, 'OTACheckResults', ['Kitchen/Light' => ['checked_at' => time(), 'update_available' => true]]);
+        $start();
+        $gateway->confirmations['publish-3'] = ['PacketId' => 3, 'ReasonCode' => 0x10];
+        $bridge->RequestAction('UpdateOTAFormFromMessages', true);
+        $this->assertSame('available', $this->readOTADeviceState($bridge));
+        $this->assertStringContainsString('0x10', $read->invoke($bridge, 'OTAUpdateResults')[0]['message']);
+
+        $gateway->onTrackedPublish = static function () use ($bridge): void
+        {
+            $bridge->ReceiveData(json_encode([
+                'Topic'   => 'zigbee2mqtt/bridge/response/device/ota_update/update',
+                'Payload' => bin2hex(json_encode(['status' => 'ok', 'data' => ['id' => 'Kitchen/Light']]))
+            ]));
+        };
+        $start();
+        $this->assertSame([], $read->invoke($bridge, 'OTAPendingRequests'));
+        $this->assertSame('successful', $read->invoke($bridge, 'OTAUpdateResults')[0]['status']);
+    }
+
     public function testBridgeOTAAbortActionRefreshesCachedStateImmediately(): void
     {
         $bridge = $this->createBridgeTestDouble([
@@ -2342,6 +2409,11 @@ class BridgeTest extends TestCase
                 $this->lastSensitive = false;
 
                 return $this->result;
+            }
+
+            protected function SendAsyncMqttRequest(string $Topic, array $Payload): array|bool
+            {
+                return $this->SendData($Topic, $Payload, 0);
             }
 
             protected function SendSensitiveData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
