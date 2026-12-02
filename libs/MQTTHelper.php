@@ -21,6 +21,7 @@ trait SendData
     private const TRANSACTION_ID_MIN = 1;
     // JSON integers must round-trip exactly through Zigbee2MQTT's JavaScript runtime.
     private const TRANSACTION_ID_MAX = 9007199254740991;
+    private const MQTT_MESSAGE_EXPIRY_MAX = 4294967295;
     private const ATTRIBUTE_TRANSACTION_ID_HIGH_WATER_MARK = 'TransactionIdHighWaterMark';
 
     /**
@@ -255,32 +256,60 @@ trait SendData
     }
 
     /**
-     * Sendet Daten an den Parent, sofern dessen Instanzschnittstelle verfügbar ist.
+     * Sendet Daten über das verbundene MQTT-Gateway.
      */
     private function SendDataToParentSafely(string $Topic, array $Payload): bool
     {
         return $this->ExecuteWithAvailableInstanceInterface(
             function () use ($Topic, $Payload): bool
             {
-                $this->SendDataToParent(self::BuildRequest($Topic, $Payload, $this->ResolveMqttPublishQoS()));
+                $gatewayID = $this->GetMqtt5GatewayID();
+                [$qos, $expiry] = $this->ResolveMqttPublishSettings($gatewayID);
+                if ($expiry !== 0) {
+                    return $this->PublishMqtt5WithExpiry($gatewayID, $Topic, $Payload, $qos, $expiry);
+                }
+
+                $this->SendDataToParent(self::BuildRequest($Topic, $Payload, $qos));
                 return true;
             },
             false
         ) === true;
     }
 
-    private function ResolveMqttPublishQoS(): int
+    private function ResolveMqttPublishSettings(int $gatewayID): array
     {
-        if ($this->GetMqtt5GatewayID() === 0) {
-            return 0;
+        if ($gatewayID === 0) {
+            return [0, 0];
         }
         if (IPS_GetInstance($this->InstanceID)['ModuleInfo']['ModuleID'] === self::GUID_MODULE_BRIDGE) {
             $qos = $this->ReadPropertyInteger(self::MQTT_PUBLISH_QOS);
+            $expiry = $this->ReadPropertyInteger(self::MQTT_PUBLISH_EXPIRY);
         } else {
             $bridgeID = $this->FindMatchingBridgeInstanceID();
-            $qos = $bridgeID === false ? 0 : IPS_GetProperty($bridgeID, self::MQTT_PUBLISH_QOS);
+            if ($bridgeID === false) {
+                return [0, 0];
+            }
+            $qos = IPS_GetProperty($bridgeID, self::MQTT_PUBLISH_QOS);
+            $expiry = IPS_GetProperty($bridgeID, self::MQTT_PUBLISH_EXPIRY);
         }
-        return \in_array($qos, [1, 2], true) ? $qos : 0;
+        return [\in_array($qos, [1, 2], true) ? $qos : 0, $expiry];
+    }
+
+    private function PublishMqtt5WithExpiry(int $gatewayID, string $topic, array $payload, int $qos, int $expiry): bool
+    {
+        if ($expiry < 1 || $expiry > self::MQTT_MESSAGE_EXPIRY_MAX || !\function_exists('MOSQ5_Publish')) {
+            $this->SendDebug(__FUNCTION__, 'Invalid MQTT message expiry or MQTT 5 publish function unavailable.', 0);
+            return false;
+        }
+
+        try {
+            // The native MQTT data flow does not carry MQTT 5 properties.
+            \MOSQ5_Publish($gatewayID, $topic, json_encode($payload, JSON_THROW_ON_ERROR), $qos, false, json_encode(['MessageExpiryInterval' => $expiry], JSON_THROW_ON_ERROR));
+            return true;
+        } catch (\Exception) {
+            $this->SendDebug(__FUNCTION__, 'Unable to send the command with MQTT message expiry.', 0);
+            return false;
+        }
     }
 
     /**

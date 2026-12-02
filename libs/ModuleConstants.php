@@ -15,6 +15,8 @@ trait Constants
     protected const MQTT_BASE_TOPIC = 'MQTTBaseTopic';
     /** @var string Konfigurierte QoS-Stufe fuer ausgehende MQTT-Nachrichten einer Bridge */
     protected const MQTT_PUBLISH_QOS = 'MQTTPublishQoS';
+    /** @var string Konfigurierte MQTT-5-Nachrichtenlebensdauer einer Bridge in Sekunden */
+    protected const MQTT_PUBLISH_EXPIRY = 'MQTTPublishExpiry';
     /** @var string Spezifisches MQTT-Topic für dieses Gerät */
     protected const MQTT_TOPIC = 'MQTTTopic';
     /** @var string Topic für Verfügbarkeit */

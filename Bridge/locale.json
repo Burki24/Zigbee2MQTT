@@ -370,6 +370,7 @@
             "Transaction Data is locked": "Transaktionen Daten sind gesperrt",
             "MQTT Base Topic": "MQTT-Basistopic",
             "QoS for outgoing MQTT commands": "QoS für ausgehende MQTT-Befehle",
+            "MQTT command expiry (0 = off)": "Ablaufzeit für MQTT-Befehle (0 = aus)",
             "Backup": "Backup",
             "Testcenter": "Testcenter"
         }

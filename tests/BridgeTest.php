@@ -1692,6 +1692,7 @@ class BridgeTest extends TestCase
         $bridge = $this->createBridgeTestDouble(true, $id);
         $form = json_decode($bridge->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
         $this->assertFalse($this->findFormField($form, 'Mqtt5GatewayDiagnostics')['visible']);
+        $this->assertFalse($this->findFormField($form, 'MQTTPublishExpiry')['visible']);
 
         IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/DiscoveryMqtt5Client', '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}');
         $gateway = IPS_CreateInstance('{7B0A22DD-3D1D-4812-A178-64F11B37A17D}');
@@ -1710,6 +1711,7 @@ class BridgeTest extends TestCase
         }
         $form = json_decode($bridge->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
         $this->assertTrue($this->findFormField($form, 'Mqtt5GatewayDiagnostics')['visible']);
+        $this->assertTrue($this->findFormField($form, 'MQTTPublishExpiry')['visible']);
         $this->assertStringContainsString('Connected to the broker', $this->findFormField($form, 'Mqtt5GatewayConnection')['caption']);
         $this->assertStringContainsString('0x87', $this->findFormField($form, 'Mqtt5GatewayPublication')['caption']);
         $this->assertStringContainsString('Rejected by broker', $this->findFormField($form, 'Mqtt5GatewayPublication')['caption']);

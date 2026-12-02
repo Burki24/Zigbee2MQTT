@@ -24,6 +24,15 @@
                     "value": 2
                 }
             ]
+        },
+        {
+            "type": "NumberSpinner",
+            "name": "MQTTPublishExpiry",
+            "caption": "MQTT command expiry (0 = off)",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "suffix": " s",
+            "visible": false
         }
     ],
     "actions": [

@@ -152,6 +152,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $this->RegisterAttributeArray(self::ATTRIBUTE_REPORTED_MQTT_PROTOCOL, []);
         $this->RegisterPropertyString(self::MQTT_BASE_TOPIC, '');
         $this->RegisterPropertyInteger(self::MQTT_PUBLISH_QOS, 0);
+        $this->RegisterPropertyInteger(self::MQTT_PUBLISH_EXPIRY, 0);
 
         // Init Buffers
         $this->actualExtensionVersion = 0;
@@ -891,7 +892,9 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
     private function GetConfigurationFormWithAvailableInstanceInterface(): string
     {
         $Form = json_decode(file_get_contents(__DIR__ . '/form.json'), true);
-        $this->SetBridgeFormField($Form, self::MQTT_PUBLISH_QOS, 'visible', $this->GetMqtt5GatewayID() !== 0);
+        $mqtt5 = $this->GetMqtt5GatewayID() !== 0;
+        $this->SetBridgeFormField($Form, self::MQTT_PUBLISH_QOS, 'visible', $mqtt5);
+        $this->SetBridgeFormField($Form, self::MQTT_PUBLISH_EXPIRY, 'visible', $mqtt5 && \function_exists('MOSQ5_Publish'));
         $current = $this->RefreshExtensionVersionStatus();
         $this->SetBridgeFormField($Form, 'InstallExtension', 'enabled', !$current);
         $this->SetBridgeFormField($Form, 'InstallExtension', 'caption', $this->Translate($current ? 'Symcon-Extension is up-to-date' : 'Install or upgrade Symcon-Extension'));

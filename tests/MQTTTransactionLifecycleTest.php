@@ -45,7 +45,7 @@ class MQTTTransactionLifecycleTest extends TestCase
         }
     }
 
-    public function testMqtt5BridgePublishQosIsInheritedByDevicesAndGroupsOnTheSameInstallation(): void
+    public function testMqtt5BridgePublishSettingsAreInheritedByDevicesAndGroupsOnTheSameInstallation(): void
     {
         $bridgeModule = '{00160D82-9E2F-D1BD-6D0B-952F945332C5}';
         $clientModule = '{7B0A22DD-3D1D-4812-A178-64F11B37A17D}';
@@ -71,12 +71,16 @@ class MQTTTransactionLifecycleTest extends TestCase
         $otherDevice = IPS\InstanceManager::getInstanceInterface($create('{E5BB36C6-A70B-EB23-3716-9151A09AC8A2}', $gateway, 'unassigned', 'fixture-device'));
         $transport = IPS\InstanceManager::getInstanceInterface($gateway);
         $this->assertSame(0, IPS_GetProperty($bridgeID, 'MQTTPublishQoS'));
+        $this->assertSame(0, IPS_GetProperty($bridgeID, 'MQTTPublishExpiry'));
         $this->assertTrue($device->SendSetCommand(['state' => 'ON']));
         $this->assertSame(0, $transport->publications[array_key_last($transport->publications)]['QualityOfService']);
+        $this->assertArrayNotHasKey('Properties', $transport->publications[array_key_last($transport->publications)]);
 
         IPS_SetProperty($foreignBridgeID, 'MQTTPublishQoS', 2);
+        IPS_SetProperty($foreignBridgeID, 'MQTTPublishExpiry', 60);
         IPS_ApplyChanges($foreignBridgeID);
         IPS_SetProperty($bridgeID, 'MQTTPublishQoS', 1);
+        IPS_SetProperty($bridgeID, 'MQTTPublishExpiry', 15);
         IPS_ApplyChanges($bridgeID);
         $transport->publications = [];
         $this->assertTrue($bridge->CommandExt('bridge/request/health_check', '{}'));
@@ -91,5 +95,15 @@ class MQTTTransactionLifecycleTest extends TestCase
             'unassigned/fixture-device/set'
         ], array_column($transport->publications, 'Topic'));
         $this->assertSame([false, false, false, false], array_column($transport->publications, 'Retain'));
+        foreach (array_slice($transport->publications, 0, 3) as $publication) {
+            $this->assertSame(['MessageExpiryInterval' => 15], $publication['Properties']);
+        }
+        $this->assertSame('{"state":"ON"}', hex2bin($transport->publications[1]['Payload']));
+        $this->assertArrayNotHasKey('Properties', $transport->publications[3]);
+        $transport->publications = [];
+        $transport->failPublish = true;
+        $this->assertFalse($bridge->HealthCheck());
+        $this->assertSame([], $transport->publications);
+        $this->assertSame([], (new ReflectionMethod($bridge, 'ReadTransactionData'))->invoke($bridge));
     }
 }
