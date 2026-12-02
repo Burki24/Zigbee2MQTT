@@ -71,12 +71,13 @@ trait RoomClimateTileHelper
         };
 
         return [
-            'type'      => 'roomClimate',
-            'name'      => IPS_GetName($this->InstanceID),
-            'locale'    => str_replace('_', '-', IPS_GetSystemLanguage()),
-            'secondary' => $this->Translate('Other measurements'),
-            'primary'   => $primary,
-            'values'    => $values
+            'type'          => 'roomClimate',
+            'name'          => IPS_GetName($this->InstanceID),
+            'locale'        => str_replace('_', '-', IPS_GetSystemLanguage()),
+            'secondary'     => $this->Translate('Other measurements'),
+            'selectPrimary' => $this->Translate('Show as primary value'),
+            'primary'       => $primary,
+            'values'        => $values
         ];
     }
 
