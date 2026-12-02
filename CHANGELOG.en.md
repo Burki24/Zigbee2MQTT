@@ -2,14 +2,14 @@
 
 [Deutsch](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
-This changelog covers version **6.1** for Symcon 9.1. The published **5.43** beta (`ce8aba0de27c8e9a6ffbaa91759009fb34d11806`) is the baseline for changes shared across the 6.x series.
+This changelog covers version **7.0** for Symcon 9.1. The published **5.43** beta (`ce8aba0de27c8e9a6ffbaa91759009fb34d11806`) is the baseline for changes shared across the 6.x series.
 
 > [!CAUTION]
 > **Upgrading from 5.x creates a new string Identify variable.** The new variable expects `identify` instead of `true`. Review existing scripts, links and automations and point them to the new variable ID where necessary. The old Boolean variable retains its ID, value, existing visibility and user customizations; only its obsolete module default action is disabled. Custom actions are retained. Old module commands are not forwarded automatically.
 
 Variables hidden or custom actions removed by earlier testing versions are not restored automatically: the previous settings were not recorded and must be checked against a backup where necessary.
 
-## 6.1 compared with dev_V6
+## 7.0 compared with dev_V6
 
 - Targeted routing-table requests and confirmed native Linux maintenance requests show MQTT 5 broker rejections with their reason codes. Accepted requests still wait for the router or the maintenance listener to respond.
 - With a current MQTT 5 Client, the Bridge displays broker limits and warns when the configured QoS exceeds the broker maximum.
@@ -18,7 +18,7 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 - The MQTT 5 branch reports broker rejections and their reason codes for individual QoS 1 or 2 requests. On a response timeout, it distinguishes broker acceptance from the missing Zigbee2MQTT response. This requires an MQTT 5 Client with per-publication confirmations.
 - The network map shows the broker acknowledgement for the current MQTT 5 scan at QoS 1 or 2. A rejection or a lack of matching subscribers ends the local wait and preserves the last complete topology.
 - The OTA centre shows the broker acknowledgement for a confirmed OTA start at MQTT 5 QoS 1 or 2. A rejection or a lack of matching subscribers ends the local wait and records the reason code in the results.
-- `Symcon-9.1` requires Symcon 9.1. The `dev_V6` branch remains available for Symcon 9.0. Upgrade Symcon first, then switch the existing module library to the new branch.
+- `Symcon-9.1_MQTT5` requires Symcon 9.1. The `dev_V6` branch remains available for Symcon 9.0. Upgrade Symcon first, then switch the existing module library to the new branch.
 - Row selection fills in the device and endpoint for group members and the fields for group scenes, group options, device options, bindings, reports, and network security. Changes have separate actions.
 - The binding and reporting wizards send their requests only after final confirmation. Advanced reporting JSON parameters are included only when the advanced options are visible.
 - The binding wizard disables clusters that are incompatible with the selected device endpoints based on known capabilities. Device and group options show the matching editor for numbers, switches, choices, attribute lists, or text and JSON.

@@ -1,9 +1,9 @@
 [![SDK](https://img.shields.io/badge/Symcon-PHPModul-red.svg)](https://www.symcon.de/en/service/documentation/developer-area/sdk-tools/sdk-php/)
-[![Module Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FBurki24%2FZigbee2MQTT%2Frefs%2Fheads%2FSymcon-9.1%2Flibrary.json&query=%24.version&label=Module%20Version&color=blue)](https://community.symcon.de/t/modul-zigbee2mqtt-v6-0-testing/144007)
+[![Module Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FBurki24%2FZigbee2MQTT%2Frefs%2Fheads%2FSymcon-9.1_MQTT5%2Flibrary.json&query=%24.version&label=Module%20Version&color=blue)](https://community.symcon.de/t/modul-zigbee2mqtt-v6-0-testing/144007)
 [![Symcon Version](https://img.shields.io/badge/Symcon-9.1%2B-green)](https://www.symcon.de/en/service/documentation/)
 [![License](https://img.shields.io/badge/License-CC%20BY--NC--SA%204.0-green.svg)](https://creativecommons.org/licenses/by-nc-sa/4.0/)
-[![Check Style](https://github.com/Burki24/Zigbee2MQTT/actions/workflows/style.yml/badge.svg?branch=Symcon-9.1)](https://github.com/Burki24/Zigbee2MQTT/actions/workflows/style.yml?query=branch%3ASymcon-9.1)
-[![Run Tests](https://github.com/Burki24/Zigbee2MQTT/actions/workflows/tests.yml/badge.svg?branch=Symcon-9.1)](https://github.com/Burki24/Zigbee2MQTT/actions/workflows/tests.yml?query=branch%3ASymcon-9.1)
+[![Check Style](https://github.com/Burki24/Zigbee2MQTT/actions/workflows/style.yml/badge.svg?branch=Symcon-9.1_MQTT5)](https://github.com/Burki24/Zigbee2MQTT/actions/workflows/style.yml?query=branch%3ASymcon-9.1_MQTT5)
+[![Run Tests](https://github.com/Burki24/Zigbee2MQTT/actions/workflows/tests.yml/badge.svg?branch=Symcon-9.1_MQTT5)](https://github.com/Burki24/Zigbee2MQTT/actions/workflows/tests.yml?query=branch%3ASymcon-9.1_MQTT5)
 
 # Zigbee2MQTT
 
@@ -17,7 +17,7 @@ Connect [Zigbee2MQTT](https://www.zigbee2mqtt.io) to Symcon. The library discove
 - [Included modules](#included-modules)
 - [New installation](#new-installation)
 - [Upgrading from 5.x to 6.0](#upgrading-from-5x-to-60)
-- [Upgrading from dev_V6 to 6.1](#upgrading-from-dev_v6-to-61)
+- [Upgrading from dev_V6 to 7.0](#upgrading-from-dev_v6-to-70)
 - [Earlier 4.x installations](#earlier-4x-installations)
 - [Extension installation](#extension-installation)
 - [Tiles, presentations and profiles](#tiles-presentations-and-profiles)
@@ -112,14 +112,14 @@ Failed legacy expose migration preserves its source files and restores the previ
 - Install codes are masked in the form but are not encrypted in the bridge attribute or Symcon backups.
 - Run only one active OTA update at a time. Battery devices may need waking for checks/planning; a scheduled update is not necessarily an immediately executing update.
 
-## Upgrading from dev_V6 to 6.1
+## Upgrading from dev_V6 to 7.0
 
 1. Create a complete backup of the Symcon 9.0 installation.
 2. Upgrade Symcon to 9.1 and verify that the existing instances load.
-3. Change the branch of the existing module library from `dev_V6` to `Symcon-9.1` and update the library.
+3. Change the branch of the existing module library from `dev_V6` to `Symcon-9.1_MQTT5` and update the library.
 4. Check the extension version in the bridge. If necessary, manually confirm the update to 6.11 for Zigbee2MQTT 2.x or 6.09 for 1.x. Then check the bridge, existing devices, and groups.
 
-See the [6.1 release notes](docs/BETA_RELEASE_NOTES.md) for the changes. To return to Symcon 9.0, restore the backup taken before the upgrade.
+See the [7.0 release notes](docs/BETA_RELEASE_NOTES.md) for the changes. To return to Symcon 9.0, restore the backup taken before the upgrade.
 
 ## Earlier 4.x installations
 

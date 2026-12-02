@@ -1,9 +1,9 @@
 [![SDK](https://img.shields.io/badge/Symcon-PHPModul-red.svg)](https://www.symcon.de/service/dokumentation/entwicklerbereich/sdk-tools/sdk-php/)
-[![Module Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FBurki24%2FZigbee2MQTT%2Frefs%2Fheads%2FSymcon-9.1%2Flibrary.json&query=%24.version&label=Modul%20Version&color=blue)](https://community.symcon.de/t/modul-zigbee2mqtt-v6-0-testing/144007)
+[![Module Version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FBurki24%2FZigbee2MQTT%2Frefs%2Fheads%2FSymcon-9.1_MQTT5%2Flibrary.json&query=%24.version&label=Modul%20Version&color=blue)](https://community.symcon.de/t/modul-zigbee2mqtt-v6-0-testing/144007)
 [![Symcon Version](https://img.shields.io/badge/Symcon%20Version-9.1%3E-green)](https://www.symcon.de/de/service/dokumentation/einfuehrung/systemvoraussetzungen/versionenuebersicht/#version-91)
 [![License](https://img.shields.io/badge/License-CC%20BY--NC--SA%204.0-green.svg)](https://creativecommons.org/licenses/by-nc-sa/4.0/)
-[![Check Style](https://github.com/Burki24/Zigbee2MQTT/actions/workflows/style.yml/badge.svg?branch=Symcon-9.1)](https://github.com/Burki24/Zigbee2MQTT/actions/workflows/style.yml?query=branch%3ASymcon-9.1)
-[![Run Tests](https://github.com/Burki24/Zigbee2MQTT/actions/workflows/tests.yml/badge.svg?branch=Symcon-9.1)](https://github.com/Burki24/Zigbee2MQTT/actions/workflows/tests.yml?query=branch%3ASymcon-9.1)
+[![Check Style](https://github.com/Burki24/Zigbee2MQTT/actions/workflows/style.yml/badge.svg?branch=Symcon-9.1_MQTT5)](https://github.com/Burki24/Zigbee2MQTT/actions/workflows/style.yml?query=branch%3ASymcon-9.1_MQTT5)
+[![Run Tests](https://github.com/Burki24/Zigbee2MQTT/actions/workflows/tests.yml/badge.svg?branch=Symcon-9.1_MQTT5)](https://github.com/Burki24/Zigbee2MQTT/actions/workflows/tests.yml?query=branch%3ASymcon-9.1_MQTT5)
 
 # Zigbee2MQTT  <!-- omit in toc -->
 
@@ -20,7 +20,7 @@ Anbindung von [zigbee2mqtt](https://www.zigbee2mqtt.io) an Symcon.
   - [3.2 Update von Modul Version 4.5 auf 5.x](#32-update-von-modul-version-45-auf-5x)
   - [3.3 Update von Modul Version 5.x auf 6.0](#33-update-von-modul-version-5x-auf-60)
   - [3.4 Installation der Symcon-Extension in Zigbee2MQTT](#34-installation-der-symcon-extension-in-zigbee2mqtt)
-  - [3.5 Wechsel von dev_V6 auf 6.1](#35-wechsel-von-dev_v6-auf-61)
+  - [3.5 Wechsel von dev_V6 auf 7.0](#35-wechsel-von-dev_v6-auf-70)
 - [4. Konfiguration in Symcon](#4-konfiguration-in-symcon)
   - [4.1 Begriffe: Kacheln, Darstellungen und Profile](#41-begriffe-kacheln-darstellungen-und-profile)
   - [4.2 Tile-Visualisierung](#42-tile-visualisierung)
@@ -145,7 +145,7 @@ Weitere Schritte zur Ersteinrichtung sind unter dem [Zigbee2MQTT-Discovery](Disc
 > **Beta 6.0: „Erkennen“ wird als neue String-Variable angelegt!** Bestehende Skripte, Links und Automationen müssen bei Bedarf auf die neue ID und den Befehlswert `identify` statt `true` umgestellt werden. Die bisherige Bool-Variable bleibt mit ihren Benutzeranpassungen und ihrer bisherigen Sichtbarkeit erhalten; nur ihre veraltete Modul-Standardaktion wird deaktiviert. Benutzerdefinierte Aktionen bleiben erhalten. Es gibt keine automatische Weiterleitung alter Modulaufrufe. Details stehen in der [Gerätedokumentation](Device/README.md) und im [Changelog](CHANGELOG.md).
 
 > [!IMPORTANT]
-> **Der Zweig Symcon-9.1 benötigt mindestens Symcon 9.1. Vor dem Update ist ein vollständiges Symcon-Backup zu erstellen. Ein Downgrade auf Version 5.x sollte nur durch Wiederherstellung dieses Backups erfolgen.**
+> **Der Zweig Symcon-9.1_MQTT5 benötigt mindestens Symcon 9.1. Vor dem Update ist ein vollständiges Symcon-Backup zu erstellen. Ein Downgrade auf Version 5.x sollte nur durch Wiederherstellung dieses Backups erfolgen.**
 
 Version 6.0 migriert die Module auf `IPSModuleStrict` und erweitert Geräte-, Gruppen- und Bridge-Instanzen deutlich. Bestehende Variablen werden beim Update nicht automatisch gelöscht. Objekt-IDs vorhandener Variablen bleiben erhalten. Trotzdem sollten die folgenden Schritte beachtet werden.
 
@@ -269,14 +269,14 @@ Extension-Dateien und Pfade innerhalb Z2M:
 
 <a id="4-konfiguration-in-ip-symcon"></a>
 
-### 3.5 Wechsel von dev_V6 auf 6.1
+### 3.5 Wechsel von dev_V6 auf 7.0
 
 1. Ein vollständiges Backup der Symcon-9.0-Installation erstellen.
 2. Symcon auf 9.1 aktualisieren und prüfen, ob die bestehenden Instanzen geladen sind.
-3. In der vorhandenen Modulbibliothek den Zweig von `dev_V6` auf `Symcon-9.1` umstellen und die Bibliothek aktualisieren.
+3. In der vorhandenen Modulbibliothek den Zweig von `dev_V6` auf `Symcon-9.1_MQTT5` umstellen und die Bibliothek aktualisieren.
 4. In der Bridge den Extension-Stand prüfen. Die Aktualisierung auf 6.11 für Zigbee2MQTT 2.x oder 6.09 für 1.x bei Bedarf manuell bestätigen. Danach die Bridge sowie bestehende Geräte und Gruppen kontrollieren.
 
-Die [Versionshinweise für 6.1](docs/BETA_RELEASE_NOTES.md) fassen die Änderungen zusammen. Für einen Rückwechsel zu Symcon 9.0 das vor dem Upgrade erstellte Backup wiederherstellen.
+Die [Versionshinweise für 7.0](docs/BETA_RELEASE_NOTES.md) fassen die Änderungen zusammen. Für einen Rückwechsel zu Symcon 9.0 das vor dem Upgrade erstellte Backup wiederherstellen.
 
 ## 4. Konfiguration in Symcon
 

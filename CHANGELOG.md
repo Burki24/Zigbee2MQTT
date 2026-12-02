@@ -2,14 +2,14 @@
 
 [Deutsch](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
-Dieser Changelog beschreibt Version **6.1** für Symcon 9.1. Die Ausgangsbasis für die gemeinsame Entwicklung der 6.x-Reihe war die veröffentlichte Beta **5.43** (`ce8aba0de27c8e9a6ffbaa91759009fb34d11806`).
+Dieser Changelog beschreibt Version **7.0** für Symcon 9.1. Die Ausgangsbasis für die gemeinsame Entwicklung der 6.x-Reihe war die veröffentlichte Beta **5.43** (`ce8aba0de27c8e9a6ffbaa91759009fb34d11806`).
 
 > [!CAUTION]
 > **Beim Wechsel von 5.x wird „Erkennen“ als neue String-Variable angelegt.** Die neue Variable erwartet `identify` statt `true`. Bestehende Skripte, Links und Automationen müssen bei Bedarf auf die neue Variablen-ID umgestellt werden. Die alte Bool-Variable bleibt mit ihrer ID, ihrem Wert, ihrer bisherigen Sichtbarkeit und ihren Benutzeranpassungen erhalten; nur die veraltete Modul-Standardaktion wird deaktiviert. Benutzerdefinierte Aktionen bleiben erhalten. Es gibt keine automatische Weiterleitung alter Modulaufrufe.
 
 Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte Benutzeraktionen werden nicht automatisch wiederhergestellt: Die vorherigen Einstellungen sind nicht gespeichert und müssen bei Bedarf anhand eines Backups geprüft werden.
 
-## 6.1 gegenüber dev_V6
+## 7.0 gegenüber dev_V6
 
 - Die gezielte Routing-Abfrage und bestätigte Linux-Wartungsaufträge zeigen MQTT-5-Broker-Ablehnungen mit Reason-Code an. Ein angenommener Auftrag wartet weiterhin auf die Antwort des Routers beziehungsweise des Wartungsdienstes.
 - Die Bridge zeigt mit einem aktuellen MQTT 5 Client die Broker-Grenzen an und weist auf einen zu hohen eingestellten QoS-Wert hin.
@@ -19,7 +19,7 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 - Der MQTT-5-Zweig meldet Broker-Ablehnungen bei QoS 1 oder 2 für einzelne Anfragen mit Reason-Code. Bleibt die Zigbee2MQTT-Antwort aus, zeigt die Meldung an, ob der Broker die Nachricht angenommen hat. Dafür ist ein MQTT 5 Client mit auftragsbezogenen Bestätigungen erforderlich.
 - Die Netzwerkkarte zeigt bei QoS 1 oder 2 im MQTT-5-Zweig die Broker-Bestätigung zur laufenden Analyse. Eine Ablehnung oder fehlende Abonnenten beendet den lokalen Wartezustand. Die letzte vollständige Analyse bleibt verfügbar.
 - Die OTA-Zentrale zeigt im MQTT-5-Zweig bei QoS 1 oder 2 die Broker-Bestätigung für den bestätigten OTA-Start. Bei Ablehnung oder fehlenden Abonnenten erscheint der Reason-Code im Ergebnis und der lokale Wartezustand endet.
-- `Symcon-9.1` setzt Symcon 9.1 voraus. Unter Symcon 9.0 kann `dev_V6` weiter genutzt werden. Beim Wechsel zuerst Symcon aktualisieren und dann die vorhandene Modulbibliothek auf den neuen Zweig umstellen.
+- `Symcon-9.1_MQTT5` setzt Symcon 9.1 voraus. Unter Symcon 9.0 kann `dev_V6` weiter genutzt werden. Beim Wechsel zuerst Symcon aktualisieren und dann die vorhandene Modulbibliothek auf den neuen Zweig umstellen.
 - Zeilenauswahl übernimmt das Gerät und den Endpoint für Gruppenmitglieder sowie die Angaben für Gruppenszenen, Gruppenoptionen, Geräteoptionen, Bindings, Reportings und Netzwerksicherheit. Änderungen werden über eigene Aktionen ausgeführt.
 - Die Assistenten für Binding und Reporting senden erst nach der letzten Bestätigung. Erweiterte Reporting-Parameter in JSON werden nur bei eingeblendeten erweiterten Optionen mitgesendet.
 - Der Binding-Assistent deaktiviert Cluster, die laut bekannten Endpoint-Daten nicht zur gewählten Geräteverbindung passen. Geräte- und Gruppenoptionen zeigen direkt das passende Eingabefeld für Zahl, Schalter, Auswahl, Attributliste oder Text und JSON.
