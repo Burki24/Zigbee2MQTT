@@ -11,7 +11,8 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## 7.0 gegenüber dev_V6
 
-- Die gezielte Routing-Abfrage und bestätigte Linux-Wartungsaufträge zeigen MQTT-5-Broker-Ablehnungen mit Reason-Code an. Ein angenommener Auftrag wartet weiterhin auf die Antwort des Routers beziehungsweise des Wartungsdienstes.
+- Discovery exportiert die Docker-Konfiguration für Zigbee2MQTT ohne MQTT-Zugangsdaten. Native Installation, Updates, Stable-/Dev-Wechsel und Wiederherstellung werden auf dem Zigbee2MQTT-Host verwaltet.
+- Die gezielte Routing-Abfrage zeigt MQTT-5-Broker-Ablehnungen mit Reason-Code an. Ein angenommener Auftrag wartet weiterhin auf die Antwort des Routers.
 - Die Bridge zeigt mit einem aktuellen MQTT 5 Client die Broker-Grenzen an und weist auf einen zu hohen eingestellten QoS-Wert hin.
 - Discovery findet Zigbee2MQTT-Installationen über die bestehende Verbindung eines aktuellen MQTT 5 Clients, wenn dieser die Online-Meldungen des jeweiligen Basistopics abonniert hat.
 - Die Geräteoption `retention` zeigt an, ob Zigbee2MQTT zuletzt MQTT 5 gemeldet hat. Sie betrifft Gerätenachrichten, die Zigbee2MQTT veröffentlicht.

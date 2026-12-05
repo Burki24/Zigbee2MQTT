@@ -11,7 +11,8 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## 7.0 compared with dev_V6
 
-- Targeted routing-table requests and confirmed native Linux maintenance requests show MQTT 5 broker rejections with their reason codes. Accepted requests still wait for the router or the maintenance listener to respond.
+- Discovery exports the Docker configuration for Zigbee2MQTT without MQTT credentials. Manage native installation, updates, Stable/Dev switches and restores on the Zigbee2MQTT host.
+- Targeted routing-table requests show MQTT 5 broker rejections with their reason codes. Accepted requests still wait for the router to respond.
 - With a current MQTT 5 Client, the Bridge displays broker limits and warns when the configured QoS exceeds the broker maximum.
 - Discovery finds Zigbee2MQTT installations through an existing MQTT 5 Client connection when the client subscribes to their online states.
 - The `retention` device option shows whether Zigbee2MQTT last reported MQTT 5. The expiry applies to device messages published by Zigbee2MQTT.

@@ -89,11 +89,6 @@ trait SendData
         return $this->SendDataInternal($Topic, $Payload, 0, false, true);
     }
 
-    protected function SendSensitiveAsyncMqttRequest(string $Topic, array $Payload): array|bool
-    {
-        return $this->SendDataInternal($Topic, $Payload, 0, true, true);
-    }
-
     /**
      * Sendet sensible Daten an den Parent, ohne den Payload im Debug-Protokoll offenzulegen.
      */

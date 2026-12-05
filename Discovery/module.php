@@ -198,16 +198,42 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
         return 'data:text/yaml;base64,' . base64_encode($compose);
     }
 
-    /** Exports a ready-to-start Docker project without persisting its credentials in Symcon. */
+    /**
+     * Exports a Docker project without credentials. The unused credential arguments
+     * preserve calls from existing clients and cached configuration forms.
+     */
     public function UIExportDockerSetup(string $Broker, string $BaseTopic, string $Adapter, string $Coordinator, string $Username = '', string $Password = '', bool $Mqtt5 = false): string
     {
-        return $this->ExportInstallation($Broker, $BaseTopic, $Adapter, $Coordinator, $Username, $Password, false, $Mqtt5);
-    }
+        $setup = $this->GetInstallationSettings($Broker, $BaseTopic, $Adapter, $Coordinator);
+        if (is_string($setup)) {
+            return $setup;
+        }
 
-    /** Exports a native installer and configuration for the Linux host. */
-    public function UIExportNativeSetup(string $Broker, string $BaseTopic, string $Adapter, string $Coordinator, string $Username = '', string $Password = '', bool $Mqtt5 = false): string
-    {
-        return $this->ExportInstallation($Broker, $BaseTopic, $Adapter, $Coordinator, $Username, $Password, true, $Mqtt5);
+        $mqtt = ['server: ' . $this->QuoteSetupYaml($setup['broker']), 'base_topic: ' . $this->QuoteSetupYaml($setup['baseTopic'])];
+        if ($Mqtt5) {
+            $mqtt[] = 'version: 5';
+        }
+
+        $configuration = [
+            'version: 5',
+            'mqtt:',
+            '  ' . implode("\n  ", $mqtt),
+            'serial:',
+            '  adapter: ' . $this->QuoteSetupYaml($setup['adapter']),
+            '  port: ' . $this->QuoteSetupYaml($setup['usbDevice'] !== '' ? '/dev/ttyACM0' : $setup['serialPort']),
+            'advanced:',
+            '  network_key: GENERATE',
+            '  pan_id: GENERATE',
+            '  ext_pan_id: GENERATE',
+            'frontend:',
+            '  enabled: true'
+        ];
+        $files = [
+            'compose.yaml'             => $this->BuildDockerCompose($setup['usbDevice']),
+            'data/configuration.yaml'  => implode("\n", $configuration) . "\n"
+        ];
+
+        return 'data:application/zip;base64,' . base64_encode($this->BuildSetupZip($files));
     }
 
     /**
@@ -296,71 +322,6 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
         $mqtt->close();
 
         return $topics ? array_values(array_unique($topics)) : null;
-    }
-
-    private function ExportInstallation(string $broker, string $baseTopic, string $adapter, string $coordinator, string $username, string $password, bool $native, bool $mqtt5): string
-    {
-        $setup = $this->GetInstallationSettings($broker, $baseTopic, $adapter, $coordinator);
-        if (is_string($setup)) {
-            return $setup;
-        }
-
-        if ($password !== '' && $username === '') {
-            return $this->Translate('Enter a username when using an MQTT password.');
-        }
-        $mqtt = ['server: ' . $this->QuoteSetupYaml($setup['broker']), 'base_topic: ' . $this->QuoteSetupYaml($setup['baseTopic'])];
-        if ($mqtt5) {
-            $mqtt[] = 'version: 5';
-        }
-        $secrets = [];
-        foreach (['user' => $username, 'password' => $password] as $key => $credential) {
-            if (strlen($credential) > 65535 || preg_match('~[\x00-\x1F\x7F-\x9F]~u', $credential) !== 0) {
-                return $this->Translate('Enter valid MQTT credentials without control characters.');
-            }
-            if ($credential !== '') {
-                $mqtt[] = $key . ': "!secret.yaml ' . $key . '"';
-                $secrets[] = $key . ': ' . $this->QuoteSetupYaml($credential);
-            }
-        }
-
-        $configuration = [
-            'version: 5',
-            'mqtt:',
-            '  ' . implode("\n  ", $mqtt),
-            'serial:',
-            '  adapter: ' . $this->QuoteSetupYaml($setup['adapter']),
-            '  port: ' . $this->QuoteSetupYaml(!$native && $setup['usbDevice'] !== '' ? '/dev/ttyACM0' : $setup['serialPort']),
-            'advanced:',
-            '  network_key: GENERATE',
-            '  pan_id: GENERATE',
-            '  ext_pan_id: GENERATE',
-            'frontend:',
-            '  enabled: true'
-        ];
-        if ($native) {
-            $configuration[] = '  host: "127.0.0.1"';
-            $installer = file_get_contents(__DIR__ . '/install.sh');
-            if ($installer === false) {
-                return $this->Translate('The native installer is unavailable.');
-            }
-            // The validated Linux /dev path cannot contain shell quotes or line breaks.
-            $files = ['install.sh' => str_replace('@USB_DEVICE@', $setup['usbDevice'], str_replace("\r\n", "\n", $installer))];
-            foreach (['enable-updates.sh', 'native-update.cjs', 'apply-update.sh'] as $filename) {
-                $file = file_get_contents(__DIR__ . '/' . $filename);
-                if ($file === false) {
-                    return $this->Translate('The native installer is unavailable.');
-                }
-                $files[$filename] = str_replace("\r\n", "\n", $file);
-            }
-        } else {
-            $files = ['compose.yaml' => $this->BuildDockerCompose($setup['usbDevice'])];
-        }
-        $files['data/configuration.yaml'] = implode("\n", $configuration) . "\n";
-        if ($secrets !== []) {
-            $files['data/secret.yaml'] = implode("\n", $secrets) . "\n";
-        }
-
-        return 'data:application/zip;base64,' . base64_encode($this->BuildSetupZip($files));
     }
 
     private function GetInstallationSettings(string $broker, string $baseTopic, string $adapter, string $coordinator): array|string

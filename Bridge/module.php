@@ -20,7 +20,6 @@ require_once __DIR__ . '/Helper/BridgeOTACommandHelper.php';
 require_once __DIR__ . '/Helper/BridgeOTAFormHelper.php';
 require_once __DIR__ . '/Helper/BridgeDeviceCommandHelper.php';
 require_once __DIR__ . '/Helper/BridgeDiagnosticHelper.php';
-require_once __DIR__ . '/Helper/BridgeNativeUpdateHelper.php';
 
 /**
  * Repräsentiert und verwaltet die zentrale Zigbee2MQTT-Bridge in Symcon.
@@ -67,7 +66,6 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
     use BridgeOTAFormHelper;
     use BridgeDeviceCommandHelper;
     use BridgeDiagnosticHelper;
-    use BridgeNativeUpdateHelper;
     use \Zigbee2MQTT\BufferHelper;
     use \Zigbee2MQTT\InstanceConnectionHelper;
     use \Zigbee2MQTT\Semaphore;
@@ -165,10 +163,6 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $this->TraceHelperCall('MQTTHelper', 'ClearTransactionData', fn (): mixed => $this->ClearTransactionData());
         $this->ConfigPermitJoin = false;
         $this->PermitJoinTarget = '';
-        $this->NativeStableOffer = [];
-        $this->NativeStableJob = [];
-        $this->NativeStableStatus = '';
-        $this->RegisterNativeUpdatePublicationTimer();
 
         $this->TraceHelperCall(
             'BridgePairingHelper',
@@ -228,6 +222,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
 
         //Never delete this line!
         parent::ApplyChanges();
+        $this->ClearRetiredHostMaintenance();
         $this->MigrateLegacyBackupFiles();
 
         $BaseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
@@ -405,7 +400,6 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
             'StartPairing', 'UpdatePermitJoinStatus'                          => 'BridgePairingHelper',
             'ClearBridgeDiagnostics', 'RunHealthCheck', 'RunCoordinatorCheck' => 'BridgeDiagnosticHelper',
             'RefreshMqtt5GatewayDiagnostics'                                  => 'BridgeDiagnosticHelper',
-            'CheckNativeUpdatePublication'                                    => 'BridgeNativeUpdateHelper',
             'CreateBackupFile'                                                => 'BridgeBackupHelper',
             'SendInstallCode', 'SaveInstallCode', 'SelectStoredInstallCode', 'SendStoredInstallCode',
             'RequestDeleteStoredInstallCode', 'ConfirmDeleteStoredInstallCode'                     => 'BridgeInstallCodeHelper',
@@ -530,9 +524,6 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
                     break;
                 case 'RefreshOTAStatus':
                     $this->UpdateOTAFormLists();
-                    break;
-                case 'CheckNativeUpdatePublication':
-                    $this->CheckNativeUpdatePublication();
                     break;
                 case 'UpdateOTAFormFromMessages':
                     $this->UpdateOTAFormFromMessages();
@@ -659,6 +650,23 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         return parent::SetValue($Ident, $Value);
     }
 
+    private function ClearRetiredHostMaintenance(): void
+    {
+        if (!$this->ReadRawBuffer('NativeStableJob')) {
+            return;
+        }
+
+        try {
+            @$this->SetTimerInterval('CheckNativeUpdatePublication', 0);
+        } catch (\Throwable) {
+            // The runtime timer may already have been discarded on reload.
+        }
+
+        $this->SetBuffer('NativeStableOffer', '');
+        $this->SetBuffer('NativeStableJob', '');
+        $this->SetBuffer('NativeStableStatus', '');
+    }
+
     /**
      * Verarbeitet Bridge-Nachrichten nach Aktivierung des Reload-Schutzes.
      */
@@ -690,11 +698,6 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $this->SendLimitedDebug('MQTT Payload', $payloadJson, 0);
         $Payload = json_decode($payloadJson, true);
         switch ($Topic) {
-            case 'symcon-native-update':
-                if (\is_array($Payload) && !($Buffer['Retain'] ?? false)) {
-                    $this->ReceiveNativeStableUpdate($Payload, $ReceiveTopic, $BaseTopic);
-                }
-                break;
             case 'logging':
                 if (\is_array($Payload)) {
                     $this->TraceHelperCall(
@@ -908,7 +911,6 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $this->SetBridgeFormField($Form, 'BridgeVersions', 'caption', $this->BuildBridgeVersionSummary());
         $this->SetBridgeFormField($Form, 'BridgeConnectionStatus', 'caption', $this->BuildBridgeConnectionStatus());
         $this->SetBridgeFormField($Form, 'BridgeMqttProtocols', 'caption', $this->BuildBridgeMqttProtocolsCaption());
-        $this->SetBridgeFormField($Form, 'NativeStableStatus', 'caption', $this->BuildNativeStableStatus());
         if ($this->ConfigLastSeen == 'epoch') {
             $this->SetBridgeFormField($Form, 'SetLastSeen', 'enabled', false);
             $this->SetBridgeFormField($Form, 'SetLastSeen', 'caption', $this->Translate('last_seen setting is correct'));

@@ -199,13 +199,7 @@ Bei OTA-fähigen Geräten bleiben stabile Update-Metadaten wie installierte Vers
 
 Der unter **Erweiterte Administration** einsortierte Bereich **Zigbee2MQTT-Wartung** stellt Werkzeuge für administrative Aufgaben bereit. Backups werden als ZIP-Datei auf dem Symcon-Server gespeichert. Zusätzlich können Zigbee-3.0-Install-Codes gesendet, Touchlink-Scan, Identify sowie Factory-Reset ausgeführt und dokumentierte Zigbee2MQTT-Expertenaktionen an `bridge/request/action` gesendet werden.
 
-Für die [native systemd-Installation](../Discovery/README.md#zigbee2mqtt-nativ-mit-systemd-installieren) richtet `sudo bash enable-updates.sh` den optionalen Wartungsdienst auf dem Linux-Host ein. Öffnen Sie **Auf natives Stable-Update prüfen**, geben Sie den vom Host ausgegebenen Wartungsschlüssel ein und prüfen Sie die vorgeschlagene Version. Erst **OK** auf der Bestätigungsseite erteilt den Update-Auftrag. Der Host akzeptiert nur eine neuere offizielle Stable-Version. Der Schlüssel wird für die Anfrage verwendet und sollte vertraulich bleiben.
-
-Der Host baut die Zielversion vor der Unterbrechung des Dienstes und legt vor dem Wechsel eine Kopie der bisherigen Anwendung und des Datenordners unter `/opt/zigbee2mqtt/symcon-backups` ab. Startet die neue Version nicht, versucht der Host, die vorige Version samt Daten wiederherzustellen. Den Zustand zeigt die Bridge an. Details stehen in `journalctl -u 'zigbee2mqtt-symcon-worker@*'` auf dem Linux-Host.
-
-Über **Native Installation auf Dev umstellen** zeigt die Bridge die Stable-Version und den konkreten Commit aus dem offiziellen Dev-Zweig an. Der Host baut nach dem abschließenden **OK** genau diesen Stand. Wenn der Dev-Zweig vor dem Abruf inzwischen weitergelaufen ist, prüfen und bestätigen Sie den neuen Commit. Die bisherige Stable-Anwendung und ihr Datenstand bleiben für die Rückkehr gesichert.
-
-**Native Stable-Installation wiederherstellen** zeigt die gesicherte Stable-Version und stellt sie samt Datenstand nach dem abschließenden **OK** wieder her. Änderungen an Geräten, Gruppen oder Einstellungen während der Dev-Nutzung sind danach im aktiven Datenstand nicht mehr enthalten. Der Host sichert den Dev-Datenstand vorher separat. Die Wiederherstellung steht auch zur Verfügung, wenn der Dev-Dienst ausgefallen ist und der Wartungsdienst weiterhin über MQTT erreichbar ist.
+Bestehende native Zigbee2MQTT-Installationen und ihre Daten bleiben beim Modulupdate erhalten. Versionsupdates, Kanalwechsel und Wiederherstellungen erfolgen auf dem Linux-Host. [Zigbee2MQTT-Installationsdokumentation](https://www.zigbee2mqtt.io/guide/installation/)
 
 #### 5.6.1 Backup
 
