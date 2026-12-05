@@ -39,7 +39,7 @@ final class DeviceSimulatorModuleTest extends DumpInclude
         $weeklyScheduleID = IPS_GetObjectIDByIdent('weekly_schedule', $instanceID);
 
         $this->assertIsInt($brightnessID);
-        $this->assertSame(70, GetValue($brightnessID));
+        $this->assertSame(71, GetValue($brightnessID), 'Device brightness 180 on a scale of 0–254 rounds to 71%.');
         $this->assertIsInt($temperatureID);
         $this->assertSame(20.8, GetValue($temperatureID));
         $this->assertIsInt($weeklyScheduleID);

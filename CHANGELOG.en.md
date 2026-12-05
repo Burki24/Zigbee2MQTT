@@ -52,6 +52,7 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## Fixes
 
+- Reported Zigbee brightness levels are rounded to the nearest whole percentage so that the reported and requested percentages agree for common device ranges.
 - Late MQTT responses carrying a transaction ID can no longer complete a new request through a reused ID after a timeout. ID allocation remains monotonic across configuration changes and restarts.
 
 - The new identify migration was also verified on a real Symcon 9.1 test system with visible and hidden legacy variables, custom profiles, presentations, working custom actions and repeated execution.

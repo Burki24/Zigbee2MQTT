@@ -53,6 +53,7 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## Fixes
 
+- Gemeldete Zigbee-Helligkeitswerte werden auf den nächsten ganzen Prozentwert gerundet. Bei üblichen Helligkeitsbereichen stimmt der gemeldete Prozentwert dadurch mit dem eingestellten Wert überein.
 - Verspätete MQTT-Antworten mit Transaktions-ID können nach einem Timeout keine neue Anfrage mehr durch eine wiederverwendete ID abschließen. Die ID-Vergabe bleibt auch nach Konfigurationsänderungen und Neustarts fortlaufend.
 
 - Die neue Erkennen-Migration wurde zusätzlich im echten Symcon-9.1-Testsystem mit sichtbaren und ausgeblendeten Altvariablen, Benutzerprofilen, Darstellungen, funktionierenden Benutzeraktionen und wiederholter Ausführung geprüft.

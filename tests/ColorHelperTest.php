@@ -63,6 +63,33 @@ class ColorHelperTest extends TestCase
         $this->assertSame(0x000000, $helper->xyToInt($cie['x'], $cie['y'], 0));
     }
 
+    public function testBrightnessRoundTripPreservesAllWholePercentages(): void
+    {
+        $helper = $this->CreateHelper();
+
+        foreach ([[0, 254], [0, 255], [1, 254]] as [$minimum, $maximum]) {
+            $helper->brightnessConfig = ['min' => $minimum, 'max' => $maximum];
+
+            for ($percent = 0; $percent <= 100; $percent++) {
+                $deviceValue = $helper->normalizeValueToRange($percent);
+                $this->assertSame(
+                    $percent,
+                    $helper->normalizeValueToRange($deviceValue, false),
+                    sprintf('%d%% as device value %d in range %d–%d', $percent, $deviceValue, $minimum, $maximum)
+                );
+            }
+        }
+    }
+
+    public function testBrightnessFeedbackClampsToConfiguredEndpoints(): void
+    {
+        $helper = $this->CreateHelper();
+        $helper->brightnessConfig = ['min' => 1, 'max' => 254];
+
+        $this->assertSame(0, $helper->normalizeValueToRange(0, false));
+        $this->assertSame(100, $helper->normalizeValueToRange(255, false));
+    }
+
     private function CreateHelper(): object
     {
         return new class() {
@@ -71,7 +98,10 @@ class ColorHelperTest extends TestCase
                 IntToRGB as public;
                 RGBToXy as public;
                 xyToInt as public;
+                normalizeValueToRange as public;
             }
+
+            public array $brightnessConfig = [];
 
             public function SendDebug(string $message, mixed $data, int $format): void
             {

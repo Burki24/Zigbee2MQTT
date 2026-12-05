@@ -410,8 +410,7 @@ trait ColorHelper
             ), 0);
 
             $value = max($oldMin, min($oldMax, $value));
-            // Float zu Integer cast vor intdiv
-            $result = intdiv((int) ($value - $oldMin) * 100, $oldMax - $oldMin);
+            $result = (int) round(($value - $oldMin) * 100 / ($oldMax - $oldMin));
         }
 
         $this->SendDebug(__FUNCTION__, \sprintf(
