@@ -15,6 +15,6 @@ jobs:
         with:
           node-version: '22'
       - name: Run JavaScript tests
-        run: node --test tests/ExtensionsTest.cjs tests/NativeUpdateTest.cjs
+        run: node --test tests/ExtensionsTest.cjs tests/NativeUpdateTest.cjs tests/FP400ZoneGridTest.cjs
       - name: Run tests
         uses: symcon/action-tests@master

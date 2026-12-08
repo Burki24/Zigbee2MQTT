@@ -42,6 +42,11 @@ class LibraryTest extends TestCaseSymconValidation
         $this->validateModule(__DIR__ . '/../NetworkMap');
     }
 
+    public function testValidateFP400ZoneEditor(): void
+    {
+        $this->validateModule(__DIR__ . '/../FP400ZoneEditor');
+    }
+
     public function testValidateActions(): void
     {
         $actionFiles = glob(__DIR__ . '/../actions/*.json');

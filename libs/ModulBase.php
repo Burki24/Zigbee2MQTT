@@ -1076,6 +1076,10 @@ abstract class ModulBase extends \IPSModuleStrict
     {
     }
 
+    protected function HandleNativeZonesReport(mixed $report, bool $retained): void
+    {
+    }
+
     /**
      * Verarbeitet MQTT-Daten nach Aktivierung des Reload-Schutzes.
      */
@@ -1126,6 +1130,11 @@ abstract class ModulBase extends \IPSModuleStrict
         )) {
             return '';
         }
+        if (isset($payload['native_zones'])) {
+            $frame = json_decode($JSONString, true);
+            $this->HandleNativeZonesReport($payload['native_zones'], (bool) ($frame['Retain'] ?? false));
+        }
+
         // Verarbeitet Payload
         $this->TraceHelperCall(
             'PayloadProcessingHelper',
