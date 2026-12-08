@@ -1154,9 +1154,86 @@
                             "onClick": "IPS_RequestAction($id, 'CreateBackupFile', true);"
                         },
                         {
+                            "type": "PopupButton",
+                            "name": "MaintenanceSetupWizard",
+                            "caption": "Set up maintenance",
+                            "onClick": "Z2M_UIResetMaintenanceSetup($id);",
+                            "popup": {
+                                "caption": "Set up Zigbee2MQTT maintenance",
+                                "pages": [
+                                    {
+                                        "name": "maintenanceTarget",
+                                        "caption": "Select the installation",
+                                        "items": [
+                                            {
+                                                "type": "Label",
+                                                "caption": "Select how Zigbee2MQTT is installed on its Linux host. The MQTT connection comes from this Bridge."
+                                            },
+                                            {
+                                                "type": "Select",
+                                                "name": "MaintenanceSetupMode",
+                                                "caption": "Installation type",
+                                                "options": [
+                                                    {
+                                                        "caption": "Native Linux (systemd)",
+                                                        "value": "native"
+                                                    },
+                                                    {
+                                                        "caption": "Docker Compose",
+                                                        "value": "compose"
+                                                    }
+                                                ],
+                                                "value": "native"
+                                            },
+                                            {
+                                                "type": "CheckBox",
+                                                "name": "MaintenanceSetupInstalled",
+                                                "caption": "The maintenance service is already installed",
+                                                "value": false
+                                            }
+                                        ],
+                                        "validate": "return Z2M_UIValidateMaintenanceSetup($id, $MaintenanceSetupMode);",
+                                        "nextPage": "return $MaintenanceSetupInstalled ? 'maintenancePair' : 'maintenanceInstall';"
+                                    },
+                                    {
+                                        "name": "maintenanceInstall",
+                                        "caption": "Install the maintenance service",
+                                        "items": "return Z2M_UIGetMaintenanceSetupInstallItems($id, $MaintenanceSetupMode);",
+                                        "nextPage": "return 'maintenancePair';"
+                                    },
+                                    {
+                                        "name": "maintenancePair",
+                                        "caption": "Connect and verify",
+                                        "items": [
+                                            {
+                                                "type": "Label",
+                                                "caption": "Enter the maintenance key shown by the installer. If this Bridge already has the correct key saved, leave the field empty."
+                                            },
+                                            {
+                                                "type": "PasswordTextBox",
+                                                "name": "MaintenanceSetupKey",
+                                                "caption": "Linux host maintenance key"
+                                            },
+                                            {
+                                                "type": "Label",
+                                                "caption": "Symcon saves the key for this Bridge after verifying the connection. The key can be included in Symcon backups."
+                                            }
+                                        ],
+                                        "validate": "return Z2M_UIConnectMaintenanceSetup($id, $MaintenanceSetupMode, $MaintenanceSetupKey ?? '');",
+                                        "nextPage": "return 'maintenanceDone';"
+                                    },
+                                    {
+                                        "name": "maintenanceDone",
+                                        "caption": "Maintenance setup complete",
+                                        "items": "return Z2M_UIGetMaintenanceSetupResult($id);"
+                                    }
+                                ]
+                            }
+                        },
+                        {
                             "type": "ExpansionPanel",
                             "name": "NativeMaintenance",
-                            "caption": "Native Linux host maintenance",
+                            "caption": "Linux host maintenance",
                             "expanded": false,
                             "items": [
                                 {

@@ -611,6 +611,73 @@ class BridgeTest extends TestCase
         );
     }
 
+    public function testMaintenanceSetupDownloadsAndVerifiesTheSelectedInstallation(): void
+    {
+        $id = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
+        $parent = IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID);
+        $bridge = new class($id) extends Zigbee2MQTTBridge {
+            public bool $verified = false;
+            public array $topics = [];
+
+            protected function SendDataToParent(string $Data): string
+            {
+                $packet = json_decode($Data, true, flags: JSON_THROW_ON_ERROR);
+                $request = json_decode(hex2bin($packet['Payload']), true, flags: JSON_THROW_ON_ERROR);
+                $this->topics[] = $packet['Topic'];
+                if (!isset($request['id'], $request['transaction'])) {
+                    return '';
+                }
+                $action = basename($packet['Topic']);
+                $fields = ['response', 'zigbee2mqtt', $action, $request['id'], 'running', '2.14.4', ''];
+                $response = [
+                    'id'          => $request['id'],
+                    'status'      => 'running',
+                    'installed'   => '2.14.4',
+                    'target'      => '',
+                    'transaction' => $request['transaction'],
+                    'signature'   => hash_hmac('sha256', implode("\n", $fields), str_repeat($this->verified ? 'a' : 'b', 64))
+                ];
+                $this->ReceiveData(json_encode([
+                    'Topic'   => str_replace('/request/', '/response/', $packet['Topic']),
+                    'Payload' => bin2hex(json_encode($response, JSON_THROW_ON_ERROR))
+                ], JSON_THROW_ON_ERROR));
+                return '';
+            }
+        };
+        $bridge->Create();
+        $bridge->SetProperty('MQTTBaseTopic', 'zigbee2mqtt');
+        $bridge->ApplyChanges();
+        $this->assertNotSame('', $bridge->UIValidateMaintenanceSetup('compose'));
+        IPS_ConnectInstance($id, $parent);
+        $form = json_decode($bridge->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
+        $this->assertCount(4, $this->findFormField($form, 'MaintenanceSetupWizard')['popup']['pages']);
+        $key = str_repeat('a', 64);
+        foreach (['native', 'compose'] as $mode) {
+            $download = $bridge->UIDownloadMaintenanceSetup($mode);
+            $prefix = 'data:text/plain;base64,';
+            $this->assertStringStartsWith($prefix, $download);
+            $script = base64_decode(substr($download, strlen($prefix)), true);
+            $this->assertStringContainsString("mode='$mode'", $script);
+            $this->assertStringContainsString("'" . base64_encode('zigbee2mqtt') . "'", $script);
+            $this->assertStringNotContainsString($key, $script);
+        }
+        $this->assertStringContainsString('No verified response', $bridge->UIConnectMaintenanceSetup('compose', $key));
+        $this->assertStringContainsString('Enter the 64-character', $bridge->UICheckNativeHostStatus(''));
+
+        $bridge->verified = true;
+        $this->assertSame('', $bridge->UIConnectMaintenanceSetup('native', $key));
+        $this->assertStringEndsWith('/request/status', end($bridge->topics));
+        $this->assertSame('', $bridge->UIConnectMaintenanceSetup('compose', $key));
+        $this->assertStringEndsWith('/request/status-compose', end($bridge->topics));
+        $this->assertStringContainsString('connected', $bridge->UIGetMaintenanceSetupResult()[0]['caption']);
+        $form = json_decode($bridge->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
+        $this->assertFalse($this->findFormField($form, 'NativeStableUpdateWizard')['visible']);
+        $this->assertStringContainsString('Docker Compose', $bridge->UICheckNativeStableUpdate(''));
+        $this->assertStringContainsString('is running', $bridge->UICheckNativeHostStatus(''));
+        $this->assertStringEndsWith('/request/status-compose', end($bridge->topics));
+        $this->assertStringNotContainsString($key, json_encode($form, JSON_THROW_ON_ERROR));
+    }
+
     public function testNativeStableUpdateRequiresVerifiedOfferAndCanOnlyBeConfirmedOnce(): void
     {
         $form = json_decode(file_get_contents(__DIR__ . '/../Bridge/form.json'), true, 512, JSON_THROW_ON_ERROR);

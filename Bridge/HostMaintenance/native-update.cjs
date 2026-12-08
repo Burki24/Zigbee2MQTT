@@ -14,7 +14,7 @@ const devVersionPattern = /^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}-dev(?![\s\S])/;
 const commitPattern = /^[a-f0-9]{40}(?![\s\S])/;
 const buildCommitPattern = /^[a-f0-9]{7,40}(?![\s\S])/;
 const restorePattern = /^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}@[a-f0-9]{32}(?![\s\S])/;
-const checkActions = new Set(['status', 'check', 'check-dev', 'check-restore', 'check-service']);
+const checkActions = new Set(['status', 'status-compose', 'check', 'check-dev', 'check-restore', 'check-service']);
 const applyTargets = new Map([
     ['apply', versionPattern], ['apply-dev', commitPattern], ['apply-restore', restorePattern], ['apply-service', commitPattern]
 ]);
@@ -116,7 +116,7 @@ function callWorker(action, target = '', id) {
     });
 }
 
-function readMqttConfig(config) {
+function readMqttConfig(config, configDirectory = '/etc/symcon-z2m-maintenance') {
     if (typeof config?.baseTopic !== 'string' || !baseTopicPattern.test(config.baseTopic)) {
         throw new Error('Invalid maintenance MQTT base topic');
     }
@@ -128,8 +128,9 @@ function readMqttConfig(config) {
         throw new Error('Invalid maintenance MQTT server or protocol');
     }
     const options = {clean: true, resubscribe: false, username: mqtt.username, password: mqtt.password, protocolVersion: mqtt.version === 5 ? 5 : 4};
+    if (server.protocol === 'mqtts:' && typeof mqtt.serverName === 'string') options.servername = mqtt.serverName;
     for (const option of ['ca', 'key', 'cert']) {
-        if (mqtt[option]) options[option] = readFileSync(path.resolve('/etc/symcon-z2m-maintenance', mqtt[option]));
+        if (mqtt[option]) options[option] = readFileSync(path.resolve(configDirectory, mqtt[option]));
     }
     return {base: config.baseTopic, server: mqtt.server, options};
 }
@@ -157,12 +158,14 @@ function main() {
         throw new Error('Missing native maintenance configuration');
     }
     const config = JSON.parse(readFileSync(path.join(configDirectory, 'config.json'), 'utf8'));
-    const {base, server, options} = readMqttConfig(config);
+    const {base, server, options} = readMqttConfig(config, configDirectory);
+    const compose = config.mode === 'compose';
     const client = require('mqtt').connect(server, options);
     const topic = base + '/bridge/symcon-native-update';
     const infoTopic = base + '/bridge/info';
     const stateTopic = base + '/bridge/state';
-    const requestTopics = [...checkActions, ...applyTargets.keys()].map(action => topic + '/request/' + action);
+    const actions = compose ? ['status-compose'] : [...checkActions, ...applyTargets.keys()].filter(action => action !== 'status-compose');
+    const requestTopics = actions.map(action => topic + '/request/' + action);
     const subscriptions = [...requestTopics, infoTopic, stateTopic];
     const serviceRelease = path.basename(realpathSync(__dirname));
     let updating = false;
@@ -171,12 +174,20 @@ function main() {
     let publishingResult = false;
     const health = {};
     client.on('connect', () => {
+        if (compose) {
+            delete health.info;
+            delete health.state;
+        }
         client.subscribe(subscriptions, async (error, granted) => {
             if (error || granted?.length !== subscriptions.length || granted.some(({qos}) => qos > 2)) {
                 process.stderr.write('The native maintenance listener could not subscribe to its MQTT topics.\n');
                 return;
             }
             try {
+                if (compose) {
+                    subscribed = true;
+                    return;
+                }
                 const worker = await callWorker('service-ready');
                 if (worker.release !== serviceRelease) throw new Error('The active worker differs from the listener release.');
                 if (!client.connected) return;
@@ -205,7 +216,7 @@ function main() {
     }
 
     function publishServiceResult() {
-        if (!subscribed || !client.connected || publishingResult) return;
+        if (compose || !subscribed || !client.connected || publishingResult) return;
         try {
             const result = JSON.parse(readFileSync(path.join(serviceUpdateDirectory, 'result.json'), 'utf8'));
             if (!/^[a-f0-9]{32}$/.test(result.id) || !commitPattern.test(result.target)
@@ -231,7 +242,7 @@ function main() {
     setInterval(publishServiceResult, 1000).unref();
 
     client.on('message', async (receivedTopic, payload, packet) => {
-        if (packet.retain) return;
+        if (packet.retain && !(compose && (receivedTopic === infoTopic || receivedTopic === stateTopic))) return;
         try {
             if (receivedTopic === infoTopic || receivedTopic === stateTopic) {
                 const state = JSON.parse(payload);
@@ -242,6 +253,7 @@ function main() {
                 } else if (receivedTopic === stateTopic && ['online', 'offline'].includes(state.state)) {
                     health.state = {value: state.state, at: now};
                 }
+                if (compose) return;
                 const file = path.join(stateDirectory, 'health.json');
                 writeFileSync(file + '.tmp', JSON.stringify(health), {mode: 0o600});
                 renameSync(file + '.tmp', file);
@@ -249,8 +261,21 @@ function main() {
             }
             if (payload.length > 1024 || !receivedTopic.startsWith(topic + '/request/')) return;
             const action = receivedTopic.slice((topic + '/request/').length);
+            if (!actions.includes(action)) return;
             const request = JSON.parse(payload);
             if (!authenticate(key, base, action, request) || (checkActions.has(action) && !Number.isSafeInteger(request.transaction))) return;
+
+            if (compose) {
+                if (!subscribed) return;
+                const version = health.info?.version ?? '';
+                const state = health.state?.value;
+                if ((versionPattern.test(version) || devVersionPattern.test(version)) && state) {
+                    reply(action, request, state === 'online' ? 'running' : 'stopped', version);
+                } else {
+                    reply(action, request, 'failed');
+                }
+                return;
+            }
 
             if (checkActions.has(action)) {
                 if (updating && action !== 'status') {

@@ -6,6 +6,15 @@ Der Wartungsdienst läuft neben Zigbee2MQTT auf einem Linux-Host mit systemd. Sy
 
 ## Einrichten
 
+Für die geführte Ersteinrichtung öffne **Bridge → Erweiterte Administration → Zigbee2MQTT-Wartung → Wartung einrichten**. Wähle **Natives Linux (systemd)** oder **Docker Compose** und lade die Installationsdatei herunter. Kopiere sie auf den Linux-Rechner, auf dem Zigbee2MQTT läuft, und starte sie einmal mit `bash ./symcon-z2m-setup.sh`. Die Datei enthält das Basistopic der ausgewählten Bridge. Broker-Zugangsdaten werden auf dem Zigbee2MQTT-Rechner ermittelt oder abgefragt.
+
+- **Systemd:** Der Installer richtet den vorhandenen Wartungsdienst mit Administratorrechten ein. Er liest die üblichen Einstellungen aus der Zigbee2MQTT-Konfiguration und fragt bei Bedarf nach abweichenden Angaben. Pro Host kann aktuell eine native Installation auf diese Weise verwaltet werden.
+- **Docker Compose:** Der Installer sucht laufende Zigbee2MQTT-Compose-Dienste mit passendem Basistopic. Er startet einen separaten Begleitcontainer in den vorhandenen Anwendungsnetzen. Dort stehen Hoststatus und die Zigbee2MQTT-Datensicherung über die Bridge zur Verfügung. Container-Images und deren Wiederherstellung werden weiter in Docker Compose verwaltet.
+
+Gib den angezeigten Wartungsschlüssel im Schritt **Verbinden und prüfen** ein. Symcon speichert ihn erst nach einer gültigen signierten Antwort zum ausgewählten Installationsprofil. Wenn der Dienst bereits installiert ist, kannst du die Installationsseite über **Der Wartungsdienst ist bereits installiert** überspringen.
+
+### Native Installation mit einer vorhandenen Konfigurationsdatei
+
 1. Prüfe am Zigbee2MQTT-Host mit `systemctl show -p User -p WorkingDirectory zigbee2mqtt.service`, unter welchem Benutzer und in welchem Verzeichnis die Anwendung läuft. Der Dienst muss unter einem Benutzer ohne Root-Rechte laufen. Die übergeordneten Verzeichnisse der Anwendung und eines externen Datenverzeichnisses müssen unter Root-Kontrolle stehen.
 2. Kopiere das Verzeichnis `Bridge/HostMaintenance` auf den Zigbee2MQTT-Host. Kopiere `config.example.json` in eine lokale, private Datei und passe Dienstname, Anwendungs- und Datenverzeichnis, Basistopic und MQTT-Verbindung an. Bei einer nativen Installation liegt der Datenordner üblicherweise unter `data` im Anwendungsverzeichnis oder an dem über `ZIGBEE2MQTT_DATA` gesetzten Pfad. `nodeBinDirectory` verweist auf Node.js und Corepack für den Build. Das Verzeichnis liegt außerhalb von Anwendung und Daten.
 3. Führe im kopierten Verzeichnis auf dem Host `sudo bash install.sh /pfad/zur/maintenance-config.json` aus. Der Host benötigt systemweit Node.js ab 22 und npm für den Wartungsdienst sowie Git, Python 3, Corepack und die Build-Voraussetzungen der gewünschten Zigbee2MQTT-Version.

@@ -11,6 +11,7 @@ trait BridgeNativeUpdateHelper
     private const ATTRIBUTE_NATIVE_MAINTENANCE_KEY = 'NativeMaintenanceKey';
     private const ATTRIBUTE_NATIVE_SERVICE_UPDATE_STATUS = 'NativeServiceUpdateStatus';
     private const NATIVE_UPDATE_TOPIC = '/bridge/symcon-native-update';
+    private const MAINTENANCE_SETUP_MODES = ['native' => 'status', 'compose' => 'status-compose'];
     private const NATIVE_UPDATE_SUFFIX = ['update' => '', 'dev' => '-dev', 'restore' => '-restore', 'service' => '-service'];
     private const STABLE_VERSION_PATTERN = '/^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$/D';
     private const DEV_VERSION_PATTERN = '/^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}-dev$/D';
@@ -45,7 +46,8 @@ trait BridgeNativeUpdateHelper
         $key = $this->ResolveNativeMaintenanceKey($Key);
         $base = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
         $gateway = $this->GetBridgeMqttGatewayID();
-        $response = $this->CheckNativeHost($key, $base, 'status');
+        $mode = $this->ReadMaintenanceMode();
+        $response = $this->CheckNativeHost($key, $base, self::MAINTENANCE_SETUP_MODES[$mode]);
         $color = 0xA1281C;
         if (is_string($response)) {
             $caption = $response;
@@ -53,7 +55,7 @@ trait BridgeNativeUpdateHelper
             if ($Remember && trim($Key) !== '' && $gateway > 0
                 && $gateway === $this->GetBridgeMqttGatewayID()
                 && $base === $this->ReadPropertyString(self::MQTT_BASE_TOPIC)) {
-                $this->WriteAttributeArray(self::ATTRIBUTE_NATIVE_MAINTENANCE_KEY, ['base' => $base, 'gateway' => $gateway, 'key' => $key]);
+                $this->SaveMaintenanceConnection($key, $base, $gateway, $mode);
                 $this->RefreshNativeMaintenanceKeyFields();
             }
             [$message, $color] = match ($response['installed'] === '' ? '' : $response['status']) {
@@ -75,6 +77,112 @@ trait BridgeNativeUpdateHelper
         return $caption;
     }
 
+    public function UIGetMaintenanceSetupInstallItems(string $Mode): array
+    {
+        $gateway = $this->GetBridgeMqttGatewayID();
+        return [
+            ['type' => 'Label', 'caption' => sprintf(
+                $this->Translate('Bridge: %s · MQTT connection: %s · Base topic: %s'),
+                IPS_GetName($this->InstanceID),
+                $gateway > 0 ? IPS_GetName($gateway) : '–',
+                $this->ReadPropertyString(self::MQTT_BASE_TOPIC)
+            )],
+            ['type' => 'Label', 'caption' => $this->Translate('Download the installer and run it once on the Linux host where Zigbee2MQTT runs.')],
+            ['type' => 'Label', 'caption' => $this->Translate($Mode === 'compose'
+                ? 'Run the installer as a user who can manage the Docker Compose installation.'
+                : 'The installer asks for administrator permission when it installs the Linux service.')],
+            ['type' => 'Label', 'caption' => 'bash ./symcon-z2m-setup.sh'],
+            [
+                'type'     => 'Button',
+                'caption'  => $this->Translate('Download installer'),
+                'download' => 'symcon-z2m-setup.sh',
+                'onClick'  => 'echo Z2M_UIDownloadMaintenanceSetup($id, $MaintenanceSetupMode);'
+            ]
+        ];
+    }
+
+    public function UIValidateMaintenanceSetup(string $Mode): string
+    {
+        if (!isset(self::MAINTENANCE_SETUP_MODES[$Mode])) {
+            return $this->Translate('Select a Zigbee2MQTT installation type.');
+        }
+        return $this->GetBridgeMqttGatewayID() > 0 && $this->IsMaintenanceBaseTopic($this->ReadPropertyString(self::MQTT_BASE_TOPIC))
+            ? '' : $this->Translate('Configure the MQTT connection and base topic of this Bridge first.');
+    }
+
+    public function UIResetMaintenanceSetup(): void
+    {
+        $this->TryUpdateFormField('MaintenanceSetupKey', 'value', '');
+    }
+
+    public function UIDownloadMaintenanceSetup(string $Mode): string
+    {
+        $error = $this->UIValidateMaintenanceSetup($Mode);
+        if ($error !== '') {
+            return $error;
+        }
+        $directory = dirname(__DIR__) . '/HostMaintenance/';
+        $files = [];
+        foreach (['setup.py', 'install.sh', 'worker.py', 'service_update.py', 'native-update.cjs', 'package.json', 'package-lock.json'] as $name) {
+            $content = file_get_contents($directory . $name);
+            if ($content === false) {
+                return $this->Translate('The maintenance installer is incomplete.');
+            }
+            $files[$name] = base64_encode(str_replace("\r\n", "\n", $content));
+        }
+        $template = file_get_contents($directory . 'setup.sh');
+        if ($template === false) {
+            return $this->Translate('The maintenance installer is incomplete.');
+        }
+        $script = strtr(str_replace("\r\n", "\n", $template), [
+            '__SETUP_MODE__'     => $Mode,
+            '__SETUP_TOPIC__'    => base64_encode($this->ReadPropertyString(self::MQTT_BASE_TOPIC)),
+            '__SETUP_LANGUAGE__' => str_starts_with(IPS_GetSystemLanguage(), 'de') ? 'de' : 'en',
+            '__SETUP_PAYLOAD__'  => base64_encode(json_encode($files, JSON_THROW_ON_ERROR))
+        ]);
+        return 'data:text/plain;base64,' . base64_encode($script);
+    }
+
+    public function UIConnectMaintenanceSetup(string $Mode, string $Key): string
+    {
+        $error = $this->UIValidateMaintenanceSetup($Mode);
+        if ($error !== '') {
+            return $error;
+        }
+        if (($this->NativeMaintenanceJob['deadline'] ?? 0) >= time()) {
+            return $this->Translate('A Zigbee2MQTT update is already pending.');
+        }
+        $base = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
+        $gateway = $this->GetBridgeMqttGatewayID();
+        $key = $this->ResolveNativeMaintenanceKey($Key);
+        $response = $this->CheckNativeHost($key, $base, self::MAINTENANCE_SETUP_MODES[$Mode]);
+        if (is_string($response)) {
+            return $response;
+        }
+        if (!in_array($response['status'], ['running', 'stopped'], true) || $response['installed'] === '') {
+            return $this->Translate('The maintenance service responded, but Zigbee2MQTT was not identified. Start Zigbee2MQTT and check the selected installation.');
+        }
+        if ($base !== $this->ReadPropertyString(self::MQTT_BASE_TOPIC) || $gateway !== $this->GetBridgeMqttGatewayID()) {
+            return $this->Translate('The MQTT connection changed. Open the setup assistant again.');
+        }
+        $this->SaveMaintenanceConnection($key, $base, $gateway, $Mode);
+        $this->SetNativeMaintenanceStatus(sprintf($this->Translate('Maintenance service connected. Zigbee2MQTT %s was identified.'), $response['installed']));
+        return '';
+    }
+
+    public function UIGetMaintenanceSetupResult(): array
+    {
+        if ($this->ReadNativeMaintenanceKey() === '') {
+            return [['type' => 'Label', 'caption' => $this->Translate('Open the maintenance setup assistant again to verify the connection.')]];
+        }
+        return [
+            ['type' => 'Label', 'caption' => $this->BuildNativeMaintenanceStatus(), 'bold' => true, 'color' => 0x187839],
+            ['type' => 'Label', 'caption' => $this->Translate($this->ReadMaintenanceMode() === 'compose'
+                ? 'Available for Docker Compose: host status and Zigbee2MQTT data backup. Manage container images in Docker Compose.'
+                : 'Available for native Linux: host status, Stable and Dev updates, restoration of an existing Stable backup and maintenance service updates.')]
+        ];
+    }
+
     public function UIForgetNativeHostKey(): void
     {
         $this->WriteAttributeArray(self::ATTRIBUTE_NATIVE_MAINTENANCE_KEY, []);
@@ -85,6 +193,9 @@ trait BridgeNativeUpdateHelper
 
     public function UICheckNativeUpdate(string $Key, string $Operation): string
     {
+        if ($this->ReadMaintenanceMode() === 'compose') {
+            return $this->Translate('Manage container images in Docker Compose.');
+        }
         if (!isset(self::NATIVE_UPDATE_SUFFIX[$Operation])) {
             return $this->Translate('Check the Zigbee2MQTT version again.');
         }
@@ -185,6 +296,9 @@ trait BridgeNativeUpdateHelper
 
     public function UIConfirmNativeUpdate(string $Key, string $OfferID, string $Operation): string
     {
+        if ($this->ReadMaintenanceMode() === 'compose') {
+            return $this->Translate('Manage container images in Docker Compose.');
+        }
         $key = $this->ResolveNativeMaintenanceKey($Key);
         $base = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
         if (!$this->lock('NativeStableUpdate')) {
@@ -249,6 +363,19 @@ trait BridgeNativeUpdateHelper
             : '';
     }
 
+    private function ReadMaintenanceMode(): string
+    {
+        $saved = $this->ReadAttributeArray(self::ATTRIBUTE_NATIVE_MAINTENANCE_KEY);
+        return ($saved['mode'] ?? '') === 'compose' && $this->ReadNativeMaintenanceKey() !== '' ? 'compose' : 'native';
+    }
+
+    private function SaveMaintenanceConnection(string $key, string $base, int $gateway, string $mode): void
+    {
+        $this->WriteAttributeArray(self::ATTRIBUTE_NATIVE_MAINTENANCE_KEY, ['base' => $base, 'gateway' => $gateway, 'key' => $key, 'mode' => $mode]);
+        $this->NativeMaintenanceOffer = [];
+        $this->RefreshNativeMaintenanceKeyFields();
+    }
+
     private function ResolveNativeMaintenanceKey(string $input): string
     {
         $input = trim($input);
@@ -269,8 +396,13 @@ trait BridgeNativeUpdateHelper
         $hasSavedKey = $this->ReadNativeMaintenanceKey() !== '';
         $fields = [
             ['NativeMaintenanceSavedKeyHint', 'visible', $hasSavedKey],
-            ['NativeMaintenanceForgetKey', 'visible', $this->ReadAttributeArray(self::ATTRIBUTE_NATIVE_MAINTENANCE_KEY) !== []]
+            ['NativeMaintenanceForgetKey', 'visible', $this->ReadAttributeArray(self::ATTRIBUTE_NATIVE_MAINTENANCE_KEY) !== []],
+            ['MaintenanceSetupMode', 'value', $this->ReadMaintenanceMode()],
+            ['MaintenanceSetupInstalled', 'value', $hasSavedKey]
         ];
+        foreach (['StableUpdate', 'Dev', 'Restore', 'ServiceUpdate'] as $wizard) {
+            $fields[] = ['Native' . $wizard . 'Wizard', 'visible', $this->ReadMaintenanceMode() === 'native'];
+        }
         foreach (['Stable', 'Dev', 'Restore', 'Service'] as $action) {
             $keyField = 'Native' . $action . 'Key';
             $fields[] = [$keyField, 'value', ''];
@@ -282,7 +414,7 @@ trait BridgeNativeUpdateHelper
 
     private function CheckNativeHost(string $key, string $base, string $action): array|string
     {
-        if (!$this->IsNativeUpdateKey($key) || !preg_match('~^[^$\r\n/+#\x00][^\r\n/+#\x00]*(?:/[^\r\n/+#\x00]+)*$~D', $base)) {
+        if (!$this->IsNativeUpdateKey($key) || !$this->IsMaintenanceBaseTopic($base)) {
             return $this->Translate('Enter the 64-character maintenance key from the Linux host.');
         }
 
@@ -299,6 +431,11 @@ trait BridgeNativeUpdateHelper
                 : 'No verified response from the maintenance listener. Check the key and whether the listener is running.');
         }
         return $response;
+    }
+
+    private function IsMaintenanceBaseTopic(string $base): bool
+    {
+        return preg_match('~^[^$\r\n/+#\x00][^\r\n/+#\x00]*(?:/[^\r\n/+#\x00]+)*$~D', $base) === 1;
     }
 
     private function IsNativeUpdateOffer(string $operation, string $installed, string $target): bool
@@ -321,7 +458,8 @@ trait BridgeNativeUpdateHelper
     private function ReceiveNativeStableUpdate(array $response, string $receiveTopic, string $base): void
     {
         $prefix = $base . self::NATIVE_UPDATE_TOPIC . '/response/';
-        if (in_array($receiveTopic, [$prefix . 'status', $prefix . 'check', $prefix . 'check-dev', $prefix . 'check-restore', $prefix . 'check-service'], true)) {
+        $action = str_starts_with($receiveTopic, $prefix) ? substr($receiveTopic, strlen($prefix)) : '';
+        if (in_array($action, self::MAINTENANCE_SETUP_MODES, true) || in_array($action, ['check', 'check-dev', 'check-restore', 'check-service'], true)) {
             $this->UpdateTransaction($response);
             return;
         }

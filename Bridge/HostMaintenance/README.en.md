@@ -6,6 +6,15 @@ The maintenance service runs alongside Zigbee2MQTT on a Linux host with systemd.
 
 ## Setup
 
+For guided setup, open **Bridge → Advanced administration → Zigbee2MQTT maintenance → Set up maintenance**. Select **Native Linux (systemd)** or **Docker Compose** and download the installer. Copy it to the Linux host running Zigbee2MQTT and run `bash ./symcon-z2m-setup.sh` once. The installer uses the selected Bridge's base topic and reads or requests the MQTT credentials on the Zigbee2MQTT host.
+
+- **Systemd:** The installer uses administrator permission to set up the existing maintenance service and prompts for any settings it cannot detect. One native installation per host can currently be managed this way.
+- **Docker Compose:** The installer finds running Zigbee2MQTT Compose services matching the base topic and starts a companion container on the existing application networks. The Bridge provides host status and Zigbee2MQTT data backup. Docker Compose manages container images and restores.
+
+Enter the displayed maintenance key under **Connect and verify**. Symcon saves it after a valid signed response from the selected installation type. Select **The maintenance service is already installed** to go straight to verification.
+
+### Native setup with an existing configuration file
+
 1. On the Zigbee2MQTT host, run `systemctl show -p User -p WorkingDirectory zigbee2mqtt.service` to find the service user and application directory. Zigbee2MQTT must run as an unprivileged user. The parents of the application directory and of a separate data directory must be under root control.
 2. Copy `Bridge/HostMaintenance` to the Zigbee2MQTT host. Copy `config.example.json` to a private local file and set the service name, application and data directories, MQTT base topic, and broker connection. Native installations typically use a `data` subdirectory or the path set through `ZIGBEE2MQTT_DATA`. Set `nodeBinDirectory` to the directory containing Node.js and Corepack for the build. Keep it outside the managed application and data directories.
 3. On the host, run `sudo bash install.sh /path/to/maintenance-config.json` from the copied directory. The host needs system-wide Node.js 22 or later and npm for the maintenance listener, plus Git, Python 3, Corepack, and the build prerequisites of the target Zigbee2MQTT release.

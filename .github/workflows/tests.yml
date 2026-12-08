@@ -20,5 +20,6 @@ jobs:
         run: |
           python3 -B tests/NativeMaintenanceWorkerTest.py
           python3 -B tests/NativeServiceUpdateTest.py
+          python3 -B tests/MaintenanceSetupTest.py
       - name: Run tests
         uses: symcon/action-tests@master

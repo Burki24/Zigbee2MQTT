@@ -41,6 +41,13 @@ install -d -o root -g root -m 0755 "$program" "$program/releases" /var/lib/symco
 if [[ $configuration != "$settings/config.json" ]]; then
     install -o root -g "$listener" -m 0640 "$configuration" "$settings/config.json"
 fi
+if [[ $(dirname -- "$configuration") == "$bundle/setup-config" ]]; then
+    for certificate in mqtt-ca.pem mqtt-cert.pem mqtt-key.pem; do
+        if [[ -f $bundle/setup-config/$certificate ]]; then
+            install -o root -g "$listener" -m 0640 "$bundle/setup-config/$certificate" "$settings/$certificate"
+        fi
+    done
+fi
 chown root:"$listener" "$settings/config.json"
 chmod 0640 "$settings/config.json"
 if [[ ! -s $settings/key ]]; then
