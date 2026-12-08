@@ -24,6 +24,7 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
         $this->RegisterPropertyInteger('DeviceID', 0);
         $this->RegisterPropertyInteger('FloorPlanID', 0);
         $this->RegisterAttributeArray('Calibration', []);
+        $this->RegisterAttributeArray('SensorPlacement', []);
         $this->RegisterAttributeArray('ZoneLabels', []);
         $this->RegisterTimer(self::TIMER, 0, '@IPS_RequestAction($_IPS[\'TARGET\'], \'CheckZoneCommand\', true);');
     }
@@ -110,6 +111,11 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
         }
         if ($action === 'SaveFloorPlanCalibration') {
             $status = $this->SaveCalibration($request, $device['identity']) ? 'calibrated' : 'invalid_calibration';
+            $this->PublishEditorState($device, $status);
+            return;
+        }
+        if ($action === 'SaveSensorPlacement') {
+            $status = $this->SaveSensorPlacement($request, $device['identity']) ? 'positioned' : 'invalid_placement';
             $this->PublishEditorState($device, $status);
             return;
         }
@@ -208,8 +214,13 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
         $media = $this->ReadPropertyInteger('FloorPlanID');
         $labels = $this->ReadAttributeArray('ZoneLabels');
         $calibration = $this->ReadAttributeArray('Calibration');
+        $placement = $this->ReadAttributeArray('SensorPlacement');
         $scope = $device['scope'] ?? '';
         $identity = $device['identity'] ?? '';
+        $savedCalibration = ($calibration['device'] ?? null) === $identity && ($calibration['media'] ?? null) === $media
+            ? $calibration['value'] : null;
+        $savedPlacement = ($placement['device'] ?? null) === $identity && ($placement['media'] ?? null) === $media
+            ? $placement['value'] : null;
         $state = [
             'device'      => $scope !== '' ? IPS_GetName($id) : '',
             'scope'       => $scope,
@@ -217,10 +228,12 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
             'revision'    => $device['revision'] ?? null,
             'pending'     => ($device['pending'] ?? null) !== null,
             'status'      => $status,
+            'language'    => str_replace('_', '-', IPS_GetSystemLanguage()),
             'labels'      => ($labels['device'] ?? null) === $identity ? $labels['values'] : [],
             'media'       => $media,
-            'calibration' => ($calibration['device'] ?? null) === $identity && ($calibration['media'] ?? null) === $media
-                ? $calibration['value'] : null
+            'mounting'    => $device['mounting'] ?? [],
+            'calibration' => $savedCalibration,
+            'placement'   => $savedPlacement
         ];
         if ($includeImage) {
             $state['floorPlan'] = $this->ReadFloorPlan($media);
@@ -234,8 +247,59 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
         $points = $request['points'] ?? null;
         $distance = $request['distance'] ?? null;
         if ($media !== ($request['media'] ?? null) || $this->ReadFloorPlan($media) === ''
-            || !\is_array($points) || !array_is_list($points) || \count($points) !== 4
+            || !$this->ValidPoints($points, 4)
             || (!\is_int($distance) && !\is_float($distance)) || $distance < 0.1 || $distance > 100) {
+            return false;
+        }
+        $this->WriteAttributeArray('Calibration', [
+            'device' => $identity, 'media' => $media,
+            'value'  => ['points' => $points, 'distance' => $distance]
+        ]);
+        return true;
+    }
+
+    private function SaveSensorPlacement(array $request, string $identity): bool
+    {
+        $media = $this->ReadPropertyInteger('FloorPlanID');
+        $mode = $request['mode'] ?? null;
+        $points = $request['points'] ?? null;
+        if ($media !== ($request['media'] ?? null) || !\in_array($mode, ['wall', 'ceiling'], true) || !$this->ValidPoints($points, 2)) {
+            return false;
+        }
+        $scale = $request['scale'] ?? null;
+        $room = $request['room'] ?? null;
+        if ($scale !== null) {
+            if (!\is_array($scale)) {
+                return false;
+            }
+            $distance = $scale['distance'] ?? null;
+            if (!$this->ValidPoints($scale['points'] ?? null, 2)
+                || (!\is_int($distance) && !\is_float($distance)) || $distance < 0.1 || $distance > 100
+                || $this->ReadFloorPlan($media) === '') {
+                return false;
+            }
+            $scale = ['points' => $scale['points'], 'distance' => $distance];
+            $room = null;
+        } else {
+            if (!\is_array($room) || !array_is_list($room) || \count($room) !== 2) {
+                return false;
+            }
+            foreach ($room as $dimension) {
+                if ((!\is_int($dimension) && !\is_float($dimension)) || $dimension < 0.5 || $dimension > 50) {
+                    return false;
+                }
+            }
+        }
+        $this->WriteAttributeArray('SensorPlacement', [
+            'device' => $identity, 'media' => $media,
+            'value'  => ['mode' => $mode, 'points' => $points, 'scale' => $scale, 'room' => $room]
+        ]);
+        return true;
+    }
+
+    private function ValidPoints(mixed $points, int $count): bool
+    {
+        if (!\is_array($points) || !array_is_list($points) || \count($points) !== $count) {
             return false;
         }
         foreach ($points as $point) {
@@ -248,15 +312,11 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
                 }
             }
         }
-        foreach ([0, 2] as $index) {
+        for ($index = 0; $index < $count; $index += 2) {
             if (hypot($points[$index][0] - $points[$index + 1][0], $points[$index][1] - $points[$index + 1][1]) < 0.005) {
                 return false;
             }
         }
-        $this->WriteAttributeArray('Calibration', [
-            'device' => $identity, 'media' => $media,
-            'value'  => ['points' => $points, 'distance' => $distance]
-        ]);
         return true;
     }
 

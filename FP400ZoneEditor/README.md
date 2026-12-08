@@ -10,9 +10,15 @@ Der Editor bearbeitet die bis zu acht Gerätezonen des Aqara FP400 grafisch auf 
 2. Wähle bei Bedarf einen Grundriss aus den Symcon-Medien aus. Unterstützt werden PNG und JPEG bis 4 MiB und 4096 Pixel je Seite.
 3. Öffne die Instanz in der **Kachelvisualisierung** und wechsle ins Vollbild. Wähle **Zonen einlesen**, um die vom Sensor gemeldeten Zonen zu laden.
 
-## Grundriss kalibrieren
+## Sensor positionieren
 
-Wähle **Grundriss kalibrieren**. Markiere auf dem Bild zwei Punkte mit bekanntem Abstand, dann den Standort des Sensors und einen Punkt gerade vor dem Sensor. Gib den Abstand zwischen den ersten beiden Punkten in Metern ein und speichere die Kalibrierung. Symcon speichert die Ausrichtung für die Kombination aus Gerät und Medienobjekt. Kalibriere den Grundriss nach einer Änderung des Bilds oder der Sensorposition erneut.
+Wähle in der Kachel **Sensor positionieren** und wähle Wand- oder Deckenmontage. Die vom Gerät gemeldete Montageart, Wandposition und Montagehöhe erscheinen, sobald Zigbee2MQTT sie geliefert hat. Die Auswahl im Editor gilt für die Raumansicht. Änderungen an der Gerätekonfiguration nimmst du in der FP400-Geräteinstanz vor.
+
+- **Mit Grundriss** legst du den Maßstab über zwei Punkte mit bekanntem Abstand fest. Bei einer vorhandenen Kalibrierung kannst du den Standort ändern und den Maßstab beibehalten.
+- **Ohne Grundriss** zeichnest du auf einer maßstäblichen Raumskizze. Gib dafür die Breite und Tiefe des Raums in Metern ein.
+- **Bei Wandmontage** markierst du den Sensor an der Wand und einen Punkt in Blickrichtung. **Bei Deckenmontage** markierst du den Punkt direkt unter dem Sensor und danach die Ausrichtung des Gehäuses in der Draufsicht.
+
+Mit **Sensorposition speichern** hinterlegst du Position und Ausrichtung in Symcon. In der **Raumansicht** liegen die Gerätezonen auf dem Grundriss oder der Raumskizze. Mit **Sensorraster** kannst du das vollständige native Raster anzeigen. Es zeigt die für Gerätezonen adressierbaren Zellen und dient nicht als Reichweitenmessung. Vorhandene Kalibrierungen werden weiterverwendet.
 
 ## Zone bearbeiten
 

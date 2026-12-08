@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {encode, decode, cellsBetween, planTransform} = require('../FP400ZoneEditor/grid.js');
+const {encode, decode, cellsBetween, fitRoom, roomTransform} = require('../FP400ZoneEditor/grid.js');
 
 test('mask coordinates follow the sensor frame in both axes', () => {
     const nearestRight = '80' + '00'.repeat(39);
@@ -20,10 +20,26 @@ test('drawing selects the same cells dragging forward and backward', () => {
     assert.deepEqual(cellsBetween({x: 2, y: 6}, {x: 5, y: 6}, 'cells'), [98, 99, 100, 101]);
 });
 
-test('calibration takes the measured distance, image proportions and sensor orientation into account', () => {
-    const calibration = {points: [[0.1, 0.1], [0.1, 0.6], [0.25, 0.75], [0.5, 0.75]], distance: 4};
-    const {scale, angle, sensor} = planTransform(calibration, 800, 400, 30);
-    assert.equal(scale, 1.2);
-    assert.equal(angle, -Math.PI / 2);
-    assert.deepEqual(sensor, [200, 300]);
+test('a rotated and calibrated floor plan maps clicks back to the same native cells', () => {
+    const room = fitRoom(824, 624, 800, 400);
+    const placement = {mode: 'wall', points: [[0.25, 0.75], [0.5, 0.75]],
+        scale: {points: [[0.1, 0.1], [0.1, 0.6]], distance: 4}};
+    const {scale, angle, sensor, toGrid} = roomTransform(placement, room, 30);
+    assert.equal(scale, 5 / 6);
+    assert.equal(angle, Math.PI / 2);
+    assert.deepEqual(sensor, [212, 412]);
+    assert.deepEqual(toGrid(224.5, 599.5).map(Math.round), [465, 585]);
+    const [x, y] = toGrid(224.5, 599.5);
+    assert.equal(encode(new Set([Math.floor(y / 30) * 16 + Math.floor(x / 30)])), '80' + '00'.repeat(39));
+});
+
+test('a ceiling sensor can be placed inside a scaled room sketch', () => {
+    const room = fitRoom(480, 600, 8, 10);
+    const placement = {mode: 'ceiling', points: [[0.5, 0.5], [0.5, 0.2]], room: [8, 10]};
+    const {scale, angle, sensor, toGrid} = roomTransform(placement, room, 30);
+    assert.equal(angle, 0);
+    assert.deepEqual(sensor, [240, 300]);
+    assert.equal(scale, 0.95);
+    assert.deepEqual(toGrid(240, 271.5), [240, 570]);
+    assert.ok(toGrid(240, 328.5)[1] > 600);
 });

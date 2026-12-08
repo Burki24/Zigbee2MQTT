@@ -10,9 +10,15 @@ Edit up to eight Aqara FP400 native zones on a 16 × 20 grid of 50 cm cells. The
 2. Optionally select a floor plan from Symcon media. Use a PNG or JPEG up to 4 MiB and 4096 pixels per side.
 3. Open the instance in the **tile visualization** and switch to full screen. Select **Read zones** to load the zones reported by the sensor.
 
-## Calibrate the floor plan
+## Position the sensor
 
-Select **Calibrate floor plan**. Mark two points a known distance apart, then mark the sensor position and a point directly in front of the sensor. Enter the distance between the first two points in metres and save. Symcon stores the alignment for the selected device and media object. Recalibrate after replacing the image or moving the sensor.
+Select **Position sensor** in the tile and choose wall or ceiling mounting. The reported mounting mode, wall position and height appear when Zigbee2MQTT provides them. The editor setting applies to the room view. Use the FP400 device instance to edit the sensor settings.
+
+- **With a floor plan**, set the scale by marking two points a known distance apart. With an existing calibration, you can move the sensor and keep the scale.
+- **Without a floor plan**, enter the room width and depth in metres to draw on a scaled room outline.
+- **For wall mounting**, mark the sensor on the wall and a point in the direction it faces. **For ceiling mounting**, mark the point directly below the sensor and then the forward axis of its housing as seen from above.
+
+Select **Save sensor position** to store the position and direction in Symcon. **Room view** overlays the native zones on the floor plan or room outline. **Sensor grid** shows the full native grid. The grid represents the cells addressable by native zones. Existing floor plan calibrations carry over.
 
 ## Edit a zone
 
