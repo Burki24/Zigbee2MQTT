@@ -1246,9 +1246,9 @@
                                 {
                                     "type": "PopupButton",
                                     "name": "NativeDevWizard",
-                                    "caption": "Switch native Zigbee2MQTT to Dev",
+                                    "caption": "Check for a native Dev update or switch to Dev",
                                     "popup": {
-                                        "caption": "Switch native Zigbee2MQTT to Dev",
+                                        "caption": "Update or switch to Zigbee2MQTT Dev",
                                         "pages": [
                                             {
                                                 "caption": "Check Dev commit",
@@ -1268,7 +1268,7 @@
                                                 "validate": "return Z2M_UICheckNativeUpdate($id, $NativeDevKey ?? '', 'dev');"
                                             },
                                             {
-                                                "caption": "Confirm switch to Dev",
+                                                "caption": "Confirm Dev installation",
                                                 "items": "return Z2M_UIGetNativeUpdateItems($id, 'dev');",
                                                 "onConfirm": "echo Z2M_UIConfirmNativeUpdate($id, $NativeDevKey ?? '', $NativeDevOfferID ?? '', 'dev');"
                                             }

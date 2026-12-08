@@ -11,6 +11,8 @@ The maintenance service runs alongside Zigbee2MQTT on a Linux host with systemd.
 3. On the host, run `sudo bash install.sh /path/to/maintenance-config.json` from the copied directory. The host needs system-wide Node.js 22 or later and npm for the maintenance listener, plus Git, Python 3, Corepack, and the build prerequisites of the target Zigbee2MQTT release.
 4. In the corresponding Symcon Bridge, open **Advanced administration → Zigbee2MQTT maintenance → Native Linux host maintenance** and select **Check Zigbee2MQTT host**. Enter the key generated on that host and select **Check host status**. The version and service status appear in the open dialog. Repeat setup separately for each Pi.
 
+For Dev updates, upgrade the Symcon module library and the maintenance service on the Zigbee2MQTT host. Run `sudo bash install.sh /etc/symcon-z2m-maintenance/config.json` from the current `Bridge/HostMaintenance` directory on the host. The installer reuses the existing maintenance key.
+
 Select **Remember the maintenance key for this Bridge** to save the key after a verified response. Leave the key field empty for later status checks. The update, channel switch, and restore wizards indicate when they use the saved key. Select **Next** to proceed. Symcon uses the key for the matching MQTT gateway and base topic. The Bridge stores it as a Symcon attribute, and backups can contain it in plain text. Select **Forget saved maintenance key** to remove it from the Bridge.
 
 Set `version: 3` for MQTT 3.1.1 or `version: 5` for MQTT 5. Use `mqtts://` for TLS. The MQTT configuration can specify `ca`, `cert`, and `key` files. Relative paths resolve inside `/etc/symcon-z2m-maintenance`, and the service user needs read access to these files. The maintenance service's MQTT credentials stay on its host.
@@ -19,10 +21,11 @@ When using broker ACLs, the listener needs read access to `<base topic>/bridge/i
 
 ## Maintenance
 
-- **Stable update** checks the latest official Stable release.
-- **Switch to Dev** requires a running Stable installation. The wizard displays the exact Dev commit before confirmation. The host preserves the Stable application and its data.
+- **Stable update** checks the latest official Stable release. If startup fails, the host restores the existing local build and its data.
+- **Check for a native Dev update or switch to Dev** finds the latest Dev commit for a running Stable or Dev installation. When switching from Stable to Dev, the host saves the Stable application and its data. A Dev update preserves any saved Stable installation for later restoration.
+- **If a Dev update fails to start**, the host restores the immediately preceding local Dev build and its data. The worker takes this snapshot before switching. It also works for an existing Dev installation without a Stable snapshot.
 - **Restore Stable** restores the saved application and data and keeps a separate snapshot of the Dev data.
 
-The Bridge shows the base topic and the target before each operation. The host builds the candidate before stopping Zigbee2MQTT. It reports success after fresh MQTT messages confirm that the expected version is online. If startup fails, the worker restores the previous application and data. A file switch interrupted partway is rolled back at the start of the next maintenance operation. Remote maintenance requires a reachable host and broker.
+The Bridge shows the base topic and target before each operation. The host builds the candidate before stopping Zigbee2MQTT. It reports success after fresh MQTT messages confirm that the expected version is online. For Dev, the worker also verifies the confirmed commit. A file switch interrupted partway is rolled back at the start of the next maintenance operation. Remote maintenance requires a reachable host and broker.
 
 Snapshots are stored in `.<application directory name>-symcon-maintenance` alongside the application. Provide space for another installation and a copy of the data. Setting up the maintenance service leaves the running Zigbee2MQTT process in place. Check `journalctl -u symcon-z2m-maintenance.service -u 'symcon-z2m-worker@*'` for status and errors. [Official Linux installation guide](https://www.zigbee2mqtt.io/guide/installation/01_linux.html)

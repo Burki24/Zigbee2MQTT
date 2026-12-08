@@ -20,6 +20,7 @@ import urllib.request
 ROOT = Path('/etc/symcon-z2m-maintenance')
 HEALTH = Path('/var/lib/symcon-z2m-maintenance/health.json')
 VERSION = r'[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}'
+BUILD_COMMIT = r'[a-f0-9]{7,40}'
 TARGETS = {
     'apply': VERSION,
     'apply-dev': r'[a-f0-9]{40}',
@@ -96,6 +97,26 @@ def package_version(app):
     return ''
 
 
+def package_commit(app):
+    try:
+        with (app / 'dist' / '.hash').open(encoding='ascii') as file:
+            commit = file.read(42).strip()
+        if re.fullmatch(BUILD_COMMIT, commit):
+            return commit
+    except (OSError, UnicodeError):
+        pass
+    return ''
+
+
+def matches_commit(reported, expected):
+    return (
+        isinstance(reported, str)
+        and re.fullmatch(BUILD_COMMIT, reported) is not None
+        and re.fullmatch(BUILD_COMMIT, expected) is not None
+        and (expected.startswith(reported) or reported.startswith(expected))
+    )
+
+
 class Installation:
     def __init__(self, config):
         self.service = config['service']
@@ -150,9 +171,14 @@ class Installation:
         return ''
 
     def inspect(self):
-        return {'installed': package_version(self.app), 'stableBackup': self.stable_backup(), 'running': self.is_active()}
+        return {
+            'installed': package_version(self.app),
+            'commit': package_commit(self.app),
+            'stableBackup': self.stable_backup(),
+            'running': self.is_active()
+        }
 
-    def start(self, version):
+    def start(self, version, commit=''):
         since = time.time_ns() // 1_000_000
         command('systemctl', 'start', self.service)
         deadline = time.monotonic() + 60
@@ -161,12 +187,13 @@ class Installation:
                 status = read_json(HEALTH)
                 info, state = status['info'], status['state']
                 if (info['at'] >= since and info['version'] == version
+                        and (not commit or matches_commit(info.get('commit'), commit))
                         and state['at'] >= since and state['value'] == 'online' and self.is_active()):
                     return
             except (OSError, ValueError, KeyError, TypeError):
                 pass
             time.sleep(1)
-        raise RuntimeError('No fresh Zigbee2MQTT online and version reports after startup')
+        raise RuntimeError('Zigbee2MQTT did not report the expected build online after startup')
 
     def stage_upstream(self, job, action, target, current):
         if action == 'apply':
@@ -217,11 +244,12 @@ class Installation:
             elif not previous['hadData'] and self.data.is_dir():
                 self.data.rename(data_stage / 'rejected')
         if previous['running']:
-            self.start(previous['version'])
-        if previous['stable']:
-            write_json(self.marker, previous['stable'])
-        else:
-            self.marker.unlink(missing_ok=True)
+            self.start(previous['version'], previous.get('commit', ''))
+        if previous.get('restoreStableMarker', True):
+            if previous['stable']:
+                write_json(self.marker, previous['stable'])
+            else:
+                self.marker.unlink(missing_ok=True)
 
     def recover(self):
         journal = read_json(self.pending)
@@ -244,11 +272,16 @@ class Installation:
 
         installed = self.inspect()
         previous = installed['installed']
+        stable = re.fullmatch(VERSION, previous) is not None
+        dev = re.fullmatch(VERSION + r'-dev', previous) is not None
         if action == 'apply-restore':
             if not installed['stableBackup'] or installed['stableBackup'] != target:
                 return 'failed'
-        elif not re.fullmatch(VERSION, previous) or not installed['running']:
+        elif not installed['running'] or not (stable or (action == 'apply-dev' and dev)):
             return 'failed'
+        if action == 'apply-dev' and dev and matches_commit(installed['commit'], target):
+            return 'current'
+        save_stable = action == 'apply-dev' and stable
 
         self.snapshots.mkdir(mode=0o711, exist_ok=True)
         self.snapshots.chmod(0o711)
@@ -276,6 +309,7 @@ class Installation:
             job.chmod(0o700)
             journal = {'job': job.name, 'dataStage': data_stage.name if data_stage else '',
                        'version': previous, 'running': installed['running'], 'stable': installed['stableBackup'],
+                       'commit': installed['commit'] if dev else '', 'restoreStableMarker': save_stable or action == 'apply-restore',
                        'hadApp': self.app.is_dir(), 'hadData': self.data.is_dir(),
                        'attemptedStart': False}
             write_json(self.pending, journal)
@@ -301,9 +335,9 @@ class Installation:
             candidate.rename(self.app)
             journal['attemptedStart'] = True
             write_json(self.pending, journal)
-            self.start(version)
+            self.start(version, target if action == 'apply-dev' else '')
 
-            if action == 'apply-dev':
+            if save_stable:
                 write_json(self.marker, previous + '@' + job.name)
             elif action == 'apply-restore':
                 self.marker.unlink(missing_ok=True)

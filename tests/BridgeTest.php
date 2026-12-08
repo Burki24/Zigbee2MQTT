@@ -689,6 +689,7 @@ class BridgeTest extends TestCase
             public array $sent = [];
             public string $installed;
             public string $target;
+            public string $checkStatus = 'available';
 
             protected function SendSensitiveData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
             {
@@ -696,7 +697,7 @@ class BridgeTest extends TestCase
                 if ($Timeout === 0) {
                     return true;
                 }
-                return $this->response(basename($Topic), $Payload['id'], 'available', $this->installed);
+                return $this->response(basename($Topic), $Payload['id'], $this->checkStatus, $this->installed);
             }
 
             public function response(string $action, string $id, string $status, string $installed): array
@@ -714,10 +715,12 @@ class BridgeTest extends TestCase
         $bridge->SetProperty('MQTTBaseTopic', 'native-fixture');
         $bridge->ApplyChanges();
         $cases = [
-            ['dev', 'NativeDevWizard', 'NativeDevOfferID', '2.14.3', '2.14.3-dev', $commit, 'Dev commit ' . $commit, 'was started'],
-            ['restore', 'NativeRestoreWizard', 'NativeRestoreOfferID', '2.14.3-dev', '2.14.3', $backup, 'Changes such as paired devices', 'were restored']
+            ['dev', 'NativeDevWizard', 'NativeDevOfferID', '2.14.3', '2.14.3-dev', $commit, 'Dev commit ' . $commit, 'updated', 'was started'],
+            ['dev', 'NativeDevWizard', 'NativeDevOfferID', '2.14.3-dev', '2.14.3-dev', $commit, 'previous local Dev build', 'updated', 'was started'],
+            ['dev', 'NativeDevWizard', 'NativeDevOfferID', '2.14.3-dev', '2.14.3-dev', $commit, 'previous local Dev build', 'rolled-back', 'restored the previous local Dev build'],
+            ['restore', 'NativeRestoreWizard', 'NativeRestoreOfferID', '2.14.3-dev', '2.14.3', $backup, 'Changes such as paired devices', 'updated', 'were restored']
         ];
-        foreach ($cases as [$operation, $wizard, $offerField, $installed, $started, $target, $confirmation, $success]) {
+        foreach ($cases as [$operation, $wizard, $offerField, $installed, $started, $target, $confirmation, $status, $result]) {
             $pages = $this->findFormField($form, $wizard)['popup']['pages'];
             $this->assertStringContainsString('UICheckNativeUpdate', $pages[0]['validate']);
             $this->assertArrayNotHasKey('onConfirm', $pages[0]);
@@ -745,11 +748,18 @@ class BridgeTest extends TestCase
 
             $bridge->ReceiveData(json_encode([
                 'Topic'   => 'native-fixture/bridge/symcon-native-update/response/apply-' . $operation,
-                'Payload' => json_encode($bridge->response('apply-' . $operation, $request['id'], 'updated', $started), JSON_THROW_ON_ERROR)
+                'Payload' => json_encode($bridge->response('apply-' . $operation, $request['id'], $status, $started), JSON_THROW_ON_ERROR)
             ], JSON_THROW_ON_ERROR));
-            $this->assertStringContainsString($success, $bridge->NativeMaintenanceStatus);
+            $this->assertStringContainsString($result, $bridge->NativeMaintenanceStatus);
             $this->assertSame([], $bridge->NativeMaintenanceJob);
         }
+
+        $bridge->sent = [];
+        $bridge->installed = '2.14.3-dev';
+        $bridge->target = $commit;
+        $bridge->checkStatus = 'current';
+        $this->assertStringContainsString('already on the latest Dev commit ' . $commit, $bridge->UICheckNativeUpdate($key, 'dev'));
+        $this->assertCount(1, $bridge->sent);
     }
 
     public function testConfigurationFormShowsCompactReadOnlyVariableMaintenanceOverview(): void

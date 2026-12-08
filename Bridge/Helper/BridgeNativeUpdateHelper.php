@@ -96,12 +96,21 @@ trait BridgeNativeUpdateHelper
         if ($Operation === 'update' && $response['status'] === 'current' && preg_match(self::STABLE_VERSION_PATTERN, $response['installed'])) {
             return sprintf($this->Translate('Zigbee2MQTT %s is already up to date.'), $response['installed']);
         }
+        if ($Operation === 'dev' && $response['status'] === 'current'
+            && ($caption = $this->NativeDevCurrentCaption($response['installed'], $response['target'])) !== '') {
+            return $caption;
+        }
         if ($response['status'] === 'busy') {
             return $this->Translate('A Zigbee2MQTT update is already pending.');
         }
+        if ($Operation === 'dev' && $response['status'] === 'not-running') {
+            return $this->Translate('Start Zigbee2MQTT before checking for a Dev update.');
+        }
         if ($response['status'] === 'wrong-channel') {
             return $this->Translate(match ($Operation) {
-                'dev'     => 'Zigbee2MQTT is already on the Dev channel.',
+                'dev'     => preg_match(self::DEV_VERSION_PATTERN, $response['installed'])
+                    ? 'Update the Linux host maintenance service before updating the installed Dev version.'
+                    : 'The maintenance listener could not prepare the Dev update.',
                 'restore' => 'Zigbee2MQTT is already on the Stable channel.',
                 default   => 'Restore Stable before checking for a stable update.'
             });
@@ -134,7 +143,9 @@ trait BridgeNativeUpdateHelper
             return [['type' => 'Label', 'caption' => $this->NativeUpdateRetryCaption($Operation)]];
         }
         $caption = match ($Operation) {
-            'dev'     => sprintf($this->Translate('Switch from Zigbee2MQTT Stable %s to Dev commit %s? The host saves the Stable installation and its data before restarting Zigbee2MQTT.'), $offer['installed'], $offer['target']),
+            'dev'     => sprintf($this->Translate(preg_match(self::DEV_VERSION_PATTERN, $offer['installed'])
+                ? 'Update Zigbee2MQTT %s to Dev commit %s? If startup fails, the host restores the previous local Dev build and its data.'
+                : 'Switch from Zigbee2MQTT Stable %s to Dev commit %s? The host saves the Stable installation and its data before restarting Zigbee2MQTT.'), $offer['installed'], $offer['target']),
             'restore' => sprintf($this->Translate('Restore Zigbee2MQTT Stable %s and its saved data? Changes such as paired devices, groups and settings made during Dev will no longer be in the active data.'), explode('@', $offer['target'], 2)[0]),
             default   => sprintf($this->Translate('Update Zigbee2MQTT from %s to %s? The host backs up the data and restarts the service.'), $offer['installed'], $offer['target'])
         };
@@ -183,6 +194,7 @@ trait BridgeNativeUpdateHelper
                 'base'     => $base,
                 'gateway'  => $offer['gateway'],
                 'target'   => $offer['target'],
+                'previous' => $offer['installed'],
                 'action'   => $action,
                 'deadline' => time() + 1800
             ];
@@ -267,11 +279,13 @@ trait BridgeNativeUpdateHelper
         if ($operation === 'restore') {
             return ($installed === '' || preg_match(self::DEV_VERSION_PATTERN, $installed)) && preg_match(self::STABLE_RESTORE_PATTERN, $target);
         }
-        if (!preg_match(self::STABLE_VERSION_PATTERN, $installed)) {
-            return false;
+        if ($operation === 'dev') {
+            return (preg_match(self::STABLE_VERSION_PATTERN, $installed) || preg_match(self::DEV_VERSION_PATTERN, $installed))
+                && preg_match(self::DEV_COMMIT_PATTERN, $target) === 1;
         }
-        return $operation === 'dev' ? preg_match(self::DEV_COMMIT_PATTERN, $target) === 1
-            : preg_match(self::STABLE_VERSION_PATTERN, $target) && version_compare($target, $installed, '>');
+        return preg_match(self::STABLE_VERSION_PATTERN, $installed)
+            && preg_match(self::STABLE_VERSION_PATTERN, $target)
+            && version_compare($target, $installed, '>');
     }
 
     private function ReceiveNativeStableUpdate(array $response, string $receiveTopic, string $base): void
@@ -289,9 +303,16 @@ trait BridgeNativeUpdateHelper
             return;
         }
         $status = match ($response['status']) {
-            'running'         => $this->Translate($job['action'] === 'apply' ? 'The Linux host is installing the stable update.' : 'The Linux host is changing the Zigbee2MQTT channel.'),
+            'running'         => $this->Translate(match ($job['action']) {
+                'apply'     => 'The Linux host is installing the stable update.',
+                'apply-dev' => 'The Linux host is installing the confirmed Zigbee2MQTT Dev commit.',
+                default     => 'The Linux host is changing the Zigbee2MQTT channel.'
+            }),
             'updated'         => $this->NativeUpdateSuccessCaption($job, $response['installed']),
-            'rolled-back'     => $this->Translate('The update failed. The host restored the previous version and data.'),
+            'current'         => $job['action'] === 'apply-dev' ? $this->NativeDevCurrentCaption($response['installed'], $response['target']) : '',
+            'rolled-back'     => $this->Translate($job['action'] === 'apply-dev' && preg_match(self::DEV_VERSION_PATTERN, $job['previous'] ?? '')
+                ? 'The Dev update failed. The host restored the previous local Dev build and its data.'
+                : 'The update failed. The host restored the previous version and data.'),
             'rollback-failed' => $this->Translate('The update and rollback failed. Check the maintenance worker journal on the Linux host.'),
             'busy'            => $this->Translate('A Zigbee2MQTT update is already pending.'),
             'failed'          => $this->Translate('The host could not apply the update. Check the maintenance worker journal on the Linux host.'),
@@ -308,6 +329,13 @@ trait BridgeNativeUpdateHelper
     private function NativeUpdateRetryCaption(string $operation): string
     {
         return $this->Translate($operation === 'update' ? 'Check for a stable update again.' : 'Check the Zigbee2MQTT version again.');
+    }
+
+    private function NativeDevCurrentCaption(string $version, string $commit): string
+    {
+        return preg_match(self::DEV_VERSION_PATTERN, $version) && preg_match(self::DEV_COMMIT_PATTERN, $commit)
+            ? sprintf($this->Translate('Zigbee2MQTT %s is already on the latest Dev commit %s.'), $version, $commit)
+            : '';
     }
 
     private function NativeUpdateSuccessCaption(array $job, string $installed): string

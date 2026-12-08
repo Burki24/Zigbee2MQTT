@@ -11,6 +11,8 @@ Der Wartungsdienst läuft neben Zigbee2MQTT auf einem Linux-Host mit systemd. Sy
 3. Führe im kopierten Verzeichnis auf dem Host `sudo bash install.sh /pfad/zur/maintenance-config.json` aus. Der Host benötigt systemweit Node.js ab 22 und npm für den Wartungsdienst sowie Git, Python 3, Corepack und die Build-Voraussetzungen der gewünschten Zigbee2MQTT-Version.
 4. Öffne in der zugehörigen Symcon-Bridge **Erweiterte Administration → Zigbee2MQTT-Wartung → Wartung des nativen Linux-Hosts** und wähle **Zigbee2MQTT-Host prüfen**. Gib den auf diesem Host erzeugten Schlüssel ein und klicke auf **Status abfragen**. Version und Dienststatus erscheinen im geöffneten Dialog. Wiederhole die Einrichtung mit den passenden Werten für jeden Pi.
 
+Für Dev-Updates aktualisierst du die Symcon-Modulbibliothek und den Wartungsdienst auf dem Zigbee2MQTT-Host. Führe dort im aktuellen Verzeichnis `Bridge/HostMaintenance` den Befehl `sudo bash install.sh /etc/symcon-z2m-maintenance/config.json` aus. Der Installer verwendet die vorhandene Konfiguration und den Wartungsschlüssel weiter.
+
 Mit **Wartungsschlüssel für diese Bridge speichern** kannst du den Schlüssel nach einer verifizierten Antwort hinterlegen. Lass bei späteren Statusabfragen das Schlüsselfeld leer. Die Assistenten für Updates, Kanalwechsel und Wiederherstellung zeigen an, wenn sie den gespeicherten Schlüssel verwenden. Dann genügt **Weiter**. Symcon verwendet den Schlüssel für das zugehörige MQTT-Gateway und Basistopic. Der Schlüssel liegt als Attribut der Bridge in Symcon und kann in Backups im Klartext enthalten sein. Über **Gespeicherten Wartungsschlüssel löschen** entfernst du ihn aus der Bridge.
 
 Die MQTT-Einstellung `version: 3` verwendet MQTT 3.1.1. Mit `version: 5` nutzt der Wartungsdienst MQTT 5. Für TLS verwende `mqtts://`. Optionale Dateien für `ca`, `cert` und `key` können in der MQTT-Konfiguration angegeben werden. Relative Pfade beziehen sich auf `/etc/symcon-z2m-maintenance`. Der Benutzer des Wartungsdienstes braucht Leserechte auf diese Dateien. Die MQTT-Zugangsdaten des Wartungsdienstes liegen auf dem Host.
@@ -19,10 +21,11 @@ Bei MQTT-Zugriffsregeln benötigt der Wartungsdienst Lesezugriff auf `<Basistopi
 
 ## Wartung
 
-- **Stable-Update** prüft die neueste offizielle Stable-Version.
-- **Auf Dev wechseln** setzt eine laufende Stable-Installation voraus. Der Assistent zeigt vor der Bestätigung den genauen Dev-Commit. Der Host bewahrt die Stable-Anwendung und ihre Daten auf.
+- **Stable-Update** prüft die neueste offizielle Stable-Version. Schlägt der Start fehl, stellt der Host den bisherigen lokalen Stand und seine Daten wieder her.
+- **Auf natives Dev-Update prüfen oder auf Dev wechseln** ermittelt den neuesten Dev-Commit für eine laufende Stable- oder Dev-Installation. Beim Wechsel von Stable auf Dev sichert der Host die Stable-Anwendung und ihre Daten. Bei einem Dev-Update bleibt eine vorhandene Stable-Sicherung für die spätere Wiederherstellung erhalten.
+- **Bei einem fehlgeschlagenen Dev-Update** stellt der Host den unmittelbar vorherigen lokalen Dev-Stand samt Daten wieder her. Der Worker legt diese Sicherung vor dem Wechsel an. Sie funktioniert auch bei Installationen, die bereits auf Dev liefen und keine Stable-Sicherung haben.
 - **Stable wiederherstellen** setzt die Anwendung und den gesicherten Datenstand zurück. Änderungen aus der Dev-Zeit werden separat gesichert.
 
-Vor jedem Wechsel zeigt die Bridge das Basistopic und den Zielstand an. Der Host baut neue Versionen vor der Unterbrechung und meldet Erfolg, sobald die erwartete Version frisch über MQTT als online gemeldet wurde. Schlägt der Start fehl, stellt der Dienst die vorige Anwendung und ihre Daten wieder her. Eine unterbrochene Dateiumstellung wird beim nächsten Wartungsauftrag zuerst zurückgerollt. Host und Broker müssen für die Fernwartung erreichbar sein.
+Vor jedem Wechsel zeigt die Bridge das Basistopic und den Zielstand an. Der Host baut neue Versionen vor der Unterbrechung und meldet Erfolg nach einer frischen MQTT-Online-Meldung mit der erwarteten Version. Bei Dev wird zusätzlich der bestätigte Commit geprüft. Eine unterbrochene Dateiumstellung wird beim nächsten Wartungsauftrag zuerst zurückgerollt. Host und Broker müssen für die Fernwartung erreichbar sein.
 
 Die Sicherungen liegen im Verzeichnis `.<Anwendungsverzeichnis>-symcon-maintenance` neben der Anwendung. Plane dort und im Datenverzeichnis Platz für eine weitere Installation und eine Datenkopie ein. Zigbee2MQTT läuft während der Einrichtung des Wartungsdienstes weiter. Status und Fehler stehen in `journalctl -u symcon-z2m-maintenance.service -u 'symcon-z2m-worker@*'`. [Offizielle Linux-Installationsanleitung](https://www.zigbee2mqtt.io/guide/installation/01_linux.html)

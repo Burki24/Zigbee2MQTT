@@ -11,10 +11,11 @@ const socketPath = '/run/symcon-z2m-worker.sock';
 const versionPattern = /^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}(?![\s\S])/;
 const devVersionPattern = /^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}-dev(?![\s\S])/;
 const commitPattern = /^[a-f0-9]{40}(?![\s\S])/;
+const buildCommitPattern = /^[a-f0-9]{7,40}(?![\s\S])/;
 const restorePattern = /^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}@[a-f0-9]{32}(?![\s\S])/;
 const checkActions = new Set(['status', 'check', 'check-dev', 'check-restore']);
 const applyTargets = new Map([['apply', versionPattern], ['apply-dev', commitPattern], ['apply-restore', restorePattern]]);
-const finalStatuses = new Set(['updated', 'rolled-back', 'rollback-failed', 'busy', 'failed']);
+const finalStatuses = new Set(['updated', 'current', 'rolled-back', 'rollback-failed', 'busy', 'failed']);
 const baseTopicPattern = /^[^$\r\n/+#\x00][^\r\n/+#\x00]*(?:\/[^\r\n/+#\x00]+)*(?![\s\S])/;
 
 function sign(key, fields) {
@@ -66,19 +67,24 @@ async function latestStable() {
     return release.tag_name;
 }
 
-async function checkTarget(action, {installed, stableBackup, running}) {
+async function checkTarget(action, {installed, commit, stableBackup, running}) {
     if (action === 'status') return [running ? 'running' : 'stopped', ''];
     if (action === 'check-restore') {
         return restorePattern.test(stableBackup) ? ['available', stableBackup] : ['no-restore', ''];
     }
-    if (!versionPattern.test(installed)) return ['wrong-channel', ''];
     if (action === 'check-dev') {
+        const dev = devVersionPattern.test(installed);
+        if (!dev && !versionPattern.test(installed)) return ['wrong-channel', ''];
+        if (!running) return ['not-running', ''];
         const branch = await fetchUpstream(devURL);
         if (branch.name !== 'dev' || typeof branch.commit?.sha !== 'string' || !commitPattern.test(branch.commit.sha)) {
             throw new Error('Invalid Zigbee2MQTT Dev branch');
         }
-        return ['available', branch.commit.sha];
+        const target = branch.commit.sha;
+        const current = dev && typeof commit === 'string' && buildCommitPattern.test(commit) && target.startsWith(commit);
+        return [current ? 'current' : 'available', target];
     }
+    if (!versionPattern.test(installed)) return ['wrong-channel', ''];
     const latest = await latestStable();
     return [compareVersions(latest, installed) > 0 ? 'available' : 'current', latest];
 }
@@ -173,7 +179,8 @@ function main() {
                 const state = JSON.parse(payload);
                 const now = Date.now();
                 if (receivedTopic === infoTopic && typeof state.version === 'string') {
-                    health.info = {version: state.version, at: now};
+                    const commit = typeof state.commit === 'string' && buildCommitPattern.test(state.commit) ? state.commit : '';
+                    health.info = {version: state.version, commit, at: now};
                 } else if (receivedTopic === stateTopic && ['online', 'offline'].includes(state.state)) {
                     health.state = {value: state.state, at: now};
                 }
@@ -227,4 +234,4 @@ if (require.main === module) {
     main();
 }
 
-module.exports = {authenticate, compareVersions, readMqttConfig, sign};
+module.exports = {authenticate, checkTarget, compareVersions, readMqttConfig, sign};
