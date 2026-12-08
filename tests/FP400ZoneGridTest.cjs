@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {encode, decode, cellsBetween, fitRoom, roomTransform} = require('../FP400ZoneEditor/grid.js');
+const {encode, decode, cellsBetween, fitRoom, roomTransform, snapDirection} = require('../FP400ZoneEditor/grid.js');
 
 test('mask coordinates follow the sensor frame in both axes', () => {
     const nearestRight = '80' + '00'.repeat(39);
@@ -65,4 +65,27 @@ test('room clipping keeps a partially visible cell at a rotated edge', () => {
     assert.equal(cellInRoom({x: 8, y: 19}), true);
     assert.equal(cellInRoom({x: 8, y: 1}), false);
     assert.equal(cellInRoom({x: 15, y: 19}), false);
+});
+
+test('angle snapping uses the displayed aspect ratio', () => {
+    const room = fitRoom(824, 624, 800, 400);
+    const sensor = [0.25, 0.25];
+    const target = [0.45, 0.65];
+    const diagonal = snapDirection(sensor, target, room, 45);
+    assert.ok(Math.abs((diagonal[0] - sensor[0]) * room.width - (diagonal[1] - sensor[1]) * room.height) < 1e-8);
+    const vertical = snapDirection(sensor, [0.26, 0.9], room, 90);
+    assert.equal(vertical[0], sensor[0]);
+    assert.ok(Math.abs((vertical[1] - sensor[1]) * room.height - Math.hypot(8, 260)) < 1e-8);
+    assert.deepEqual(snapDirection(sensor, target, room, 0), target);
+});
+
+test('angle snapping keeps the direction marker inside the plan at walls and corners', () => {
+    const room = fitRoom(824, 624, 800, 400);
+    const clipped = snapDirection([0.75, 0.95], [1, 0.99], room, 90);
+    assert.deepEqual(clipped, [1, 0.95]);
+    const fromWall = snapDirection([0.5, 0], [0.52, -0.5], room, 90);
+    assert.equal(fromWall[1], 0);
+    assert.ok(fromWall[0] > 0.5 && fromWall[0] <= 1);
+    const diagonal = snapDirection([0, 0], [0.16, 0.2], room, 45);
+    assert.ok(Math.abs(diagonal[0] * room.width - diagonal[1] * room.height) < 1e-8);
 });

@@ -6,7 +6,7 @@
     const plan = element('plan');
     const canvas = plan.querySelector('canvas');
     const ctx = canvas.getContext('2d');
-    const {columns, rows, encode, decode, cellsBetween, fitRoom, roomTransform} = FP400Grid;
+    const {columns, rows, encode, decode, cellsBetween, fitRoom, roomTransform, snapDirection} = FP400Grid;
     const size = canvas.width / columns;
     const initial = JSON.parse(element('initialState').textContent);
     const labels = {
@@ -33,6 +33,7 @@
     let gesture = null;
     let keyboardCell = null;
     let positioning = null;
+    let positionDrag = null;
     let positionCursor = null;
     let roomView = Boolean(savedPlacement());
     let removal = false;
@@ -165,9 +166,11 @@
             ? 'Mark the sensor on the wall.' : 'Mark the point on the floor directly beneath the sensor.';
         else if (positioning.points.length === 1) hint = data.mode === 'wall'
             ? 'Mark a point in the direction the sensor faces.' : 'Mark a point along the forward axis of the sensor on the plan.';
-        else hint = 'Save the sensor position or select a new point to reposition it.';
+        else hint = 'Drag either marker or select a point and click its new position.';
         element('placementHint').textContent = text(hint);
         element('savePlacement').disabled = locked || positioning.measuring || !validPlacement(data);
+        element('placementPoint').disabled = locked || positioning.measuring || positioning.points.length < 2;
+        element('angleSnap').disabled = locked || positioning.measuring;
         for (const id of ['mount', 'measure', 'distance', 'roomWidth', 'roomDepth', 'cancelPlacement']) {
             element(id).disabled = locked;
         }
@@ -274,18 +277,20 @@
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 2;
         ctx.font = 'bold 18px system-ui';
-        function marker([x, y], name, square = false) {
+        function marker([x, y], name, square = false, active = false) {
+            const radius = active ? 7 : 5;
             ctx.beginPath();
-            if (square) ctx.rect(x - 5, y - 5, 10, 10);
-            else ctx.arc(x, y, 5, 0, 2 * Math.PI);
+            if (square) ctx.rect(x - radius, y - radius, radius * 2, radius * 2);
+            else ctx.arc(x, y, radius, 0, 2 * Math.PI);
             ctx.fill();
             ctx.stroke();
             const labelX = x + ctx.measureText(name).width > canvas.width - 14 ? x - ctx.measureText(name).width - 8 : x + 8;
             ctx.strokeText(name, labelX, Math.max(14, y - 7));
             ctx.fillText(name, labelX, Math.max(14, y - 7));
         }
-        if (sensor) marker(sensor, 'FP400', placement.mode === 'wall');
-        if (direction) marker(direction, text('Direction'));
+        const active = positioning && !positioning.measuring ? Number(element('placementPoint').value) : -1;
+        if (sensor) marker(sensor, 'FP400', placement.mode === 'wall', active === 0);
+        if (direction) marker(direction, text('Direction'), false, active === 1);
         if (positioning && placement.scale) {
             placement.scale.points.forEach((value, index) => marker(point(value), index === 0 ? 'A' : 'B'));
         }
@@ -353,20 +358,75 @@
         };
     }
 
-    function pickPlacementPoint(point) {
+    function planPoint(event, room) {
+        const [px, py] = canvasPoint(event);
+        return [(px - room.left) / room.width, (py - room.top) / room.height];
+    }
+
+    function movePlacementPoint(index, point, room) {
+        const points = positioning.points.slice();
+        points[index] = point;
+        if (points.length === 2) {
+            const [sensor, direction] = points;
+            if (!distinct(points)) return;
+            points[1] = snapDirection(sensor, direction, room, Number(element('angleSnap').value));
+        }
+        positioning.points = points;
+    }
+
+    function pickPlacementPoint(point, room) {
         if (positioning.measuring) {
             positioning.reference.push(point);
             if (positioning.reference.length === 2) {
                 if (distinct(positioning.reference)) positioning.measuring = false;
                 else positioning.reference.pop();
             }
-        } else if (positioning.points.length === 2) {
-            positioning.points = [point];
         } else {
-            positioning.points.push(point);
-            if (positioning.points.length === 2 && !distinct(positioning.points)) positioning.points.pop();
+            const index = Number(element('placementPoint').value);
+            movePlacementPoint(index, point, room);
+            if (positioning.points.length === 1) element('placementPoint').value = '1';
         }
+        positionCursor = null;
         render();
+    }
+
+    function startPositionPointer(event) {
+        const {room} = roomScene();
+        const point = planPoint(event, room);
+        if (!positioning.measuring && positioning.points.length === 2) {
+            // Keep the grab radius usable in both the compact tile and fullscreen view.
+            const radius = Math.min(32, 16 * canvas.width / canvas.getBoundingClientRect().width);
+            const distances = positioning.points.map(([x, y]) =>
+                Math.hypot((x - point[0]) * room.width, (y - point[1]) * room.height));
+            const closest = Math.min(...distances);
+            if (closest <= radius) {
+                const index = distances.indexOf(closest);
+                const origin = positioning.points[index];
+                element('placementPoint').value = String(index);
+                positionCursor = null;
+                positionDrag = {pointer: event.pointerId, index, room, start: point, origin, before: positioning.points, moved: false};
+                plan.setPointerCapture(event.pointerId);
+                render();
+                return;
+            }
+        }
+        if (point.every(value => value >= 0 && value <= 1)) pickPlacementPoint(point, room);
+    }
+
+    function updatePositionDrag(event) {
+        const {index, room, start, origin, before} = positionDrag;
+        const point = planPoint(event, room);
+        positionDrag.moved ||= point.some((value, axis) => value !== start[axis]);
+        if (!positionDrag.moved) return;
+        const moved = point.map((value, axis) => Math.max(0, Math.min(1, origin[axis] + value - start[axis])));
+        // Derive every drag update from the starting geometry so snapping stays reversible.
+        positioning.points = before;
+        movePlacementPoint(index, moved, room);
+        redraw();
+    }
+
+    function placementKeyboardAnchor() {
+        return (positioning.measuring ? null : positioning.points[Number(element('placementPoint').value)]) ?? [0.5, 0.5];
     }
 
     function editCells(next) {
@@ -393,11 +453,7 @@
     plan.addEventListener('pointerdown', event => {
         if (!event.isPrimary || event.button !== 0 || plan.disabled) return;
         if (positioning !== null) {
-            const [px, py] = canvasPoint(event);
-            const {room: fit} = roomScene();
-            const x = (px - fit.left) / fit.width;
-            const y = (py - fit.top) / fit.height;
-            if (x >= 0 && x <= 1 && y >= 0 && y <= 1) pickPlacementPoint([x, y]);
+            startPositionPointer(event);
             return;
         }
         const start = gridPoint(event);
@@ -410,9 +466,16 @@
         updateGesture(start);
     });
     plan.addEventListener('pointermove', event => {
-        if (gesture && event.isPrimary) updateGesture(gridPoint(event, true));
+        if (positionDrag && positionDrag.pointer === event.pointerId) updatePositionDrag(event);
+        else if (gesture && event.isPrimary) updateGesture(gridPoint(event, true));
     });
     plan.addEventListener('pointerup', event => {
+        if (positionDrag && positionDrag.pointer === event.pointerId) {
+            updatePositionDrag(event);
+            positionDrag = null;
+            render();
+            return;
+        }
         if (!gesture || !event.isPrimary) return;
         updateGesture(gridPoint(event, true));
         const next = gesture.preview;
@@ -420,7 +483,13 @@
         editCells(next);
     });
     for (const event of ['pointercancel', 'lostpointercapture']) {
-        plan.addEventListener(event, () => {
+        plan.addEventListener(event, pointer => {
+            if (positionDrag && positionDrag.pointer === pointer.pointerId) {
+                positioning.points = positionDrag.before;
+                positionDrag = null;
+                render();
+                return;
+            }
             if (!gesture) return;
             gesture = null;
             redraw();
@@ -442,7 +511,7 @@
         if (!move) return;
         event.preventDefault();
         if (positioning !== null) {
-            const [x, y] = positionCursor ?? [0.5, 0.5];
+            const [x, y] = positionCursor ?? placementKeyboardAnchor();
             positionCursor = [x + move[0] / 100, y + move[1] / 100].map(value => Math.max(0, Math.min(1, value)));
             redraw();
             return;
@@ -458,7 +527,7 @@
     plan.addEventListener('click', event => {
         if (event.detail !== 0) return;
         if (positioning !== null) {
-            pickPlacementPoint(positionCursor ?? [0.5, 0.5]);
+            pickPlacementPoint(positionCursor ?? placementKeyboardAnchor(), roomScene().room);
             return;
         }
         keyboardCell = firstKeyboardCell(roomScene()?.transform?.cellInRoom);
@@ -516,6 +585,7 @@
         state = data;
         if (!hadDraft || data.status === 'reported' || data.status === 'unchanged') resetDraft();
         if (data.status === 'positioned') {
+            positionDrag = null;
             positioning = null;
             roomView = true;
         }
@@ -559,6 +629,7 @@
             reference: sameSurface ? previous.scale?.points.slice() ?? [] : [],
             measuring: Boolean(floorPlan) && (!sameSurface || !previous.scale)
         };
+        element('placementPoint').value = positioning.points.length === 1 ? '1' : '0';
         positionCursor = null;
         element('mount').value = previous?.mode || state.mounting?.mode || 'wall';
         element('distance').value = previous?.scale?.distance ?? 2;
@@ -569,11 +640,29 @@
     element('measure').addEventListener('click', () => {
         positioning.reference = [];
         positioning.measuring = true;
+        positionCursor = null;
         render();
     });
-    for (const id of ['mount', 'distance', 'roomWidth', 'roomDepth']) element(id).addEventListener('input', render);
+    element('placementPoint').addEventListener('change', () => {
+        positionCursor = null;
+        render();
+    });
+    for (const id of ['angleSnap', 'roomWidth', 'roomDepth']) {
+        element(id).addEventListener('input', () => {
+            if (positioning && !positioning.measuring && positioning.points.length === 2) {
+                const roomSize = placementInput().room;
+                if (!roomSize || roomSize.every(value => value >= 0.5 && value <= 50)) {
+                    movePlacementPoint(1, positioning.points[1], roomScene().room);
+                }
+            }
+            positionCursor = null;
+            render();
+        });
+    }
+    for (const id of ['mount', 'distance']) element(id).addEventListener('input', render);
     element('savePlacement').addEventListener('click', () => send('SaveSensorPlacement', {media: state.media, ...placementInput()}));
     element('cancelPlacement').addEventListener('click', () => {
+        positionDrag = null;
         positioning = null;
         render();
     });

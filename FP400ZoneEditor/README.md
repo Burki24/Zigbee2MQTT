@@ -18,6 +18,8 @@ Wähle in der Kachel **Sensor positionieren** und wähle Wand- oder Deckenmontag
 - **Ohne Grundriss** zeichnest du auf einer maßstäblichen Raumskizze. Gib dafür die Breite und Tiefe des Raums in Metern ein.
 - **Bei Wandmontage** markierst du den Sensor an der Wand und einen Punkt in Blickrichtung. **Bei Deckenmontage** markierst du den Punkt direkt unter dem Sensor und danach die Ausrichtung des Gehäuses in der Draufsicht.
 
+Wenn du **Sensor positionieren** erneut öffnest, kannst du **FP400** und **Ausrichtung** einzeln ziehen. Alternativ wählst du unter **Punkt verschieben** eine Markierung und klickst ihre neue Position an. Die **Winkelhilfe** richtet die Blickrichtung in 45°- oder 90°-Schritten an den Bildachsen aus.
+
 Mit **Sensorposition speichern** hinterlegst du Position und Ausrichtung in Symcon. In der **Raumansicht** liegen die Gerätezonen auf dem Grundriss oder der Raumskizze. Mit **Sensorraster** kannst du das vollständige native Raster anzeigen. Es zeigt die für Gerätezonen adressierbaren Zellen und dient nicht als Reichweitenmessung. Vorhandene Kalibrierungen werden weiterverwendet.
 
 Beim Ändern der Raummaße skaliert das Raster in der Vorschau sofort. Die Zellen bleiben 50 cm groß. Die Raumansicht begrenzt Anzeige und Bearbeitung auf die Raumskizze beziehungsweise den Bildausschnitt des Grundrisses. Bereits gespeicherte Zonen kannst du im vollständigen Sensorraster prüfen.

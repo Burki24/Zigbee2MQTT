@@ -53,6 +53,33 @@ const FP400Grid = (() => {
             width: fittedWidth, height: fittedHeight, fit};
     }
 
+    function snapDirection(sensor, target, room, degrees) {
+        if (degrees !== 45 && degrees !== 90) return target;
+        const dx = (target[0] - sensor[0]) * room.width;
+        const dy = (target[1] - sensor[1]) * room.height;
+        const angle = Math.atan2(dy, dx);
+        const distance = Math.hypot(dx, dy);
+        const step = degrees * Math.PI / 180;
+        const count = 360 / degrees;
+        const rays = Array.from({length: count}, (_, i) => {
+            const heading = i * step;
+            return {heading, error: Math.abs(Math.atan2(Math.sin(heading - angle), Math.cos(heading - angle)))};
+        }).sort((a, b) => a.error - b.error);
+
+        for (const {heading} of rays) {
+            // Normalized components retain the angle in the displayed, potentially rectangular plan.
+            const vector = [
+                (Math.abs(Math.cos(heading)) < 1e-10 ? 0 : Math.cos(heading)) / room.width,
+                (Math.abs(Math.sin(heading)) < 1e-10 ? 0 : Math.sin(heading)) / room.height
+            ];
+            const reach = Math.min(distance, ...vector.map((component, axis) => component === 0
+                ? Infinity : ((component > 0 ? 1 : 0) - sensor[axis]) / component));
+            if (reach * Math.hypot(...vector) < 0.005) continue;
+            return vector.map((component, axis) => Math.max(0, Math.min(1, sensor[axis] + reach * component)));
+        }
+        return target;
+    }
+
     function roomTransform(placement, room, cellSize) {
         const point = ([x, y]) => [room.left + x * room.width, room.top + y * room.height];
         const [sensor, direction] = placement.points.map(point);
@@ -97,7 +124,7 @@ const FP400Grid = (() => {
         return {scale, angle, sensor, toGrid, cellInRoom};
     }
 
-    return {columns, rows, encode, decode, cellsBetween, fitRoom, roomTransform};
+    return {columns, rows, encode, decode, cellsBetween, fitRoom, roomTransform, snapDirection};
 })();
 
 if (typeof module !== 'undefined' && module.exports) {
