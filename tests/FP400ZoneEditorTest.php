@@ -1,0 +1,228 @@
+<?php
+
+declare(strict_types=1);
+
+include_once __DIR__ . '/stubs/autoload.php';
+include_once __DIR__ . '/fixtures/DiscoveryMqtt5Client/module.php';
+include_once __DIR__ . '/../FP400ZoneEditor/module.php';
+
+use PHPUnit\Framework\TestCase;
+
+class FP400MqttRecorder extends DiscoveryMqtt5Client
+{
+    public array $publications = [];
+
+    public function ForwardData($JSONString)
+    {
+        $this->publications[] = json_decode($JSONString, true, flags: JSON_THROW_ON_ERROR);
+        return '';
+    }
+}
+
+class FP400ZoneEditorWithClock extends Zigbee2MQTTFP400ZoneEditor
+{
+    public const PLAN = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a66QAAAAASUVORK5CYII=';
+
+    protected function getTime(): int
+    {
+        return time();
+    }
+
+    protected function ReadFloorPlan(int $media): string
+    {
+        return $media === 12345 ? self::PLAN : '';
+    }
+}
+
+class FP400ZoneEditorTest extends TestCase
+{
+    private const DEVICE_MODULE = '{E5BB36C6-A70B-EB23-3716-9151A09AC8A2}';
+    private const EDITOR_MODULE = '{F341517B-5DB8-461F-8666-26B80633C396}';
+    private const MQTT_CLIENT = '{7B0A22DD-3D1D-4812-A178-64F11B37A17D}';
+    private const TOPIC = 'room/z2m/Hall/FP400';
+    private Zigbee2MQTTDevice $device;
+    private Zigbee2MQTTFP400ZoneEditor $editor;
+    private FP400MqttRecorder $gateway;
+    private int $deviceID;
+    private int $editorID;
+
+    protected function setUp(): void
+    {
+        if (!defined('INSTANCE_VISUALIZATION_TYPE_HTML_FULLSCREEN')) {
+            define('INSTANCE_VISUALIZATION_TYPE_HTML_FULLSCREEN', 2);
+        }
+        IPS\Kernel::reset();
+        IPS\ModuleLoader::loadLibrary(__DIR__ . '/../library.json');
+        IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/DiscoveryMqtt5Client', '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}');
+        $gatewayID = $this->createGateway(self::MQTT_CLIENT);
+        $this->gateway = IPS\InstanceManager::getInstanceInterface($gatewayID);
+        $this->deviceID = IPS_CreateInstance(self::DEVICE_MODULE);
+        $this->device = IPS\InstanceManager::getInstanceInterface($this->deviceID);
+        IPS_SetProperty($this->deviceID, 'IEEE', '0x00158d0000000012');
+        IPS_SetProperty($this->deviceID, 'MQTTBaseTopic', 'room/z2m');
+        IPS_SetProperty($this->deviceID, 'MQTTTopic', 'Hall/FP400');
+        IPS_ConnectInstance($this->deviceID, $gatewayID);
+        IPS_ApplyChanges($this->deviceID);
+        $this->device->BUFFER_MQTT_SUSPENDED = false;
+        (new ReflectionMethod($this->device, 'WriteAttributeString'))->invoke($this->device, 'Model', 'FP400');
+        (new ReflectionMethod($this->device, 'WriteAttributeArray'))->invoke($this->device, 'Exposes', [
+            ['property' => 'native_zones', 'access' => 5],
+            ['property' => 'native_zone', 'access' => 2],
+            ['property' => 'native_zone_remove', 'access' => 2]
+        ]);
+        $this->editorID = IPS\ObjectManager::registerObject(1);
+        IPS\InstanceManager::createInstance($this->editorID, array_replace(
+            IPS\ModuleLoader::getModule(self::EDITOR_MODULE),
+            ['Class' => FP400ZoneEditorWithClock::class]
+        ));
+        $this->editor = IPS\InstanceManager::getInstanceInterface($this->editorID);
+        IPS_SetProperty($this->editorID, 'DeviceID', $this->deviceID);
+        IPS_ApplyChanges($this->editorID);
+        $this->gateway->publications = [];
+    }
+
+    public function testEditorWaitsForReportedStateAndPersistsTheLabelAfterConfirmation(): void
+    {
+        $scope = $this->device->GetFP400ZoneState()['scope'];
+        $this->editor->RequestAction('ReadNativeZones', json_encode(['scope' => $scope]));
+        $this->assertLastPublication('/get', ['native_zones' => '']);
+        $this->assertNotNull($this->device->GetFP400ZoneState()['pending']);
+        $this->report([], true);
+        $this->report([], false, 'room/z2m/Other');
+        $this->assertNull($this->device->GetFP400ZoneState()['revision']);
+        $this->report([]);
+        $this->editor->RequestAction('CheckZoneCommand', true);
+        $revision = $this->device->GetFP400ZoneState()['revision'];
+        $this->assertNotNull($revision);
+
+        $zone = ['zone_id' => 2, 'mask_hex' => '80' . str_repeat('00', 39), 'enabled' => false];
+        $this->editor->RequestAction('WriteNativeZone', json_encode($zone + [
+            'scope' => $scope, 'revision' => $revision, 'label' => 'Flur </script>'
+        ]));
+        $this->assertLastPublication('/set', ['native_zone' => $zone]);
+        $this->report([]);
+        $this->assertNotNull($this->device->GetFP400ZoneState()['pending']);
+        $this->assertSame('busy', $this->device->RequestFP400ZoneCommand('read', ['scope' => $scope]));
+        $this->report([$zone]);
+        $this->editor->RequestAction('CheckZoneCommand', true);
+        $state = $this->device->GetFP400ZoneState();
+        $this->assertSame('reported', $state['result']['status']);
+        $this->assertSame([$zone], $state['zones']);
+        $this->assertNull($state['pending']);
+        $html = $this->editor->GetVisualizationTile();
+        $this->assertStringContainsString('Flur \\u003C\\/script\\u003E', $html);
+        $this->assertStringNotContainsString('Flur </script>', $html);
+
+        $this->editor->RequestAction('RemoveNativeZone', json_encode([
+            'scope' => $scope, 'revision' => $state['revision'], 'zone_id' => 2
+        ]));
+        $this->assertLastPublication('/set', ['native_zone_remove' => 2]);
+        $this->assertNotNull($this->device->GetFP400ZoneState()['pending']);
+        $this->report([]);
+        $this->editor->RequestAction('CheckZoneCommand', true);
+        $this->assertSame([], $this->device->GetFP400ZoneState()['zones']);
+        $this->assertStringNotContainsString('Flur ', $this->editor->GetVisualizationTile());
+    }
+
+    public function testInvalidAndStaleWritesNeverReachMqtt(): void
+    {
+        $this->report([]);
+        $state = $this->device->GetFP400ZoneState();
+        $request = ['scope' => $state['scope'], 'revision' => $state['revision'], 'zone_id' => 1, 'enabled' => true, 'mask_hex' => 'broken'];
+        $this->assertSame('invalid', $this->device->RequestFP400ZoneCommand('write', $request));
+        $request['mask_hex'] = '80' . str_repeat('00', 39);
+        $request['revision'] = 'old';
+        $this->assertSame('refresh', $this->device->RequestFP400ZoneCommand('write', $request));
+        $request['scope'] = 'wrong device';
+        $this->assertSame('unavailable', $this->device->RequestFP400ZoneCommand('write', $request));
+        $this->assertSame([], $this->gateway->publications);
+    }
+
+    public function testTimeoutRequiresAnExplicitReadBeforeRetryingAWrite(): void
+    {
+        $this->report([]);
+        $state = $this->device->GetFP400ZoneState();
+        $request = [
+            'scope'    => $state['scope'],
+            'revision' => $state['revision'],
+            'zone_id'  => 1,
+            'enabled'  => true,
+            'mask_hex' => '80' . str_repeat('00', 39)
+        ];
+        $this->assertMatchesRegularExpression('/^[a-f0-9]{24}$/', $this->device->RequestFP400ZoneCommand('write', $request));
+        $pending = $this->device->GetFP400ZoneState();
+        $pending['pending']['deadline'] = 1;
+        (new ReflectionMethod($this->device, 'SetBuffer'))->invoke($this->device, 'FP400ZoneState', json_encode($pending));
+        $this->assertSame('unconfirmed', $this->device->GetFP400ZoneState()['result']['status']);
+        $this->report([]);
+        $this->assertSame('refresh', $this->device->RequestFP400ZoneCommand('write', $request));
+        $this->assertMatchesRegularExpression('/^[a-f0-9]{24}$/', $this->device->RequestFP400ZoneCommand('read', $request));
+        $this->report([['zone_id' => 1, 'mask_hex' => $request['mask_hex'], 'enabled' => true]]);
+        $this->assertNotNull($this->device->GetFP400ZoneState()['revision']);
+    }
+
+    public function testReadUsesTheLegacyMqttConnectionWhenSelectedOnTheDevice(): void
+    {
+        $parentID = $this->createGateway('{F7A0DD2E-7684-95C0-64C2-D2A9DC47577B}');
+        IPS_ConnectInstance($this->deviceID, $parentID);
+        $parent = IPS\InstanceManager::getInstanceInterface($parentID);
+        $this->editor->RequestAction('ReadNativeZones', json_encode(['scope' => $this->device->GetFP400ZoneState()['scope']]));
+        $this->assertCount(1, $parent->publications);
+        $this->assertSame(self::TOPIC . '/get', $parent->publications[0]['Topic']);
+        $this->assertSame(['native_zones' => ''], json_decode(hex2bin($parent->publications[0]['Payload']), true));
+    }
+
+    public function testCalibrationPersistsForTheSelectedMediaAndPhysicalDevice(): void
+    {
+        IPS_SetProperty($this->editorID, 'FloorPlanID', 12345);
+        IPS_ApplyChanges($this->editorID);
+        $calibration = ['points' => [[0.1, 0.1], [0.2, 0.1], [0.5, 0.9], [0.5, 0.7]], 'distance' => 2];
+        $request = ['scope' => $this->device->GetFP400ZoneState()['scope'], 'media' => 12345] + $calibration;
+        $this->editor->RequestAction('SaveFloorPlanCalibration', json_encode($request));
+        $this->assertSame($calibration, $this->tileState()['calibration']);
+        $this->assertSame(FP400ZoneEditorWithClock::PLAN, $this->tileState()['floorPlan']);
+        $request['points'][3] = $request['points'][2];
+        $this->editor->RequestAction('SaveFloorPlanCalibration', json_encode($request));
+        $this->assertSame($calibration, $this->tileState()['calibration']);
+
+        IPS_SetProperty($this->deviceID, 'MQTTTopic', 'Hall/New Name');
+        IPS_ApplyChanges($this->deviceID);
+        $this->assertSame($calibration, $this->tileState()['calibration']);
+        IPS_SetProperty($this->editorID, 'FloorPlanID', 54321);
+        IPS_ApplyChanges($this->editorID);
+        $this->assertNull($this->tileState()['calibration']);
+    }
+
+    private function tileState(): array
+    {
+        preg_match('/<script id="initialState" type="application\/json">(.*?)<\/script>/s', $this->editor->GetVisualizationTile(), $matches);
+        return json_decode($matches[1], true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    private function createGateway(string $module): int
+    {
+        $id = IPS\ObjectManager::registerObject(1);
+        IPS\InstanceManager::createInstance($id, array_replace(
+            IPS\ModuleLoader::getModule(self::MQTT_CLIENT),
+            ['ModuleID' => $module, 'Class' => FP400MqttRecorder::class]
+        ));
+        return $id;
+    }
+
+    private function report(array $zones, bool $retained = false, string $topic = self::TOPIC): void
+    {
+        $this->device->ReceiveData(json_encode([
+            'Topic'   => $topic,
+            'Retain'  => $retained,
+            'Payload' => bin2hex(json_encode(['native_zones' => $zones]))
+        ]));
+    }
+
+    private function assertLastPublication(string $suffix, array $payload): void
+    {
+        $publication = end($this->gateway->publications);
+        $this->assertIsArray($publication);
+        $this->assertSame(self::TOPIC . $suffix, $publication['Topic']);
+        $this->assertSame($payload, json_decode(hex2bin($publication['Payload']), true));
+    }
+}

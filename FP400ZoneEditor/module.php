@@ -1,0 +1,274 @@
+<?php
+
+declare(strict_types=1);
+
+require_once dirname(__DIR__) . '/libs/AttributeArrayHelper.php';
+require_once dirname(__DIR__) . '/libs/ModuleConstants.php';
+require_once dirname(__DIR__) . '/libs/ModuleUpdateGuard.php';
+
+/**
+ * Presents the FP400's native zones on an optional, calibrated floor plan.
+ */
+class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
+{
+    use \Zigbee2MQTT\AttributeArrayHelper;
+    use \Zigbee2MQTT\Constants;
+
+    private const TIMER = 'CheckZoneCommand';
+    private const PLAN_LIMIT = 4 * 1024 * 1024;
+    private const JSON = JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR;
+
+    public function Create(): void
+    {
+        parent::Create();
+        $this->RegisterPropertyInteger('DeviceID', 0);
+        $this->RegisterPropertyInteger('FloorPlanID', 0);
+        $this->RegisterAttributeArray('Calibration', []);
+        $this->RegisterAttributeArray('ZoneLabels', []);
+        $this->RegisterTimer(self::TIMER, 0, '@IPS_RequestAction($_IPS[\'TARGET\'], \'CheckZoneCommand\', true);');
+    }
+
+    public function ApplyChanges(): void
+    {
+        parent::ApplyChanges();
+        $this->SetVisualizationType(INSTANCE_VISUALIZATION_TYPE_HTML_FULLSCREEN);
+        $this->SetTimerInterval(self::TIMER, $this->GetBuffer('ZoneCommand') === '' ? 0 : 1000);
+    }
+
+    public function GetVisualizationTile(): string
+    {
+        return \Zigbee2MQTT\ModuleUpdateGuard::Execute(function (): string
+        {
+            $template = file_get_contents(__DIR__ . '/module.html');
+            $editor = file_get_contents(__DIR__ . '/editor.js');
+            $grid = file_get_contents(__DIR__ . '/grid.js');
+            $theme = file_get_contents(dirname(__DIR__) . '/libs/Visualization/tiles/theme_support.html');
+            $state = $this->BuildEditorState($this->ReadDeviceZoneState(), '', true);
+            return strtr($template, [
+                '__FP400_THEME__'  => $theme,
+                '__FP400_STATE__'  => json_encode($state, self::JSON),
+                '__FP400_GRID__'   => $grid,
+                '__FP400_EDITOR__' => $editor
+            ]);
+        }, '');
+    }
+
+    public function RequestAction(string $Ident, mixed $Value): void
+    {
+        \Zigbee2MQTT\ModuleUpdateGuard::Execute(function () use ($Ident, $Value): void
+        {
+            $lock = 'Z2M_FP400_Editor_' . $this->InstanceID;
+            if (!IPS_SemaphoreEnter($lock, 1000)) {
+                return;
+            }
+            try {
+                $this->HandleEditorAction($Ident, $Value);
+            } finally {
+                IPS_SemaphoreLeave($lock);
+            }
+        }, null);
+    }
+
+    protected function ReadFloorPlan(int $media): string
+    {
+        if ($media <= 0 || !IPS_MediaExists($media) || (IPS_GetMedia($media)['MediaType'] ?? 0) !== MEDIATYPE_IMAGE) {
+            return '';
+        }
+        $content = @IPS_GetMediaContent($media);
+        if (!\is_string($content) || strlen($content) > 4 * (int) ceil(self::PLAN_LIMIT / 3)) {
+            return '';
+        }
+        $bytes = base64_decode($content, true);
+        if ($bytes === false || strlen($bytes) > self::PLAN_LIMIT) {
+            return '';
+        }
+        $image = @getimagesizefromstring($bytes);
+        if ($image === false || max($image[0], $image[1]) > 4096 || !\in_array($image['mime'], ['image/png', 'image/jpeg'], true)) {
+            return '';
+        }
+        return 'data:' . $image['mime'] . ';base64,' . base64_encode($bytes);
+    }
+
+    private function HandleEditorAction(string $action, mixed $input): void
+    {
+        $device = $this->ReadDeviceZoneState();
+        if ($action === self::TIMER) {
+            $this->CheckCommand($device);
+            return;
+        }
+        if ($action === 'GetZoneEditorState') {
+            if (($device['pending'] ?? null) !== null || $this->GetBuffer('ZoneCommand') !== '') {
+                $this->SetTimerInterval(self::TIMER, 1000);
+            }
+            $this->CheckCommand($device);
+            return;
+        }
+        $request = \is_string($input) && strlen($input) <= 4096 ? json_decode($input, true) : null;
+        if (!\is_array($request) || $device === [] || ($request['scope'] ?? null) !== $device['scope']) {
+            $this->PublishEditorState($device, 'unavailable');
+            return;
+        }
+        if ($action === 'SaveFloorPlanCalibration') {
+            $status = $this->SaveCalibration($request, $device['identity']) ? 'calibrated' : 'invalid_calibration';
+            $this->PublishEditorState($device, $status);
+            return;
+        }
+        $command = match ($action) {
+            'ReadNativeZones'  => 'read',
+            'WriteNativeZone'  => 'write',
+            'RemoveNativeZone' => 'remove',
+            default            => null
+        };
+        if ($command === null) {
+            $this->PublishEditorState($device, 'invalid');
+            return;
+        }
+
+        if ($this->GetBuffer('ZoneCommand') !== '') {
+            $this->CheckCommand($device, false);
+            if ($this->GetBuffer('ZoneCommand') !== '') {
+                $this->PublishEditorState($device, 'busy');
+                return;
+            }
+        }
+        $result = Z2M_RequestFP400ZoneCommand($this->ReadPropertyInteger('DeviceID'), $command, $request);
+        $zoneId = $request['zone_id'] ?? null;
+        $label = \is_string($request['label'] ?? null) ? trim($request['label']) : '';
+        if (strlen($label) > 160) {
+            $label = '';
+        }
+        if ($result === 'unchanged' && $command === 'write') {
+            $this->SaveZoneLabel($device['identity'], $zoneId, $label);
+        }
+        if (preg_match('/\A[0-9a-f]{24}\z/', $result) !== 1) {
+            $this->PublishEditorState($this->ReadDeviceZoneState(), $result);
+            return;
+        }
+
+        $this->SetBuffer('ZoneCommand', json_encode([
+            'id'       => $result,
+            'scope'    => $device['scope'],
+            'command'  => $command,
+            'zone_id'  => $zoneId,
+            'label'    => $label,
+            'deadline' => microtime(true) + 17
+        ], self::JSON));
+        $this->SetTimerInterval(self::TIMER, 1000);
+        $this->CheckCommand($this->ReadDeviceZoneState());
+    }
+
+    private function CheckCommand(array $device, bool $publish = true): void
+    {
+        $local = json_decode($this->GetBuffer('ZoneCommand'), true);
+        $result = $device['result'] ?? [];
+        $status = '';
+        if (\is_array($local)) {
+            if ($local['scope'] !== ($device['scope'] ?? null)) {
+                $status = 'unavailable';
+            } elseif ($local['id'] === ($result['id'] ?? null)) {
+                $status = $result['status'];
+                if ($status === 'reported' && $local['command'] !== 'read') {
+                    $this->SaveZoneLabel($device['identity'], $local['zone_id'], $local['command'] === 'remove' ? '' : $local['label']);
+                }
+            } elseif ($local['deadline'] <= microtime(true)) {
+                $status = 'unconfirmed';
+            }
+            if ($status !== '') {
+                $this->SetBuffer('ZoneCommand', '');
+                $local = null;
+            }
+        } elseif (($result['status'] ?? '') === 'unconfirmed') {
+            $status = 'unconfirmed';
+        }
+        if ($local === null && ($device['pending'] ?? null) === null) {
+            $this->SetTimerInterval(self::TIMER, 0);
+        }
+        if ($publish) {
+            $this->PublishEditorState($device, $status);
+        }
+    }
+
+    private function ReadDeviceZoneState(): array
+    {
+        $id = $this->ReadPropertyInteger('DeviceID');
+        if ($id <= 0 || !IPS_InstanceExists($id) || IPS_GetInstance($id)['ModuleInfo']['ModuleID'] !== self::GUID_MODULE_DEVICE) {
+            return [];
+        }
+        return Z2M_GetFP400ZoneState($id);
+    }
+
+    private function PublishEditorState(array $device, string $status = ''): void
+    {
+        $this->UpdateVisualizationValue(json_encode($this->BuildEditorState($device, $status, false), self::JSON));
+    }
+
+    private function BuildEditorState(array $device, string $status, bool $includeImage): array
+    {
+        $id = $this->ReadPropertyInteger('DeviceID');
+        $media = $this->ReadPropertyInteger('FloorPlanID');
+        $labels = $this->ReadAttributeArray('ZoneLabels');
+        $calibration = $this->ReadAttributeArray('Calibration');
+        $scope = $device['scope'] ?? '';
+        $identity = $device['identity'] ?? '';
+        $state = [
+            'device'      => $scope !== '' ? IPS_GetName($id) : '',
+            'scope'       => $scope,
+            'zones'       => $device['zones'] ?? null,
+            'revision'    => $device['revision'] ?? null,
+            'pending'     => ($device['pending'] ?? null) !== null,
+            'status'      => $status,
+            'labels'      => ($labels['device'] ?? null) === $identity ? $labels['values'] : [],
+            'media'       => $media,
+            'calibration' => ($calibration['device'] ?? null) === $identity && ($calibration['media'] ?? null) === $media
+                ? $calibration['value'] : null
+        ];
+        if ($includeImage) {
+            $state['floorPlan'] = $this->ReadFloorPlan($media);
+        }
+        return $state;
+    }
+
+    private function SaveCalibration(array $request, string $identity): bool
+    {
+        $media = $this->ReadPropertyInteger('FloorPlanID');
+        $points = $request['points'] ?? null;
+        $distance = $request['distance'] ?? null;
+        if ($media !== ($request['media'] ?? null) || $this->ReadFloorPlan($media) === ''
+            || !\is_array($points) || !array_is_list($points) || \count($points) !== 4
+            || (!\is_int($distance) && !\is_float($distance)) || $distance < 0.1 || $distance > 100) {
+            return false;
+        }
+        foreach ($points as $point) {
+            if (!\is_array($point) || !array_is_list($point) || \count($point) !== 2) {
+                return false;
+            }
+            foreach ($point as $coordinate) {
+                if ((!\is_int($coordinate) && !\is_float($coordinate)) || $coordinate < 0 || $coordinate > 1) {
+                    return false;
+                }
+            }
+        }
+        foreach ([0, 2] as $index) {
+            if (hypot($points[$index][0] - $points[$index + 1][0], $points[$index][1] - $points[$index + 1][1]) < 0.005) {
+                return false;
+            }
+        }
+        $this->WriteAttributeArray('Calibration', [
+            'device' => $identity, 'media' => $media,
+            'value'  => ['points' => $points, 'distance' => $distance]
+        ]);
+        return true;
+    }
+
+    private function SaveZoneLabel(string $identity, int $zoneId, string $label): void
+    {
+        $stored = $this->ReadAttributeArray('ZoneLabels');
+        $labels = ($stored['device'] ?? null) === $identity ? $stored['values'] : [];
+        if ($label === '') {
+            unset($labels[$zoneId]);
+        } else {
+            $labels[$zoneId] = $label;
+        }
+        $this->WriteAttributeArray('ZoneLabels', ['device' => $identity, 'values' => $labels]);
+    }
+}

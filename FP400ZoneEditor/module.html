@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    __FP400_THEME__
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 58px 14px 14px;
+            font-size: 14px;
+        }
+        .editor { max-width: 860px; margin: auto; }
+        .top { display: flex; justify-content: space-between; gap: .75rem; align-items: center; flex-wrap: wrap; }
+        .editor h1 { font-size: 1.15rem; margin: 0; font-weight: 500; }
+        .status { min-height: 1.4em; margin: .55rem 0; }
+        .layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(11rem, 14rem); gap: 16px; }
+        .controls, .field { display: grid; align-content: start; gap: .45rem; min-width: 0; }
+        .map { min-width: 0; margin: 0; }
+        #plan { width: 100%; padding: 0; display: block; cursor: crosshair; touch-action: none; }
+        #plan:disabled { opacity: 1; cursor: default; }
+        canvas { display: block; width: 100%; height: auto; }
+        figcaption { margin-top: .35rem; text-align: center; font-size: .85em; }
+        button, select, input {
+            color: inherit;
+            font: inherit;
+            accent-color: var(--z2m-accent, currentColor);
+            min-width: 0;
+            max-width: 100%;
+        }
+        button, select, input:not([type=checkbox]) {
+            border: 1px solid var(--line);
+            border-radius: 6px;
+            padding: .5em .7em;
+            background: var(--bg-floating, color-mix(in srgb, currentColor 8%, transparent));
+        }
+        button:enabled { cursor: pointer; }
+        button:disabled, select:disabled, input:disabled { opacity: .55; }
+        [hidden] { display: none !important; }
+        #write { font-weight: 500; border-color: var(--z2m-accent, currentColor); }
+        #status, #calibrationHint { overflow-wrap: anywhere; }
+        #calibrationControls { display: grid; gap: .45rem; }
+        #calibrationHint { margin: 0; }
+        @media (max-width: 510px) {
+            .layout { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+            .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            #calibrationControls { grid-column: 1 / -1; }
+        }
+    </style>
+</head>
+<body>
+    <main class="editor">
+        <header class="top">
+            <h1 id="device" data-label="FP400 zone editor"></h1>
+            <button type="button" id="read" data-label="Read zones"></button>
+        </header>
+        <p id="status" class="status" role="status"></p>
+        <div class="layout">
+            <figure class="map">
+                <button type="button" id="plan" aria-label="Zone grid">
+                    <canvas width="480" height="600" aria-hidden="true"></canvas>
+                </button>
+                <figcaption data-label="FP400 ↑ · 8 m × 10 m · 50 cm per cell"></figcaption>
+            </figure>
+            <div class="controls">
+                <label class="field"><span data-label="Zone"></span><select id="zone"></select></label>
+                <label class="field"><span data-label="Name"></span><input id="label" type="text" maxlength="40"></label>
+                <label><input id="enabled" type="checkbox" checked> <span data-label="Enabled"></span></label>
+                <label class="field"><span data-label="Drawing tool"></span><select id="tool">
+                    <option value="rectangle" data-label="Rectangle"></option>
+                    <option value="cells" data-label="Individual cells"></option>
+                </select></label>
+                <button type="button" id="undo" data-label="Undo"></button>
+                <button type="button" id="discard" data-label="Discard draft"></button>
+                <button type="button" id="write" data-label="Send to sensor"></button>
+                <button type="button" id="remove" data-label="Remove zone"></button>
+                <button type="button" id="calibrate" data-label="Calibrate floor plan"></button>
+                <div id="calibrationControls" hidden>
+                    <p id="calibrationHint" role="status"></p>
+                    <label class="field"><span data-label="Distance between A and B in metres"></span>
+                        <input id="distance" type="number" min="0.1" max="100" step="any" value="2" required>
+                    </label>
+                    <button type="button" id="saveCalibration" data-label="Save calibration"></button>
+                    <button type="button" id="cancelCalibration" data-label="Cancel calibration"></button>
+                </div>
+            </div>
+        </div>
+    </main>
+    <script id="initialState" type="application/json">__FP400_STATE__</script>
+    <script>__FP400_GRID__</script>
+    <script>__FP400_EDITOR__</script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+{
+    "id": "{F341517B-5DB8-461F-8666-26B80633C396}",
+    "name": "Zigbee2MQTT FP400 Zone Editor",
+    "type": 3,
+    "vendor": "Zigbee2MQTT",
+    "aliases": [
+        "Zigbee2MQTT FP400-Zoneneditor"
+    ],
+    "parentRequirements": [],
+    "childRequirements": [],
+    "implemented": [],
+    "prefix": "Z2M",
+    "url": "https://github.com/Burki24/Zigbee2MQTT/blob/Symcon-9.1_MQTT5/FP400ZoneEditor/README.md"
+}

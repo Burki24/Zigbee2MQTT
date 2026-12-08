@@ -49,6 +49,7 @@ Für Symcon 9.0 steht der Zweig [dev_V6](https://github.com/Burki24/Zigbee2MQTT/
 - [Zigbee2MQTT Gerät](Device/README.md)
 - [Zigbee2MQTT Gruppe](Group/README.md)
 - [Zigbee2MQTT Netzwerkkarte](NetworkMap/README.md)
+- [Zigbee2MQTT FP400-Zoneneditor](FP400ZoneEditor/README.md)
 
  Details zu jedem Typ sind direkt in der Dokumentation der jeweiligen Module beschrieben.
 

@@ -48,6 +48,7 @@ For Symcon 9.0, use the [dev_V6 branch](https://github.com/Burki24/Zigbee2MQTT/t
 | [Device](Device/README.en.md) | Device state, controls, native presentations, supported custom tiles, options, maintenance and binding/reporting. |
 | [Group](Group/README.en.md) | Group state/controls, members and endpoints, group options and scenes. |
 | [Network Map](NetworkMap/README.en.md) | Topology, links, routing, network analysis and exports. |
+| [FP400 Zone Editor](FP400ZoneEditor/README.en.md) | Draw and configure Aqara FP400 zones on an optional floor plan. |
 
 ## New installation
 

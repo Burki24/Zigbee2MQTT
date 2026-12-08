@@ -1,0 +1,20 @@
+{
+    "elements": [
+        {
+            "type": "SelectInstance",
+            "name": "DeviceID",
+            "caption": "Aqara FP400 device"
+        },
+        {
+            "type": "SelectMedia",
+            "name": "FloorPlanID",
+            "caption": "Floor plan (optional, PNG or JPEG up to 4 MiB)"
+        }
+    ],
+    "actions": [
+        {
+            "type": "Label",
+            "caption": "Open this instance in the tile visualization. Read the zones before editing. The floor plan is calibrated in the editor."
+        }
+    ]
+}

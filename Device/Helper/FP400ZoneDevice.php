@@ -1,0 +1,232 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Zigbee2MQTT;
+
+/**
+ * Serializes commands for the FP400 and associates them with its reported zone state.
+ */
+trait FP400ZoneDevice
+{
+    private const FP400_ZONE_BUFFER = 'FP400ZoneState';
+    private const FP400_ZONE_TIMEOUT = 15;
+
+    public function GetFP400ZoneState(): array
+    {
+        return $this->WithFP400ZoneLock(fn (): array => $this->ReadFP400ZoneState()) ?? [];
+    }
+
+    public function RequestFP400ZoneCommand(string $action, array $request): string
+    {
+        if (!\in_array($action, ['read', 'write', 'remove'], true)) {
+            return 'invalid';
+        }
+
+        $operation = $this->WithFP400ZoneLock(function () use ($action, $request): array|string
+        {
+            $state = $this->ReadFP400ZoneState();
+            if ($state === [] || ($request['scope'] ?? null) !== $state['scope']) {
+                return 'unavailable';
+            }
+            if ($state['pending'] !== null) {
+                return 'busy';
+            }
+            if (!$this->HasActiveParent()) {
+                return 'offline';
+            }
+
+            $zone = null;
+            $zoneId = null;
+            if ($action !== 'read') {
+                if ($state['revision'] === null || ($request['revision'] ?? null) !== $state['revision']) {
+                    return 'refresh';
+                }
+                $zoneId = $request['zone_id'] ?? null;
+                if (!\is_int($zoneId) || $zoneId < 1 || $zoneId > 8) {
+                    return 'invalid';
+                }
+                $currentZone = $this->FindFP400Zone($state['zones'], $zoneId);
+                if ($action === 'write') {
+                    $zone = $this->NormalizeFP400Zone($request);
+                    if ($zone === null || $zone['mask_hex'] === str_repeat('0', 80)) {
+                        return 'invalid';
+                    }
+                    if ($zone === $currentZone) {
+                        return 'unchanged';
+                    }
+                } elseif ($currentZone === null) {
+                    return 'unchanged';
+                }
+            }
+
+            $pending = [
+                'id'       => bin2hex(random_bytes(12)),
+                'action'   => $action,
+                'zone_id'  => $zoneId,
+                'zone'     => $zone,
+                'deadline' => microtime(true) + self::FP400_ZONE_TIMEOUT
+            ];
+            $state['pending'] = $pending;
+            $this->StoreFP400ZoneState($state);
+            return $pending;
+        });
+        if (!\is_array($operation)) {
+            return $operation ?? 'busy';
+        }
+
+        [$topic, $payload] = match ($action) {
+            'read'   => ['get', ['native_zones' => '']],
+            'write'  => ['set', ['native_zone' => $operation['zone']]],
+            'remove' => ['set', ['native_zone_remove' => $operation['zone_id']]]
+        };
+        if (($this->GetFP400ZoneContext()['scope'] ?? '') === ($request['scope'] ?? null)
+            && $this->Command($topic, json_encode($payload, JSON_THROW_ON_ERROR))) {
+            return $operation['id'];
+        }
+
+        $this->WithFP400ZoneLock(function () use ($operation): void
+        {
+            $state = $this->ReadFP400ZoneState();
+            if (($state['pending']['id'] ?? null) === $operation['id']) {
+                $state['pending'] = null;
+                $state['result'] = ['id' => $operation['id'], 'status' => 'send_failed'];
+                $this->StoreFP400ZoneState($state);
+            }
+        });
+        return 'send_failed';
+    }
+
+    protected function HandleNativeZonesReport(mixed $report, bool $retained): void
+    {
+        if ($retained || !\is_array($report) || !array_is_list($report) || \count($report) > 8) {
+            return;
+        }
+        $zones = [];
+        foreach ($report as $entry) {
+            $zone = \is_array($entry) ? $this->NormalizeFP400Zone($entry) : null;
+            if ($zone === null || isset($zones[$zone['zone_id']])) {
+                return;
+            }
+            $zones[$zone['zone_id']] = $zone;
+        }
+        ksort($zones);
+        $zones = array_values($zones);
+
+        $this->WithFP400ZoneLock(function () use ($zones): void
+        {
+            $state = $this->ReadFP400ZoneState();
+            if ($state === []) {
+                return;
+            }
+
+            $pending = $state['pending'];
+            $previous = $state;
+            if ($pending === null && $state['revision'] === null && $state['result']['status'] === 'unconfirmed') {
+                // Cached MQTT fields can reappear with unrelated device reports after a timeout.
+                // Require a new explicit read before permitting another edit in this case.
+                return;
+            }
+            $state['zones'] = $zones;
+            $state['revision'] = hash('sha256', json_encode($zones, JSON_THROW_ON_ERROR));
+
+            if ($pending !== null && ($pending['action'] === 'read'
+                || $this->FindFP400Zone($zones, $pending['zone_id']) === $pending['zone'])) {
+                $state['pending'] = null;
+                $state['result'] = ['id' => $pending['id'], 'status' => 'reported'];
+            }
+            if ($state !== $previous) {
+                $this->StoreFP400ZoneState($state);
+            }
+        });
+    }
+
+    private function GetFP400ZoneContext(): array
+    {
+        if ($this->ReadAttributeString('Model') !== 'FP400') {
+            return [];
+        }
+        $base = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
+        $topic = $this->ReadPropertyString(self::MQTT_TOPIC);
+        if ($base === '' || $topic === '' || !IPS_InstanceExists($this->InstanceID)) {
+            return [];
+        }
+        $properties = array_column($this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES), 'access', 'property');
+        if ((($properties['native_zones'] ?? 0) & 4) === 0
+            || (($properties['native_zone'] ?? 0) & 2) === 0 || (($properties['native_zone_remove'] ?? 0) & 2) === 0) {
+            return [];
+        }
+        $ieee = $this->ReadPropertyString('IEEE') ?: $this->ReadAttributeString('IEEE');
+        $identity = hash('sha256', json_encode([$this->InstanceID, $ieee ?: [$base, $topic]], JSON_THROW_ON_ERROR));
+        return [
+            'identity' => $identity,
+            'scope'    => hash('sha256', json_encode([$identity, IPS_GetInstance($this->InstanceID)['ConnectionID'], $base, $topic], JSON_THROW_ON_ERROR))
+        ];
+    }
+
+    private function ReadFP400ZoneState(): array
+    {
+        $context = $this->GetFP400ZoneContext();
+        if ($context === []) {
+            return [];
+        }
+
+        $state = json_decode($this->GetBuffer(self::FP400_ZONE_BUFFER), true);
+        if (($state['scope'] ?? null) !== $context['scope']) {
+            return $context + [
+                'zones'    => null,
+                'revision' => null,
+                'pending'  => null,
+                'result'   => ['id' => '', 'status' => '']
+            ];
+        }
+        $pending = $state['pending'];
+        if ($pending !== null && $pending['deadline'] <= microtime(true)) {
+            $state['revision'] = null;
+            $state['pending'] = null;
+            $state['result'] = ['id' => $pending['id'], 'status' => 'unconfirmed'];
+            $this->StoreFP400ZoneState($state);
+        }
+        return $state;
+    }
+
+    private function StoreFP400ZoneState(array $state): void
+    {
+        $this->SetBuffer(self::FP400_ZONE_BUFFER, json_encode($state, JSON_THROW_ON_ERROR));
+    }
+
+    private function NormalizeFP400Zone(array $entry): ?array
+    {
+        $id = $entry['zone_id'] ?? null;
+        $mask = $entry['mask_hex'] ?? null;
+        $enabled = $entry['enabled'] ?? null;
+        if (!\is_int($id) || $id < 1 || $id > 8 || !\is_string($mask) || preg_match('/\A[0-9a-f]{80}\z/i', $mask) !== 1
+            || !\is_bool($enabled)) {
+            return null;
+        }
+        return ['zone_id' => $id, 'mask_hex' => strtolower($mask), 'enabled' => $enabled];
+    }
+
+    private function FindFP400Zone(array $zones, int $zoneId): ?array
+    {
+        foreach ($zones as $zone) {
+            if ($zone['zone_id'] === $zoneId) {
+                return $zone;
+            }
+        }
+        return null;
+    }
+
+    private function WithFP400ZoneLock(\Closure $callback): mixed
+    {
+        $lock = 'Z2M_FP400_Zones_' . $this->InstanceID;
+        if (!IPS_SemaphoreEnter($lock, 1000)) {
+            return null;
+        }
+        try {
+            return $callback();
+        } finally {
+            IPS_SemaphoreLeave($lock);
+        }
+    }
+}
