@@ -4,6 +4,7 @@
     const element = id => document.getElementById(id);
     const text = value => typeof translate === 'function' ? translate(value) : value;
     const plan = element('plan');
+    const zoneCaption = element('zoneCaption');
     const canvas = plan.querySelector('canvas');
     const ctx = canvas.getContext('2d');
     const {columns, rows, encode, decode, cellsBetween, fitRoom, roomTransform, snapDirection} = FP400Grid;
@@ -47,7 +48,27 @@
     document.documentElement.lang = initial.language || 'en';
 
     const zoneByID = id => state.zones?.find(zone => zone.zone_id === id);
-    const zoneLabel = id => state.labels[id] || text('Zone') + ' ' + id;
+    const defaultZoneLabel = id => text('Zone') + ' ' + id;
+    const zoneLabel = id => state.labels[id] || defaultZoneLabel(id);
+    const zoneRows = Array.from({length: 8}, (_, index) => {
+        const id = index + 1;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'zone-row';
+        const name = document.createElement('span');
+        name.className = 'zone-name';
+        const status = document.createElement('span');
+        status.className = 'zone-state';
+        button.append(name, status);
+        button.addEventListener('click', () => {
+            if (id === selected) return;
+            selected = id;
+            resetDraft();
+            render();
+        });
+        return {id, button, name, status};
+    });
+    element('zones').append(...zoneRows.map(row => row.button));
 
     function savedPlacement() {
         if (state.placement) return state.placement;
@@ -83,6 +104,7 @@
         const zone = zoneByID(selected);
         cells = decode(zone?.mask_hex);
         element('label').value = state.labels[selected] || '';
+        element('label').placeholder = defaultZoneLabel(selected);
         element('enabled').checked = zone?.enabled ?? true;
         draftRevision = state.revision;
         gesture = null;
@@ -97,6 +119,31 @@
             || element('label').value.trim() !== (state.labels[selected] || '');
     }
 
+    function renderZones(disabled) {
+        const known = state.revision !== null;
+        const states = {active: 'Active', inactive: 'Inactive', free: 'Free', unknown: 'Unknown'};
+        let occupied = 0;
+        for (const {id, button, name, status} of zoneRows) {
+            const zone = zoneByID(id);
+            if (zone) occupied++;
+            const availability = zone ? (zone.enabled ? 'active' : 'inactive') : (known ? 'free' : 'unknown');
+            const caption = zoneLabel(id);
+            name.textContent = caption;
+            name.title = caption;
+            status.textContent = text(states[availability]);
+            button.dataset.state = availability;
+            button.disabled = disabled;
+            button.setAttribute('aria-pressed', String(id === selected));
+        }
+        const count = element('zoneCount');
+        count.hidden = !known;
+        count.textContent = text('{count} of {total} occupied')
+            .replace('{count}', occupied).replace('{total}', zoneRows.length);
+        const title = !known || zoneByID(selected) ? text('Edit zone') : text('Set up {zone}')
+            .replace('{zone}', defaultZoneLabel(selected));
+        element('zoneHeading').textContent = title;
+    }
+
     function render() {
         const locked = !state.scope || contextChanged || state.pending || Boolean(waitingFor);
         const editing = !locked && state.revision !== null && positioning === null && !removal;
@@ -108,18 +155,13 @@
         else if (locked) hint = 'Waiting for Zigbee2MQTT…';
         else if (!hint && state.revision === null) hint = 'Read the zones to start editing.';
         else if (!hint && state.media && !floorPlan && !floorPlanLoading) hint = 'The selected floor plan could not be loaded.';
+        element('status').hidden = !hint;
         element('status').textContent = text(hint);
         element('device').textContent = state.device || text('FP400 zone editor');
         element('read').disabled = locked || positioning !== null || edited;
         plan.disabled = !editing && (positioning === null || locked);
 
-        element('zone').replaceChildren(...Array.from({length: 8}, (_, index) => {
-            const id = index + 1;
-            const name = zoneLabel(id);
-            return new Option(zoneByID(id) ? name : name + ' · ' + text('Free'), id);
-        }));
-        element('zone').value = String(selected);
-        element('zone').disabled = !editing || edited;
+        renderZones(!editing || edited);
         element('label').disabled = !editing;
         element('enabled').disabled = !editing;
         element('tool').disabled = !editing;
@@ -134,6 +176,8 @@
         element('view').disabled = locked;
         element('position').disabled = locked || edited || removal || positioning !== null || floorPlanLoading;
         element('placementControls').hidden = positioning === null;
+        element('zoneDetails').hidden = positioning !== null;
+        element('zoneActions').hidden = positioning !== null;
         const onRoom = positioning !== null || roomView && saved && (!saved.scale || floorPlan);
         const mode = positioning ? element('mount').value : saved?.mode;
         element('mapCaption').textContent = onRoom
@@ -206,6 +250,11 @@
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         const ink = getComputedStyle(document.body).color;
         const scene = roomScene();
+        const activeCells = gesture?.preview ?? cells;
+        // Crop only the empty vertical space around the room. Keep the canvas coordinates used for editing.
+        const height = scene ? Math.min(canvas.height, Math.max(canvas.width * 2 / 3, scene.room.height + 32)) : canvas.height;
+        plan.style.aspectRatio = `${canvas.width} / ${height}`;
+        let captionPoint = null;
         if (scene) drawRoom(scene, ink);
         if (!scene || scene.transform) {
             ctx.save();
@@ -220,16 +269,18 @@
                 ctx.scale(scale, scale);
                 ctx.translate(-canvas.width / 2, -canvas.height);
                 ctx.fillStyle = '#147fc0';
-                ctx.globalAlpha = 0.12;
+                ctx.globalAlpha = 0.08;
                 ctx.fillRect(0, 0, canvas.width, canvas.height);
             }
-            drawGrid(ink, scene?.transform?.angle ?? 0, scene === null);
+            drawGrid(ink, scene === null, activeCells);
+            if (positioning === null && activeCells.size) captionPoint = zoneCaptionPoint(activeCells, scene?.room);
             ctx.restore();
         }
         if (scene) drawRoomMarkers(scene);
+        positionZoneCaption(captionPoint);
     }
 
-    function drawGrid(ink, angle, drawSensor) {
+    function drawGrid(ink, drawSensor, activeCells) {
         ctx.globalAlpha = 0.26;
         ctx.strokeStyle = ink;
         ctx.lineWidth = 1;
@@ -246,9 +297,9 @@
         ctx.globalAlpha = 1;
 
         for (const zone of state.zones ?? []) {
-            if (zone.zone_id !== selected) drawZone(decode(zone.mask_hex), '#8572bd', 0.23, zoneLabel(zone.zone_id), zone.enabled, angle);
+            if (zone.zone_id !== selected) drawZone(decode(zone.mask_hex), '#8572bd', zone.enabled, false);
         }
-        drawZone(gesture?.preview ?? cells, '#147fc0', 0.44, element('label').value.trim() || zoneLabel(selected), element('enabled').checked, angle);
+        drawZone(activeCells, '#147fc0', element('enabled').checked, true);
         if (keyboardCell && plan === document.activeElement) {
             ctx.strokeStyle = ink;
             ctx.lineWidth = 3;
@@ -265,7 +316,7 @@
     function drawRoomMarkers({room, placement}) {
         const point = ([x, y]) => [room.left + x * room.width, room.top + y * room.height];
         const [sensor, direction] = placement.points.map(point);
-        if (sensor && direction) {
+        if (positioning && sensor && direction) {
             ctx.strokeStyle = '#075d94';
             ctx.lineWidth = 2;
             ctx.beginPath();
@@ -276,7 +327,7 @@
         ctx.fillStyle = '#075d94';
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 2;
-        ctx.font = 'bold 18px system-ui';
+        ctx.font = '600 14px system-ui';
         function marker([x, y], name, square = false, active = false) {
             const radius = active ? 7 : 5;
             ctx.beginPath();
@@ -284,30 +335,32 @@
             else ctx.arc(x, y, radius, 0, 2 * Math.PI);
             ctx.fill();
             ctx.stroke();
-            const labelX = x + ctx.measureText(name).width > canvas.width - 14 ? x - ctx.measureText(name).width - 8 : x + 8;
-            ctx.strokeText(name, labelX, Math.max(14, y - 7));
-            ctx.fillText(name, labelX, Math.max(14, y - 7));
+            const labelWidth = ctx.measureText(name).width;
+            const labelX = x + labelWidth > canvas.width - 14 ? x - labelWidth - 8 : x + 8;
+            const labelY = Math.max(14, room.top - 2, y - 7);
+            ctx.strokeText(name, labelX, labelY);
+            ctx.fillText(name, labelX, labelY);
         }
         const active = positioning && !positioning.measuring ? Number(element('placementPoint').value) : -1;
         if (sensor) marker(sensor, 'FP400', placement.mode === 'wall', active === 0);
-        if (direction) marker(direction, text('Direction'), false, active === 1);
+        if (positioning && direction) marker(direction, text('Direction'), false, active === 1);
         if (positioning && placement.scale) {
             placement.scale.points.forEach((value, index) => marker(point(value), index === 0 ? 'A' : 'B'));
         }
         if (positioning && positionCursor && document.activeElement === plan) marker(point(positionCursor), '');
     }
 
-    function drawZone(zone, color, alpha, name, enabled, angle) {
+    function drawZone(zone, color, enabled, active) {
         if (!zone.size) return;
         ctx.fillStyle = color;
         ctx.strokeStyle = color;
-        ctx.globalAlpha = enabled ? alpha : alpha / 2;
+        ctx.globalAlpha = (active ? 0.32 : 0.10) * (enabled ? 1 : 0.5);
         for (const cell of zone) {
             ctx.fillRect(cell % columns * size, Math.floor(cell / columns) * size, size, size);
         }
-        ctx.globalAlpha = 1;
+        ctx.globalAlpha = active ? 1 : 0.65;
         ctx.setLineDash(enabled ? [] : [5, 4]);
-        ctx.lineWidth = 2;
+        ctx.lineWidth = active ? 2 : 1.25;
         ctx.beginPath();
         for (const cell of zone) {
             const column = cell % columns;
@@ -320,19 +373,34 @@
         }
         ctx.stroke();
         ctx.setLineDash([]);
-        const first = Math.min(...zone);
-        const x = first % columns * size + 4;
-        const y = Math.floor(first / columns) * size + 19;
-        ctx.save();
-        ctx.translate(x, y);
-        ctx.rotate(-angle);
-        ctx.font = '500 16px system-ui';
-        ctx.strokeStyle = '#152534';
-        ctx.fillStyle = '#ffffff';
-        ctx.lineWidth = 3;
-        ctx.strokeText(name, 0, 0, canvas.width - x - 5);
-        ctx.fillText(name, 0, 0, canvas.width - x - 5);
-        ctx.restore();
+        ctx.globalAlpha = 1;
+    }
+
+    function zoneCaptionPoint(zone, room) {
+        const transform = ctx.getTransform();
+        const points = [...zone].map(cell => transform.transformPoint({
+            x: (cell % columns + 0.5) * size,
+            y: (Math.floor(cell / columns) + 0.5) * size
+        })).filter(({x, y}) => !room || (x >= room.left && x <= room.left + room.width
+            && y >= room.top && y <= room.top + room.height));
+        if (!points.length) return null;
+        const centreX = points.reduce((sum, point) => sum + point.x, 0) / points.length;
+        const centreY = points.reduce((sum, point) => sum + point.y, 0) / points.length;
+        const distance = ({x, y}) => Math.hypot(x - centreX, y - centreY);
+        return points.reduce((best, point) => distance(point) < distance(best) ? point : best);
+    }
+
+    function positionZoneCaption(point) {
+        const width = plan.clientWidth;
+        zoneCaption.hidden = !point || !width;
+        if (zoneCaption.hidden) return;
+        zoneCaption.textContent = element('label').value.trim() || zoneLabel(selected);
+        const height = plan.clientHeight;
+        const scale = width / canvas.width;
+        const left = point.x * scale - zoneCaption.offsetWidth / 2;
+        const top = point.y * scale + (height - canvas.height * scale) / 2 - zoneCaption.offsetHeight / 2;
+        zoneCaption.style.left = `${Math.max(8, Math.min(width - zoneCaption.offsetWidth - 8, left))}px`;
+        zoneCaption.style.top = `${Math.max(8, Math.min(height - zoneCaption.offsetHeight - 8, top))}px`;
     }
 
     function canvasPoint(event) {
@@ -593,11 +661,6 @@
         render();
     };
 
-    element('zone').addEventListener('change', event => {
-        selected = Number(event.target.value);
-        resetDraft();
-        render();
-    });
     element('label').addEventListener('input', render);
     element('enabled').addEventListener('change', render);
     element('undo').addEventListener('click', () => {
@@ -636,6 +699,7 @@
         element('roomWidth').value = previous?.room?.[0] ?? 8;
         element('roomDepth').value = previous?.room?.[1] ?? 10;
         render();
+        plan.focus({preventScroll: true});
     });
     element('measure').addEventListener('click', () => {
         positioning.reference = [];
@@ -665,6 +729,7 @@
         positionDrag = null;
         positioning = null;
         render();
+        element('position').focus({preventScroll: true});
     });
 
     if (initial.floorPlan) {
@@ -682,6 +747,7 @@
     }
     resetDraft();
     render();
+    if (typeof ResizeObserver === 'function') new ResizeObserver(redraw).observe(plan);
     // A tile opened during a write resumes observing the operation without publishing another command.
     if (state.pending) send('GetZoneEditorState', {});
 })();
