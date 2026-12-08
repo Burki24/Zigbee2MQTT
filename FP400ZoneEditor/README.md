@@ -30,4 +30,14 @@ Wähle eine vorhandene Zone oder eine freie Nummer. Ziehe ein Rechteck oder mark
 
 Ein optionaler Zonenname wird nur in der Editor-Instanz gespeichert. **Auf Sensor übertragen** schreibt die Maske und den Aktivierungszustand. Beim Löschen fragt der Editor nach einer Bestätigung. Solange Zigbee2MQTT keinen passenden Zonenstand gemeldet hat, bleibt der Vorgang unbestätigt. Lies vor einem weiteren Schreibversuch die Zonen erneut ein.
 
-Bei Ember-Koordinatoren kann die Zonenliste mit zwei oder mehr Zonen abgeschnitten werden. In diesem Fall kann der Editor den Gerätestand unter Umständen weder vollständig einlesen noch einen Schreibvorgang bestätigen. [Zigbee2MQTT-Konverter](https://github.com/Koenkk/zigbee-herdsman-converters/pull/13890)
+## Workaround für Ember-Koordinatoren
+
+Bei betroffenen Ember-Koordinatoren kann die Antwort des FP400 bei zwei oder mehr Zonen unvollständig ankommen. Dadurch kann der Editor die Zonenliste nicht vollständig einlesen oder eine Änderung nicht bestätigen. Die externe Zigbee2MQTT-Erweiterung `ember_fragments.mjs` setzt eingehende Zigbee-APS-Fragmente wieder zusammen. [Fehlerbericht zu Ember](https://github.com/Koenkk/zigbee-herdsman/issues/1886)
+
+1. Speichere [`ember_fragments.mjs`](https://github.com/errieman/zigbee2mqtt-aqara-fp400/blob/main/external_extensions/ember_fragments.mjs) im Verzeichnis `external_extensions` innerhalb des Zigbee2MQTT-Datenverzeichnisses. Der integrierte FP400-Konverter genügt, wenn Zigbee2MQTT bereits `native_zones` anbietet.
+2. Setze bei Bedarf `advanced.enable_external_js` auf `true` und starte Zigbee2MQTT neu. [Zigbee2MQTT-Anleitung für externe Erweiterungen](https://www.zigbee2mqtt.io/advanced/more/external_extensions.html)
+3. Prüfe im Zigbee2MQTT-Log die Meldung `z2m:ember-fragments: Reassembling incoming APS fragments`. Wähle anschließend im Zoneneditor **Zonen einlesen** und prüfe, ob alle eingerichteten Zonen erscheinen.
+
+### Live-Test mit vier Zonen
+
+Am 8. Dezember 2026 wurden mit Ember und geladener Erweiterung vier Zonen im Editor angelegt und an den FP400 übertragen. Zigbee2MQTT bestätigte den Zonenstand und meldete in `native_zones` alle vier Zonen mit den IDs 1 bis 4, jeweils aktiv und mit vollständiger Maske. Im Editor waren die Zonen Waschbecken, Toilette, Dusche und Badewanne sichtbar.

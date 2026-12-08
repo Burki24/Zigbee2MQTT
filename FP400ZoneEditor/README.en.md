@@ -30,4 +30,14 @@ Select an existing zone or a free slot. Drag a rectangle or mark individual cell
 
 An optional zone name is stored in this editor instance. **Send to sensor** writes the zone mask and its enabled state. The editor asks for confirmation before removing a zone. The operation stays unconfirmed until Zigbee2MQTT reports a matching zone state. Read the zones again before retrying a write.
 
-Ember coordinators can truncate the zone list when the sensor has two or more zones. The editor may be unable to load the full state or confirm a write in that case. [Zigbee2MQTT converter](https://github.com/Koenkk/zigbee-herdsman-converters/pull/13890)
+## Workaround for Ember coordinators
+
+On affected Ember coordinators, the FP400 response can be incomplete when the sensor has two or more zones. This can prevent the editor from reading the full zone list or confirming a change. The external Zigbee2MQTT extension `ember_fragments.mjs` reassembles incoming Zigbee APS fragments. [Ember issue report](https://github.com/Koenkk/zigbee-herdsman/issues/1886)
+
+1. Save [`ember_fragments.mjs`](https://github.com/errieman/zigbee2mqtt-aqara-fp400/blob/main/external_extensions/ember_fragments.mjs) in the `external_extensions` folder inside the Zigbee2MQTT data directory. The built-in FP400 converter is sufficient when Zigbee2MQTT already exposes `native_zones`.
+2. If needed, set `advanced.enable_external_js` to `true` and restart Zigbee2MQTT. [Zigbee2MQTT guide to external extensions](https://www.zigbee2mqtt.io/advanced/more/external_extensions.html)
+3. Check the Zigbee2MQTT log for `z2m:ember-fragments: Reassembling incoming APS fragments`. Then select **Read zones** in the editor and verify that all configured zones appear.
+
+### Live test with four zones
+
+On December 8, 2026, four zones were created in the editor and sent to the FP400 using Ember with the extension loaded. Zigbee2MQTT confirmed the zone state and reported all four zones under `native_zones` with IDs 1 through 4, each enabled and with a complete mask. The editor showed the washbasin, toilet, shower and bathtub zones.
