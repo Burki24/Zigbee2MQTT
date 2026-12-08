@@ -1175,12 +1175,19 @@
                                                 "type": "PasswordTextBox",
                                                 "name": "NativeMaintenanceKey",
                                                 "caption": "Linux host maintenance key"
+                                            },
+                                            {
+                                                "type": "Label",
+                                                "name": "NativeHostStatusResult",
+                                                "caption": "",
+                                                "bold": true,
+                                                "visible": false
                                             }
                                         ],
                                         "buttons": [
                                             {
                                                 "caption": "Check host status",
-                                                "onClick": "echo Z2M_UICheckNativeHostStatus($id, $NativeMaintenanceKey);"
+                                                "onClick": "Z2M_UICheckNativeHostStatus($id, $NativeMaintenanceKey);"
                                             }
                                         ]
                                     }

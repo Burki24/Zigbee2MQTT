@@ -460,20 +460,28 @@ class BridgeTest extends TestCase
         $id = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
         $bridge = new class($id) extends Zigbee2MQTTBridge {
             public string $replyBase = 'test/Z2M-1';
+            public string $replyStatus = 'running';
             public array $topics = [];
+            public array $updatedFields = [];
 
             protected function SendSensitiveData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
             {
                 $this->topics[] = $Topic;
                 $id = $Payload['id'];
-                $fields = ['response', $this->replyBase, 'status', $id, 'running', '2.14.4', ''];
+                $fields = ['response', $this->replyBase, 'status', $id, $this->replyStatus, '2.14.4', ''];
                 return [
                     'id'        => $id,
-                    'status'    => 'running',
+                    'status'    => $this->replyStatus,
                     'installed' => '2.14.4',
                     'target'    => '',
                     'signature' => hash_hmac('sha256', implode("\n", $fields), str_repeat('a', 64))
                 ];
+            }
+
+            protected function UpdateFormField(string $Field, string $Parameter, mixed $Value): bool
+            {
+                $this->updatedFields[$Field][$Parameter] = $Value;
+                return true;
             }
         };
         $bridge->Create();
@@ -485,16 +493,34 @@ class BridgeTest extends TestCase
         $form = json_decode($bridge->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
         $popup = $this->findFormField($form, 'NativeMaintenanceStatusWizard')['popup'];
         $this->assertSame('PasswordTextBox', $this->findFormField($popup, 'NativeMaintenanceKey')['type']);
+        $resultField = $this->findFormField($popup, 'NativeHostStatusResult');
+        $this->assertNotNull($resultField);
+        $this->assertSame('Label', $resultField['type']);
+        $this->assertFalse($resultField['visible']);
         $this->assertArrayHasKey('buttons', $popup);
         $this->assertSame([
             'caption' => 'Check host status',
-            'onClick' => 'echo Z2M_UICheckNativeHostStatus($id, $NativeMaintenanceKey);'
+            'onClick' => 'Z2M_UICheckNativeHostStatus($id, $NativeMaintenanceKey);'
         ], $popup['buttons'][0]);
 
-        $this->assertStringContainsString('No verified response', $bridge->UICheckNativeHostStatus($key));
+        $error = $bridge->UICheckNativeHostStatus($key);
+        $this->assertStringContainsString('No verified response', $error);
+        $this->assertSame(0xA1281C, $bridge->updatedFields['NativeHostStatusResult']['color']);
+        $this->assertSame($error, $bridge->updatedFields['NativeHostStatusResult']['caption']);
+        $this->assertTrue($bridge->updatedFields['NativeHostStatusResult']['visible']);
+
         $bridge->replyBase = 'test/Z2M-2';
-        $this->assertSame('Zigbee2MQTT 2.14.4 on Pi 5 Bad (test/Z2M-2) is running.', $bridge->UICheckNativeHostStatus($key));
-        $this->assertSame(array_fill(0, 2, '/bridge/symcon-native-update/request/status'), $bridge->topics);
+        $running = $bridge->UICheckNativeHostStatus($key);
+        $this->assertSame('Zigbee2MQTT 2.14.4 on Pi 5 Bad (test/Z2M-2) is running.', $running);
+        $this->assertSame(0x187839, $bridge->updatedFields['NativeHostStatusResult']['color']);
+        $this->assertSame($running, $bridge->updatedFields['NativeHostStatusResult']['caption']);
+
+        $bridge->replyStatus = 'stopped';
+        $stopped = $bridge->UICheckNativeHostStatus($key);
+        $this->assertSame('Zigbee2MQTT 2.14.4 on Pi 5 Bad (test/Z2M-2) is stopped.', $stopped);
+        $this->assertSame(0x875600, $bridge->updatedFields['NativeHostStatusResult']['color']);
+        $this->assertSame($stopped, $bridge->updatedFields['NativeHostStatusResult']['caption']);
+        $this->assertSame(array_fill(0, 3, '/bridge/symcon-native-update/request/status'), $bridge->topics);
     }
 
     public function testNativeStableUpdateRequiresVerifiedOfferAndCanOnlyBeConfirmedOnce(): void

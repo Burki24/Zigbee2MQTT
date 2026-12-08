@@ -35,21 +35,26 @@ trait BridgeNativeUpdateHelper
         $key = trim($Key);
         $base = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
         $response = $this->CheckNativeHost($key, $base, 'status');
+        $color = 0xA1281C;
         if (is_string($response)) {
-            return $response;
+            $caption = $response;
+        } else {
+            [$message, $color] = match ($response['installed'] === '' ? '' : $response['status']) {
+                'running' => ['Zigbee2MQTT %s on %s (%s) is running.', 0x187839],
+                'stopped' => ['Zigbee2MQTT %s on %s (%s) is stopped.', 0x875600],
+                default   => ['', $color]
+            };
+            $caption = $message !== ''
+                ? sprintf($this->Translate($message), $response['installed'], IPS_GetName($this->InstanceID), $base)
+                : $this->Translate('The maintenance listener reached the host, but its Zigbee2MQTT installation needs attention.');
+            if (($this->NativeMaintenanceJob['deadline'] ?? 0) < time()) {
+                $this->SetNativeMaintenanceStatus($caption);
+            }
         }
 
-        $message = match ($response['status']) {
-            'running' => 'Zigbee2MQTT %s on %s (%s) is running.',
-            'stopped' => 'Zigbee2MQTT %s on %s (%s) is stopped.',
-            default   => ''
-        };
-        $caption = $message !== '' && $response['installed'] !== ''
-            ? sprintf($this->Translate($message), $response['installed'], IPS_GetName($this->InstanceID), $base)
-            : $this->Translate('The maintenance listener reached the host, but its Zigbee2MQTT installation needs attention.');
-        if (($this->NativeMaintenanceJob['deadline'] ?? 0) < time()) {
-            $this->SetNativeMaintenanceStatus($caption);
-        }
+        $this->TryUpdateFormField('NativeHostStatusResult', 'color', $color);
+        $this->TryUpdateFormField('NativeHostStatusResult', 'caption', $caption);
+        $this->TryUpdateFormField('NativeHostStatusResult', 'visible', true);
         return $caption;
     }
 
