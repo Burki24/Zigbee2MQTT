@@ -172,6 +172,11 @@
         const notice = message ? text(message) : '';
         if (status.textContent !== notice) status.textContent = notice;
         element('device').textContent = state.device || text('FP400 zone editor');
+        element('devicePath').textContent = state.devicePath || '';
+        element('devicePath').hidden = !state.devicePath;
+        element('deviceIdentity').textContent = state.deviceID > 0
+            ? text('Instance ID {id}').replace('{id}', state.deviceID) : '';
+        element('deviceContext').hidden = !state.devicePath && !(state.deviceID > 0);
         element('read').disabled = locked || positioning !== null || edited;
         plan.disabled = !editing && (positioning === null || locked);
 

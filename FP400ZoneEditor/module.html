@@ -25,7 +25,11 @@
             align-items: center;
             gap: .3rem .75rem;
         }
-        .editor h1 { grid-area: device; font-size: 1.15rem; margin: 0; font-weight: 500; overflow-wrap: anywhere; }
+        .device-heading { grid-area: device; min-width: 0; overflow-wrap: anywhere; }
+        .device-heading h1 { font-size: 1.15rem; margin: 0; font-weight: 500; }
+        #deviceContext { display: flex; flex-wrap: wrap; gap: .1rem .5rem; margin: .2rem 0 0; font-size: .85em; }
+        #devicePath { min-width: 0; }
+        #deviceIdentity { white-space: nowrap; }
         #read { grid-area: read; }
         .status-slot { grid-area: status; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; }
         .status-slot > * { grid-area: 1 / 1; margin: 0; overflow-wrap: anywhere; }
@@ -148,7 +152,13 @@
 <body>
     <main class="editor">
         <header class="top">
-            <h1 id="device" data-label="FP400 zone editor"></h1>
+            <div class="device-heading">
+                <h1 id="device" data-label="FP400 zone editor"></h1>
+                <p id="deviceContext" hidden>
+                    <span id="devicePath" hidden></span>
+                    <span id="deviceIdentity"></span>
+                </p>
+            </div>
             <div class="status-slot">
                 <p id="status" role="status"></p>
             </div>

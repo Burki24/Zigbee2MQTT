@@ -5,6 +5,7 @@
             "Floor plan (optional, PNG or JPEG up to 4 MiB)": "Grundriss (optional, PNG oder JPEG bis 4 MiB)",
             "Open this instance in the tile visualization. Position the sensor and read the zones before editing.": "Öffne diese Instanz in der Kachelvisualisierung. Positioniere den Sensor und lies die Zonen ein.",
             "FP400 zone editor": "FP400-Zoneneditor",
+            "Instance ID {id}": "Instanz-ID {id}",
             "Read zones": "Zonen einlesen",
             "Zone grid. Use the arrow keys to select a cell and Enter to toggle it.": "Zonenraster. Mit den Pfeiltasten eine Zelle wählen, mit der Eingabetaste umschalten.",
             "Position on the room view. Move with the arrow keys and select with Enter.": "Position in der Raumansicht. Mit den Pfeiltasten bewegen und mit Enter auswählen.",

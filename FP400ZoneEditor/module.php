@@ -216,6 +216,7 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
         $calibration = $this->ReadAttributeArray('Calibration');
         $placement = $this->ReadAttributeArray('SensorPlacement');
         $scope = $device['scope'] ?? '';
+        $parent = $scope !== '' ? IPS_GetParent($id) : 0;
         $identity = $device['identity'] ?? '';
         $savedCalibration = ($calibration['device'] ?? null) === $identity && ($calibration['media'] ?? null) === $media
             ? $calibration['value'] : null;
@@ -223,6 +224,8 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
             ? $placement['value'] : null;
         $state = [
             'device'      => $scope !== '' ? IPS_GetName($id) : '',
+            'devicePath'  => $parent > 0 ? IPS_GetLocation($parent) : '',
+            'deviceID'    => $scope !== '' ? $id : 0,
             'scope'       => $scope,
             'zones'       => $device['zones'] ?? null,
             'revision'    => $device['revision'] ?? null,

@@ -240,6 +240,34 @@ class FP400ZoneEditorTest extends TestCase
         $this->assertNull($this->tileState()['placement']);
     }
 
+    public function testTileIdentifiesItsConfiguredFP400ByCategoryPathAndInstanceID(): void
+    {
+        $floor = IPS_CreateCategory();
+        IPS_SetName($floor, 'Obergeschoss');
+        $room = IPS_CreateCategory();
+        IPS_SetName($room, 'Bad');
+        IPS_SetParent($room, $floor);
+        IPS_SetName($this->deviceID, 'Radar');
+        IPS_SetParent($this->deviceID, $room);
+
+        $state = $this->tileState();
+        $this->assertSame('Radar', $state['device']);
+        $this->assertSame('Obergeschoss\\Bad', $state['devicePath']);
+        $this->assertSame($this->deviceID, $state['deviceID']);
+
+        IPS_SetParent($this->deviceID, 0);
+        $state = $this->tileState();
+        $this->assertSame('', $state['devicePath']);
+        $this->assertSame($this->deviceID, $state['deviceID']);
+
+        IPS_SetProperty($this->editorID, 'DeviceID', 0);
+        IPS_ApplyChanges($this->editorID);
+        $state = $this->tileState();
+        $this->assertSame('', $state['device']);
+        $this->assertSame('', $state['devicePath']);
+        $this->assertSame(0, $state['deviceID']);
+    }
+
     private function tileState(): array
     {
         preg_match('/<script id="initialState" type="application\/json">(.*?)<\/script>/s', $this->editor->GetVisualizationTile(), $matches);
