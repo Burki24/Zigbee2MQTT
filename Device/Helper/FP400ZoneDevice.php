@@ -14,7 +14,20 @@ trait FP400ZoneDevice
 
     public function GetFP400ZoneState(): array
     {
-        return $this->WithFP400ZoneLock(fn (): array => $this->ReadFP400ZoneState()) ?? [];
+        $state = $this->WithFP400ZoneLock(fn (): array => $this->ReadFP400ZoneState()) ?? [];
+        if ($state === []) {
+            return [];
+        }
+        $payload = $this->lastPayload;
+        $mode = $payload['installation_mode'] ?? null;
+        $side = $payload['side_installation'] ?? null;
+        $height = $payload['installation_height'] ?? null;
+        $state['mounting'] = [
+            'mode'   => \in_array($mode, ['wall', 'ceiling'], true) ? $mode : null,
+            'side'   => \in_array($side, ['wall', 'left_corner', 'right_corner'], true) ? $side : null,
+            'height' => \is_int($height) && $height > 0 && $height <= 65535 ? $height : null
+        ];
+        return $state;
     }
 
     public function RequestFP400ZoneCommand(string $action, array $request): string

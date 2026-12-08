@@ -45,14 +45,35 @@ const FP400Grid = (() => {
         return cells;
     }
 
-    function planTransform(calibration, width, height, cellSize) {
-        const [start, end, sensor, direction] = calibration.points.map(([x, y]) => [x * width, y * height]);
-        const scale = calibration.distance * (cellSize / 0.5) / Math.hypot(end[0] - start[0], end[1] - start[1]);
-        const angle = -Math.PI / 2 - Math.atan2(direction[1] - sensor[1], direction[0] - sensor[0]);
-        return {scale, angle, sensor};
+    function fitRoom(canvasWidth, canvasHeight, width, height) {
+        const fit = Math.min((canvasWidth - 24) / width, (canvasHeight - 24) / height);
+        const fittedWidth = width * fit;
+        const fittedHeight = height * fit;
+        return {left: (canvasWidth - fittedWidth) / 2, top: (canvasHeight - fittedHeight) / 2,
+            width: fittedWidth, height: fittedHeight, fit};
     }
 
-    return {columns, rows, encode, decode, cellsBetween, planTransform};
+    function roomTransform(placement, room, cellSize) {
+        const point = ([x, y]) => [room.left + x * room.width, room.top + y * room.height];
+        const [sensor, direction] = placement.points.map(point);
+        let pixelsPerMetre = room.fit;
+        if (placement.scale) {
+            const [a, b] = placement.scale.points.map(point);
+            pixelsPerMetre = Math.hypot(b[0] - a[0], b[1] - a[1]) / placement.scale.distance;
+        }
+        const scale = pixelsPerMetre * 0.5 / cellSize;
+        const angle = Math.atan2(direction[1] - sensor[1], direction[0] - sensor[0]) + Math.PI / 2;
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        const toGrid = (x, y) => {
+            const dx = (x - sensor[0]) / scale;
+            const dy = (y - sensor[1]) / scale;
+            return [dx * cos + dy * sin + columns * cellSize / 2, -dx * sin + dy * cos + rows * cellSize];
+        };
+        return {scale, angle, sensor, toGrid};
+    }
+
+    return {columns, rows, encode, decode, cellsBetween, fitRoom, roomTransform};
 })();
 
 if (typeof module !== 'undefined' && module.exports) {

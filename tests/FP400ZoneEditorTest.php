@@ -193,6 +193,53 @@ class FP400ZoneEditorTest extends TestCase
         $this->assertNull($this->tileState()['calibration']);
     }
 
+    public function testSensorPlacementWorksWithoutMediaAndKeepsReportedMountingSeparate(): void
+    {
+        $this->device->ReceiveData(json_encode([
+            'Topic'   => self::TOPIC,
+            'Payload' => bin2hex(json_encode([
+                'installation_mode'   => 'wall',
+                'side_installation'   => 'left_corner',
+                'installation_height' => 2100
+            ]))
+        ]));
+        $state = $this->tileState();
+        $this->assertSame(['mode' => 'wall', 'side' => 'left_corner', 'height' => 2100], $state['mounting']);
+        $placement = ['mode' => 'ceiling', 'points' => [[0.4, 0.5], [0.6, 0.5]], 'scale' => null, 'room' => [4.5, 6]];
+        $request = ['scope' => $state['scope'], 'media' => 0] + $placement;
+        $this->editor->RequestAction('SaveSensorPlacement', json_encode($request));
+        $this->assertSame($placement, $this->tileState()['placement']);
+        $this->assertSame($state['mounting'], $this->tileState()['mounting']);
+        $this->assertSame([], $this->gateway->publications);
+
+        $request['points'][1] = $request['points'][0];
+        $this->editor->RequestAction('SaveSensorPlacement', json_encode($request));
+        $this->assertSame($placement, $this->tileState()['placement']);
+    }
+
+    public function testSensorPositionOnFloorPlanPersistsWithItsScale(): void
+    {
+        IPS_SetProperty($this->editorID, 'FloorPlanID', 12345);
+        IPS_ApplyChanges($this->editorID);
+        $placement = [
+            'mode'   => 'wall',
+            'points' => [[0.25, 0.8], [0.5, 0.65]],
+            'scale'  => ['points' => [[0.1, 0.1], [0.7, 0.1]], 'distance' => 3],
+            'room'   => null
+        ];
+        $request = ['scope' => $this->tileState()['scope'], 'media' => 12345] + $placement;
+        $this->editor->RequestAction('SaveSensorPlacement', json_encode($request));
+        $this->assertSame($placement, $this->tileState()['placement']);
+
+        $request['media'] = 12346;
+        $request['points'][0] = [0.4, 0.5];
+        $this->editor->RequestAction('SaveSensorPlacement', json_encode($request));
+        $this->assertSame($placement, $this->tileState()['placement']);
+        IPS_SetProperty($this->editorID, 'FloorPlanID', 12346);
+        IPS_ApplyChanges($this->editorID);
+        $this->assertNull($this->tileState()['placement']);
+    }
+
     private function tileState(): array
     {
         preg_match('/<script id="initialState" type="application\/json">(.*?)<\/script>/s', $this->editor->GetVisualizationTile(), $matches);

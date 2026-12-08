@@ -39,13 +39,14 @@
         button:disabled, select:disabled, input:disabled { opacity: .55; }
         [hidden] { display: none !important; }
         #write { font-weight: 500; border-color: var(--z2m-accent, currentColor); }
-        #status, #calibrationHint { overflow-wrap: anywhere; }
-        #calibrationControls { display: grid; gap: .45rem; }
-        #calibrationHint { margin: 0; }
+        #status, #placementHint, #reportedMounting { overflow-wrap: anywhere; }
+        #placementControls, #roomDimensions, #referenceScale { display: grid; gap: .45rem; }
+        #roomDimensions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        #placementHint, #reportedMounting { margin: 0; }
         @media (max-width: 510px) {
             .layout { grid-template-columns: minmax(0, 1fr); gap: 8px; }
             .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-            #calibrationControls { grid-column: 1 / -1; }
+            #placementControls { grid-column: 1 / -1; }
         }
     </style>
 </head>
@@ -61,7 +62,7 @@
                 <button type="button" id="plan" aria-label="Zone grid">
                     <canvas width="480" height="600" aria-hidden="true"></canvas>
                 </button>
-                <figcaption data-label="FP400 ↑ · 8 m × 10 m · 50 cm per cell"></figcaption>
+                <figcaption id="mapCaption" data-label="FP400 ↑ · 8 m × 10 m · 50 cm per cell"></figcaption>
             </figure>
             <div class="controls">
                 <label class="field"><span data-label="Zone"></span><select id="zone"></select></label>
@@ -75,14 +76,31 @@
                 <button type="button" id="discard" data-label="Discard draft"></button>
                 <button type="button" id="write" data-label="Send to sensor"></button>
                 <button type="button" id="remove" data-label="Remove zone"></button>
-                <button type="button" id="calibrate" data-label="Calibrate floor plan"></button>
-                <div id="calibrationControls" hidden>
-                    <p id="calibrationHint" role="status"></p>
-                    <label class="field"><span data-label="Distance between A and B in metres"></span>
-                        <input id="distance" type="number" min="0.1" max="100" step="any" value="2" required>
-                    </label>
-                    <button type="button" id="saveCalibration" data-label="Save calibration"></button>
-                    <button type="button" id="cancelCalibration" data-label="Cancel calibration"></button>
+                <button type="button" id="view" data-label="Room view" hidden></button>
+                <button type="button" id="position" data-label="Position sensor"></button>
+                <div id="placementControls" hidden>
+                    <label class="field"><span data-label="Mounting in the editor"></span><select id="mount">
+                        <option value="wall" data-label="Wall mounting"></option>
+                        <option value="ceiling" data-label="Ceiling mounting"></option>
+                    </select></label>
+                    <p id="reportedMounting"></p>
+                    <div id="roomDimensions">
+                        <label class="field"><span data-label="Room width (m)"></span>
+                            <input id="roomWidth" type="number" min="0.5" max="50" step="any" value="8" required>
+                        </label>
+                        <label class="field"><span data-label="Room depth (m)"></span>
+                            <input id="roomDepth" type="number" min="0.5" max="50" step="any" value="10" required>
+                        </label>
+                    </div>
+                    <div id="referenceScale">
+                        <button type="button" id="measure" data-label="Set floor plan scale"></button>
+                        <label class="field"><span data-label="Distance between A and B in metres"></span>
+                            <input id="distance" type="number" min="0.1" max="100" step="any" value="2" required>
+                        </label>
+                    </div>
+                    <p id="placementHint" role="status"></p>
+                    <button type="button" id="savePlacement" data-label="Save sensor position"></button>
+                    <button type="button" id="cancelPlacement" data-label="Cancel positioning"></button>
                 </div>
             </div>
         </div>

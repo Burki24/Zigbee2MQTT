@@ -14,7 +14,7 @@
     "actions": [
         {
             "type": "Label",
-            "caption": "Open this instance in the tile visualization. Read the zones before editing. The floor plan is calibrated in the editor."
+            "caption": "Open this instance in the tile visualization. Position the sensor and read the zones before editing."
         }
     ]
 }
