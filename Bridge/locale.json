@@ -385,6 +385,7 @@
             "The update result is unavailable. Check the version and status on the Linux host.": "Das Update-Ergebnis ist nicht verfügbar. Prüfen Sie Version und Status auf dem Linux-Host.",
             "Check the Linux host before starting native maintenance.": "Prüfe den Linux-Host, bevor du die native Wartung startest.",
             "Check Zigbee2MQTT host": "Zigbee2MQTT-Host prüfen",
+            "Check host status": "Status abfragen",
             "Native Linux host maintenance": "Wartung des nativen Linux-Hosts",
             "Host for this bridge: %s (%s).": "Host für diese Bridge: %s (%s).",
             "Zigbee2MQTT %s on %s (%s) is running.": "Zigbee2MQTT %s auf %s (%s) läuft.",

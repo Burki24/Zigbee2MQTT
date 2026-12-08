@@ -1177,7 +1177,12 @@
                                                 "caption": "Linux host maintenance key"
                                             }
                                         ],
-                                        "onConfirm": "echo Z2M_UICheckNativeHostStatus($id, $NativeMaintenanceKey);"
+                                        "buttons": [
+                                            {
+                                                "caption": "Check host status",
+                                                "onClick": "echo Z2M_UICheckNativeHostStatus($id, $NativeMaintenanceKey);"
+                                            }
+                                        ]
                                     }
                                 },
                                 {

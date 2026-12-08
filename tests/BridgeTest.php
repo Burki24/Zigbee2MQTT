@@ -482,6 +482,15 @@ class BridgeTest extends TestCase
         IPS_SetName($id, 'Pi 5 Bad');
         $key = str_repeat('a', 64);
 
+        $form = json_decode($bridge->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
+        $popup = $this->findFormField($form, 'NativeMaintenanceStatusWizard')['popup'];
+        $this->assertSame('PasswordTextBox', $this->findFormField($popup, 'NativeMaintenanceKey')['type']);
+        $this->assertArrayHasKey('buttons', $popup);
+        $this->assertSame([
+            'caption' => 'Check host status',
+            'onClick' => 'echo Z2M_UICheckNativeHostStatus($id, $NativeMaintenanceKey);'
+        ], $popup['buttons'][0]);
+
         $this->assertStringContainsString('No verified response', $bridge->UICheckNativeHostStatus($key));
         $bridge->replyBase = 'test/Z2M-2';
         $this->assertSame('Zigbee2MQTT 2.14.4 on Pi 5 Bad (test/Z2M-2) is running.', $bridge->UICheckNativeHostStatus($key));
