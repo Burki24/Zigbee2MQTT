@@ -207,6 +207,10 @@
         if (!scene || scene.transform) {
             ctx.save();
             if (scene) {
+                const {left, top, width, height} = scene.room;
+                ctx.beginPath();
+                ctx.rect(left, top, width, height);
+                ctx.clip();
                 const {sensor, angle, scale} = scene.transform;
                 ctx.translate(...sensor);
                 ctx.rotate(angle);
@@ -333,9 +337,15 @@
     }
 
     function gridPoint(event, clamp = false) {
-        const screenPoint = canvasPoint(event);
-        const transform = roomScene()?.transform;
-        const [x, y] = transform ? transform.toGrid(...screenPoint) : screenPoint;
+        let screenPoint = canvasPoint(event);
+        const scene = roomScene();
+        if (scene) {
+            const {left, top, width, height} = scene.room;
+            const [px, py] = screenPoint;
+            if (!clamp && (px < left || px >= left + width || py < top || py >= top + height)) return null;
+            screenPoint = [Math.max(left, Math.min(left + width, px)), Math.max(top, Math.min(top + height, py))];
+        }
+        const [x, y] = scene?.transform ? scene.transform.toGrid(...screenPoint) : screenPoint;
         if (!clamp && (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height)) return null;
         return {
             x: Math.max(0, Math.min(columns - 1, Math.floor(x / size))),
@@ -368,10 +378,11 @@
     }
 
     function updateGesture(end) {
-        const {start, previous, tool, erase} = gesture;
+        const {start, previous, tool, erase, cellInRoom} = gesture;
         const changes = cellsBetween(tool === 'rectangle' ? start : previous, end, tool);
         if (tool === 'rectangle') gesture.preview = new Set(cells);
         for (const index of changes) {
+            if (cellInRoom && !cellInRoom({x: index % columns, y: Math.floor(index / columns)})) continue;
             if (erase) gesture.preview.delete(index);
             else gesture.preview.add(index);
         }
@@ -392,7 +403,7 @@
         const start = gridPoint(event);
         if (start === null) return;
         const tool = element('tool').value;
-        gesture = {start, previous: start, tool, preview: new Set(cells),
+        gesture = {start, previous: start, tool, preview: new Set(cells), cellInRoom: roomScene()?.transform?.cellInRoom,
             erase: cells.has(start.y * columns + start.x)};
         keyboardCell = null;
         plan.setPointerCapture(event.pointerId);
@@ -415,6 +426,17 @@
             redraw();
         });
     }
+
+    function firstKeyboardCell(cellInRoom) {
+        const anchor = keyboardCell ?? {x: 7, y: rows - 1};
+        if (!cellInRoom || cellInRoom(anchor)) return anchor;
+        for (let index = columns * rows - 1; index >= 0; index--) {
+            const cell = {x: index % columns, y: Math.floor(index / columns)};
+            if (cellInRoom(cell)) return cell;
+        }
+        return null;
+    }
+
     plan.addEventListener('keydown', event => {
         const move = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[event.key];
         if (!move) return;
@@ -425,9 +447,12 @@
             redraw();
             return;
         }
-        const point = keyboardCell ?? {x: 7, y: 19};
-        keyboardCell = {x: Math.max(0, Math.min(columns - 1, point.x + move[0])),
+        const cellInRoom = roomScene()?.transform?.cellInRoom;
+        const point = firstKeyboardCell(cellInRoom);
+        if (!point) return;
+        const next = {x: Math.max(0, Math.min(columns - 1, point.x + move[0])),
             y: Math.max(0, Math.min(rows - 1, point.y + move[1]))};
+        keyboardCell = !cellInRoom || cellInRoom(next) ? next : point;
         redraw();
     });
     plan.addEventListener('click', event => {
@@ -436,7 +461,8 @@
             pickPlacementPoint(positionCursor ?? [0.5, 0.5]);
             return;
         }
-        keyboardCell ??= {x: 7, y: 19};
+        keyboardCell = firstKeyboardCell(roomScene()?.transform?.cellInRoom);
+        if (!keyboardCell) return;
         const index = keyboardCell.y * columns + keyboardCell.x;
         const next = new Set(cells);
         if (next.has(index)) next.delete(index);

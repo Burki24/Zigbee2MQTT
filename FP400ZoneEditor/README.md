@@ -20,6 +20,8 @@ Wähle in der Kachel **Sensor positionieren** und wähle Wand- oder Deckenmontag
 
 Mit **Sensorposition speichern** hinterlegst du Position und Ausrichtung in Symcon. In der **Raumansicht** liegen die Gerätezonen auf dem Grundriss oder der Raumskizze. Mit **Sensorraster** kannst du das vollständige native Raster anzeigen. Es zeigt die für Gerätezonen adressierbaren Zellen und dient nicht als Reichweitenmessung. Vorhandene Kalibrierungen werden weiterverwendet.
 
+Beim Ändern der Raummaße skaliert das Raster in der Vorschau sofort. Die Zellen bleiben 50 cm groß. Die Raumansicht begrenzt Anzeige und Bearbeitung auf die Raumskizze beziehungsweise den Bildausschnitt des Grundrisses. Bereits gespeicherte Zonen kannst du im vollständigen Sensorraster prüfen.
+
 ## Zone bearbeiten
 
 Wähle eine vorhandene Zone oder eine freie Nummer. Ziehe ein Rechteck oder markiere einzelne Zellen. Beginnt das Ziehen auf einer markierten Zelle, entfernt das Werkzeug Zellen. Mit den Pfeiltasten und der Eingabetaste kannst du Zellen einzeln umschalten.
