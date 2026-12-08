@@ -617,6 +617,7 @@ class BridgeTest extends TestCase
         $parent = IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID);
         $bridge = new class($id) extends Zigbee2MQTTBridge {
             public bool $verified = false;
+            public array $setupKeys = [];
             public array $topics = [];
 
             protected function SendDataToParent(string $Data): string
@@ -629,13 +630,14 @@ class BridgeTest extends TestCase
                 }
                 $action = basename($packet['Topic']);
                 $fields = ['response', 'zigbee2mqtt', $action, $request['id'], 'running', '2.14.4', ''];
+                $key = $this->setupKeys[$action] ?? '';
                 $response = [
                     'id'          => $request['id'],
                     'status'      => 'running',
                     'installed'   => '2.14.4',
                     'target'      => '',
                     'transaction' => $request['transaction'],
-                    'signature'   => hash_hmac('sha256', implode("\n", $fields), str_repeat($this->verified ? 'a' : 'b', 64))
+                    'signature'   => hash_hmac('sha256', implode("\n", $fields), $this->verified ? $key : str_repeat('b', 64))
                 ];
                 $this->ReceiveData(json_encode([
                     'Topic'   => str_replace('/request/', '/response/', $packet['Topic']),
@@ -651,7 +653,9 @@ class BridgeTest extends TestCase
         IPS_ConnectInstance($id, $parent);
         $form = json_decode($bridge->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
         $this->assertCount(4, $this->findFormField($form, 'MaintenanceSetupWizard')['popup']['pages']);
-        $key = str_repeat('a', 64);
+        $this->assertStringNotContainsString('MaintenanceSetupKey', json_encode($form, JSON_THROW_ON_ERROR));
+        $this->assertSame('maintenanceInstall', $bridge->UIGetMaintenanceSetupNextPage('compose', true));
+        $this->assertStringContainsString('download the installer', $bridge->UIConnectMaintenanceSetup('compose'));
         foreach (['native', 'compose'] as $mode) {
             $download = $bridge->UIDownloadMaintenanceSetup($mode);
             $prefix = 'data:text/plain;base64,';
@@ -659,15 +663,22 @@ class BridgeTest extends TestCase
             $script = base64_decode(substr($download, strlen($prefix)), true);
             $this->assertStringContainsString("mode='$mode'", $script);
             $this->assertStringContainsString("'" . base64_encode('zigbee2mqtt') . "'", $script);
-            $this->assertStringNotContainsString($key, $script);
+            $this->assertSame(1, preg_match("/base64\\.b64decode\\('([A-Za-z0-9+\\/=]+)'/", $script, $matches));
+            $files = json_decode(base64_decode($matches[1], true), true, flags: JSON_THROW_ON_ERROR);
+            $key = trim(base64_decode($files['setup-key'], true));
+            $this->assertMatchesRegularExpression('/^[a-f0-9]{64}$/', $key);
+            $bridge->setupKeys[$mode === 'native' ? 'status' : 'status-compose'] = $key;
+            $this->assertSame($download, $bridge->UIDownloadMaintenanceSetup($mode));
         }
-        $this->assertStringContainsString('No verified response', $bridge->UIConnectMaintenanceSetup('compose', $key));
+        $this->assertNotSame($bridge->setupKeys['status'], $bridge->setupKeys['status-compose']);
+        $this->assertSame('maintenancePair', $bridge->UIGetMaintenanceSetupNextPage('compose', true));
+        $this->assertStringContainsString('No verified response', $bridge->UIConnectMaintenanceSetup('compose'));
         $this->assertStringContainsString('Enter the 64-character', $bridge->UICheckNativeHostStatus(''));
 
         $bridge->verified = true;
-        $this->assertSame('', $bridge->UIConnectMaintenanceSetup('native', $key));
+        $this->assertSame('', $bridge->UIConnectMaintenanceSetup('native'));
         $this->assertStringEndsWith('/request/status', end($bridge->topics));
-        $this->assertSame('', $bridge->UIConnectMaintenanceSetup('compose', $key));
+        $this->assertSame('', $bridge->UIConnectMaintenanceSetup('compose'));
         $this->assertStringEndsWith('/request/status-compose', end($bridge->topics));
         $this->assertStringContainsString('connected', $bridge->UIGetMaintenanceSetupResult()[0]['caption']);
         $form = json_decode($bridge->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
@@ -675,7 +686,7 @@ class BridgeTest extends TestCase
         $this->assertStringContainsString('Docker Compose', $bridge->UICheckNativeStableUpdate(''));
         $this->assertStringContainsString('is running', $bridge->UICheckNativeHostStatus(''));
         $this->assertStringEndsWith('/request/status-compose', end($bridge->topics));
-        $this->assertStringNotContainsString($key, json_encode($form, JSON_THROW_ON_ERROR));
+        $this->assertStringNotContainsString($bridge->setupKeys['status-compose'], json_encode($form, JSON_THROW_ON_ERROR));
     }
 
     public function testNativeStableUpdateRequiresVerifiedOfferAndCanOnlyBeConfirmedOnce(): void

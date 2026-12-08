@@ -10,7 +10,6 @@ import os
 from pathlib import Path, PurePosixPath
 import pwd
 import re
-from secrets import token_hex
 import shlex
 from shutil import copyfile
 import subprocess
@@ -146,6 +145,21 @@ def confirm(summary):
         raise ValueError(local('Setup cancelled.', 'Einrichtung abgebrochen.'))
 
 
+def pairing_key():
+    key = (BUNDLE / 'setup-key').read_text(encoding='ascii').strip()
+    if not re.fullmatch(r'[0-9a-f]{64}', key):
+        raise ValueError(local('Download a fresh installer from the Bridge.', 'Lade eine neue Installationsdatei aus der Bridge herunter.'))
+    return key
+
+
+def confirm_new_pairing(previous, proposed):
+    if previous and previous != proposed:
+        print(local('Connecting this Bridge replaces the previous pairing on this host.',
+                    'Die Verbindung mit dieser Bridge ersetzt die bisherige Kopplung auf diesem Host.'))
+        if prompt(local('Replace the pairing? [y/N]', 'Kopplung ersetzen? [j/N]')).lower() not in ('j', 'ja', 'y', 'yes'):
+            raise ValueError(local('Setup cancelled.', 'Einrichtung abgebrochen.'))
+
+
 def install_native(expected):
     def properties(service):
         return environment(run('systemctl', 'show', '-p', 'LoadState', '-p', 'User', '-p', 'WorkingDirectory', '-p', 'Environment', '-p', 'EnvironmentFiles', '--', service).splitlines())
@@ -199,8 +213,9 @@ def install_native(expected):
             break
     filename = directory / 'config.json'
     private_file(filename, json.dumps(config))
+    private_file(directory / 'key', pairing_key() + '\n')
     confirm(f'{service} · {data} · {expected}')
-    subprocess.run(['bash', str(BUNDLE / 'install.sh'), str(filename)], check=True)
+    subprocess.run(['bash', str(BUNDLE / 'install.sh'), str(filename)], env={**os.environ, 'SYMCON_Z2M_SETUP_LANGUAGE': LANGUAGE}, check=True)
 
 
 def compose_candidates(expected):
@@ -297,13 +312,14 @@ def install_compose(expected):
     config_dir.mkdir()
     config = build_config(settings, expected, read_text, config_dir)
     config['mode'] = 'compose'
+    key = pairing_key()
     confirm(f'{project} / {service} · {expected}')
     with deployment_lock(directory):
         mount_dir.mkdir(exist_ok=True)
         state_dir.mkdir(exist_ok=True)
         key_file = mount_dir / 'key'
-        if not key_file.exists():
-            private_file(key_file, token_hex(32) + '\n')
+        previous = key_file.read_text(encoding='ascii').strip() if key_file.exists() else ''
+        confirm_new_pairing(previous, key)
         for certificate in config_dir.iterdir():
             private_file(mount_dir / certificate.name, certificate.read_text(encoding='utf-8'))
         private_file(mount_dir / 'config.json', json.dumps(config))
@@ -315,10 +331,17 @@ def install_compose(expected):
         ]))
         private_file(directory / '.dockerignore', '*\n!Dockerfile\n!package.json\n!package-lock.json\n!native-update.cjs\n')
         private_file(directory / 'compose.json', json.dumps(compose))
-        subprocess.run(['docker', 'compose', '--project-name', name, '-f', 'compose.json', 'up', '--build', '--detach', '--force-recreate', 'maintenance'],
-                       cwd=directory, check=True)
-        print(local('Maintenance key for the Symcon Bridge:', 'Wartungsschlüssel für die Symcon-Bridge:'))
-        print(key_file.read_text(encoding='ascii').strip())
+        if previous != key:
+            private_file(key_file, key + '\n')
+        try:
+            subprocess.run(['docker', 'compose', '--project-name', name, '-f', 'compose.json', 'up', '--build', '--detach', '--force-recreate', 'maintenance'],
+                           cwd=directory, check=True)
+        except (OSError, subprocess.SubprocessError):
+            if previous and previous != key:
+                private_file(key_file, previous + '\n')
+            raise
+        print(local('Installation complete. Continue in the Symcon Bridge to verify the connection.',
+                    'Installation abgeschlossen. Fahre in der Symcon-Bridge mit der Verbindungsprüfung fort.'))
 
 
 def main():

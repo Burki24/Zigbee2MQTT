@@ -1157,7 +1157,6 @@
                             "type": "PopupButton",
                             "name": "MaintenanceSetupWizard",
                             "caption": "Set up maintenance",
-                            "onClick": "Z2M_UIResetMaintenanceSetup($id);",
                             "popup": {
                                 "caption": "Set up Zigbee2MQTT maintenance",
                                 "pages": [
@@ -1193,7 +1192,7 @@
                                             }
                                         ],
                                         "validate": "return Z2M_UIValidateMaintenanceSetup($id, $MaintenanceSetupMode);",
-                                        "nextPage": "return $MaintenanceSetupInstalled ? 'maintenancePair' : 'maintenanceInstall';"
+                                        "nextPage": "return Z2M_UIGetMaintenanceSetupNextPage($id, $MaintenanceSetupMode, $MaintenanceSetupInstalled);"
                                     },
                                     {
                                         "name": "maintenanceInstall",
@@ -1207,19 +1206,14 @@
                                         "items": [
                                             {
                                                 "type": "Label",
-                                                "caption": "Enter the maintenance key shown by the installer. If this Bridge already has the correct key saved, leave the field empty."
-                                            },
-                                            {
-                                                "type": "PasswordTextBox",
-                                                "name": "MaintenanceSetupKey",
-                                                "caption": "Linux host maintenance key"
+                                                "caption": "Click Next once the installer has finished. The Bridge checks the connection using its pairing key."
                                             },
                                             {
                                                 "type": "Label",
                                                 "caption": "Symcon saves the key for this Bridge after verifying the connection. The key can be included in Symcon backups."
                                             }
                                         ],
-                                        "validate": "return Z2M_UIConnectMaintenanceSetup($id, $MaintenanceSetupMode, $MaintenanceSetupKey ?? '');",
+                                        "validate": "return Z2M_UIConnectMaintenanceSetup($id, $MaintenanceSetupMode);",
                                         "nextPage": "return 'maintenanceDone';"
                                     },
                                     {

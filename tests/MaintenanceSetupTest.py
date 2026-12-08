@@ -64,6 +64,7 @@ class MaintenanceSetupTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as bundle, tempfile.TemporaryDirectory() as home:
             bundle = Path(bundle)
+            (bundle / 'setup-key').write_text('b' * 64 + '\n')
             for name in ('native-update.cjs', 'package.json', 'package-lock.json'):
                 (bundle / name).write_bytes((BUNDLE / name).read_bytes())
             with patch.object(setup, 'yaml', None), patch.object(setup, 'BUNDLE', bundle), patch.object(setup, 'run', side_effect=fake_cli), \
@@ -82,12 +83,15 @@ class MaintenanceSetupTest(unittest.TestCase):
             self.assertEqual('home/zigbee', config['baseTopic'])
             self.assertEqual('mqtt://mosquitto:1883', config['mqtt']['server'])
             self.assertEqual('test-token', config['mqtt']['password'])
-            self.assertRegex(output.call_args.args[0], r'^[0-9a-f]{64}$')
+            self.assertEqual('b' * 64 + '\n', (directory / 'config/key').read_text())
+            self.assertIn('Continue in the Symcon Bridge', output.call_args.args[0])
+            self.assertNotIn('b' * 64, str(output.call_args_list))
             self.assertNotIn('test-token', str(output.call_args_list))
 
     def test_native_setup_passes_detected_service_paths_to_the_existing_installer(self):
         with tempfile.TemporaryDirectory() as bundle:
             bundle = Path(bundle)
+            (bundle / 'setup-key').write_text('a' * 64 + '\n')
             app = bundle / 'nonstandard-app'
             data = app / 'network-data'
             data.mkdir(parents=True)
@@ -109,6 +113,7 @@ class MaintenanceSetupTest(unittest.TestCase):
                 arguments = install.call_args.args[0]
                 self.assertEqual(['bash', str(bundle / 'install.sh')], arguments[:2])
                 config = json.loads(Path(arguments[-1]).read_text())
+                self.assertEqual('a' * 64 + '\n', Path(arguments[-1]).with_name('key').read_text())
                 self.assertEqual(str(app), config['appDirectory'])
                 self.assertEqual(str(data), config['dataDirectory'])
                 self.assertEqual('zigbee2mqtt.service', config['service'])

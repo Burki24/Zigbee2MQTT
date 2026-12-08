@@ -16,6 +16,31 @@ listener=symcon-z2m-maintenance
 exec 9>/run/lock/symcon-z2m-maintenance.lock
 flock -n 9 || { echo 'A maintenance operation is already running.' >&2; exit 1; }
 
+requested_key=''
+previous_key=''
+if [[ $(dirname -- "$configuration") == "$bundle/setup-config" && -f $bundle/setup-config/key ]]; then
+    requested_key=$(<"$bundle/setup-config/key")
+    if [[ ! $requested_key =~ ^[a-f0-9]{64}$ ]]; then
+        echo 'Download a fresh installer from the Bridge.' >&2
+        exit 1
+    fi
+    if [[ -s $settings/key ]]; then
+        previous_key=$(<"$settings/key")
+    fi
+    if [[ -n $previous_key && $previous_key != "$requested_key" ]]; then
+        if [[ ${SYMCON_Z2M_SETUP_LANGUAGE:-en} == de ]]; then
+            prompt='Die bisherige Kopplung wird ersetzt. Kopplung ersetzen? [j/N] '
+        else
+            prompt='The previous pairing will be replaced. Replace the pairing? [y/N] '
+        fi
+        read -r -p "$prompt" answer || exit 1
+        case $answer in
+            j|J|ja|y|Y|yes) ;;
+            *) exit 1 ;;
+        esac
+    fi
+fi
+
 node -e 'if (Number(process.versions.node.split(".")[0]) < 22) process.exit(1)'
 python3 - "$configuration" "$bundle" <<'PY'
 import importlib.util
@@ -50,12 +75,6 @@ if [[ $(dirname -- "$configuration") == "$bundle/setup-config" ]]; then
 fi
 chown root:"$listener" "$settings/config.json"
 chmod 0640 "$settings/config.json"
-if [[ ! -s $settings/key ]]; then
-    python3 -c 'import secrets; print(secrets.token_hex(32))' >"$settings/key"
-fi
-chown root:"$listener" "$settings/key"
-chmod 0640 "$settings/key"
-
 release=$(mktemp -d "$program/releases/bootstrap-XXXXXXXX")
 chmod 0755 "$release"
 install -m 0644 "$bundle/native-update.cjs" "$bundle/worker.py" "$bundle/service_update.py" \
@@ -125,6 +144,26 @@ UNIT
 chmod 0644 /etc/systemd/system/symcon-z2m-maintenance.service /etc/systemd/system/symcon-z2m-worker.socket /etc/systemd/system/symcon-z2m-worker@.service
 systemctl daemon-reload
 systemctl enable symcon-z2m-maintenance.service
-systemctl restart symcon-z2m-maintenance.service
-printf 'Maintenance key for the Symcon bridge configured for this host:\n'
-cat "$settings/key"
+if [[ -n $requested_key ]]; then
+    install -o root -g "$listener" -m 0640 "$bundle/setup-config/key" "$settings/key.next"
+    mv -Tf -- "$settings/key.next" "$settings/key"
+elif [[ ! -s $settings/key ]]; then
+    python3 -c 'import secrets; print(secrets.token_hex(32))' >"$settings/key"
+fi
+chown root:"$listener" "$settings/key"
+chmod 0640 "$settings/key"
+if ! systemctl restart symcon-z2m-maintenance.service; then
+    if [[ -n $requested_key && -n $previous_key && $requested_key != "$previous_key" ]]; then
+        printf '%s\n' "$previous_key" >"$settings/key"
+        systemctl restart symcon-z2m-maintenance.service || true
+    fi
+    exit 1
+fi
+if [[ -z $requested_key ]]; then
+    printf 'Maintenance key for the Symcon bridge configured for this host:\n'
+    cat "$settings/key"
+elif [[ ${SYMCON_Z2M_SETUP_LANGUAGE:-en} == de ]]; then
+    printf '%s\n' 'Installation abgeschlossen. Fahre in der Symcon-Bridge mit der Verbindungsprüfung fort.'
+else
+    printf '%s\n' 'Installation complete. Continue in the Symcon Bridge to verify the connection.'
+fi

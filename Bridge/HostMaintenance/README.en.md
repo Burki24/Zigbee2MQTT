@@ -11,7 +11,7 @@ For guided setup, open **Bridge → Advanced administration → Zigbee2MQTT main
 - **Systemd:** The installer uses administrator permission to set up the existing maintenance service and prompts for any settings it cannot detect. One native installation per host can currently be managed this way.
 - **Docker Compose:** The installer finds running Zigbee2MQTT Compose services matching the base topic and starts a companion container on the existing application networks. The Bridge provides host status and Zigbee2MQTT data backup. Docker Compose manages container images and restores.
 
-Enter the displayed maintenance key under **Connect and verify**. Symcon saves it after a valid signed response from the selected installation type. Select **The maintenance service is already installed** to go straight to verification.
+The Bridge puts its pairing key in the installer. After running the installer, select **Next** under **Connect and verify**. Symcon saves the key after a valid signed response. Delete the installer after setup. If this Bridge is already paired or you have already run its installer, select **The maintenance service is already installed** to skip to verification. When connecting an older service to a new Bridge, the installer asks for confirmation before replacing the previous pairing.
 
 ### Native setup with an existing configuration file
 

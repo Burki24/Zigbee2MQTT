@@ -22,7 +22,7 @@ import sys
 
 directory = Path(sys.argv[1])
 payload = json.loads(base64.b64decode('__SETUP_PAYLOAD__', validate=True))
-for name in ('setup.py', 'install.sh', 'worker.py', 'service_update.py', 'native-update.cjs', 'package.json', 'package-lock.json'):
+for name in ('setup.py', 'install.sh', 'worker.py', 'service_update.py', 'native-update.cjs', 'package.json', 'package-lock.json', 'setup-key'):
     (directory / name).write_bytes(base64.b64decode(payload[name], validate=True))
 PY
 

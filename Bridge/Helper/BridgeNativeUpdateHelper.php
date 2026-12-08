@@ -9,6 +9,7 @@ declare(strict_types=1);
 trait BridgeNativeUpdateHelper
 {
     private const ATTRIBUTE_NATIVE_MAINTENANCE_KEY = 'NativeMaintenanceKey';
+    private const BUFFER_MAINTENANCE_SETUP = 'MaintenanceSetup';
     private const ATTRIBUTE_NATIVE_SERVICE_UPDATE_STATUS = 'NativeServiceUpdateStatus';
     private const NATIVE_UPDATE_TOPIC = '/bridge/symcon-native-update';
     private const MAINTENANCE_SETUP_MODES = ['native' => 'status', 'compose' => 'status-compose'];
@@ -88,6 +89,7 @@ trait BridgeNativeUpdateHelper
                 $this->ReadPropertyString(self::MQTT_BASE_TOPIC)
             )],
             ['type' => 'Label', 'caption' => $this->Translate('Download the installer and run it once on the Linux host where Zigbee2MQTT runs.')],
+            ['type' => 'Label', 'caption' => $this->Translate('The installer contains the pairing key for this Bridge. Delete the file after setup.')],
             ['type' => 'Label', 'caption' => $this->Translate($Mode === 'compose'
                 ? 'Run the installer as a user who can manage the Docker Compose installation.'
                 : 'The installer asks for administrator permission when it installs the Linux service.')],
@@ -110,9 +112,9 @@ trait BridgeNativeUpdateHelper
             ? '' : $this->Translate('Configure the MQTT connection and base topic of this Bridge first.');
     }
 
-    public function UIResetMaintenanceSetup(): void
+    public function UIGetMaintenanceSetupNextPage(string $Mode, bool $Installed): string
     {
-        $this->TryUpdateFormField('MaintenanceSetupKey', 'value', '');
+        return $Installed && $this->GetMaintenanceSetupKey($Mode) !== '' ? 'maintenancePair' : 'maintenanceInstall';
     }
 
     public function UIDownloadMaintenanceSetup(string $Mode): string
@@ -134,6 +136,25 @@ trait BridgeNativeUpdateHelper
         if ($template === false) {
             return $this->Translate('The maintenance installer is incomplete.');
         }
+        if (!$this->lock(self::BUFFER_MAINTENANCE_SETUP)) {
+            return $this->Translate('Open the maintenance setup assistant again to verify the connection.');
+        }
+        try {
+            $key = $this->GetMaintenanceSetupKey($Mode);
+            if ($key === '') {
+                $key = bin2hex(random_bytes(32));
+                $setup = $this->ReadMaintenanceSetup();
+                $setup[$Mode] = [
+                    'base'    => $this->ReadPropertyString(self::MQTT_BASE_TOPIC),
+                    'gateway' => $this->GetBridgeMqttGatewayID(),
+                    'key'     => $key
+                ];
+                $this->SetBuffer(self::BUFFER_MAINTENANCE_SETUP, json_encode($setup, JSON_THROW_ON_ERROR));
+            }
+        } finally {
+            $this->unlock(self::BUFFER_MAINTENANCE_SETUP);
+        }
+        $files['setup-key'] = base64_encode($key . "\n");
         $script = strtr(str_replace("\r\n", "\n", $template), [
             '__SETUP_MODE__'     => $Mode,
             '__SETUP_TOPIC__'    => base64_encode($this->ReadPropertyString(self::MQTT_BASE_TOPIC)),
@@ -143,7 +164,7 @@ trait BridgeNativeUpdateHelper
         return 'data:text/plain;base64,' . base64_encode($script);
     }
 
-    public function UIConnectMaintenanceSetup(string $Mode, string $Key): string
+    public function UIConnectMaintenanceSetup(string $Mode): string
     {
         $error = $this->UIValidateMaintenanceSetup($Mode);
         if ($error !== '') {
@@ -154,18 +175,31 @@ trait BridgeNativeUpdateHelper
         }
         $base = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
         $gateway = $this->GetBridgeMqttGatewayID();
-        $key = $this->ResolveNativeMaintenanceKey($Key);
+        $key = $this->GetMaintenanceSetupKey($Mode);
+        if ($key === '') {
+            return $this->Translate('Go back, download the installer for this Bridge and run it on the Zigbee2MQTT host.');
+        }
         $response = $this->CheckNativeHost($key, $base, self::MAINTENANCE_SETUP_MODES[$Mode]);
         if (is_string($response)) {
-            return $response;
+            return $this->Translate('No verified response. Check whether the maintenance service is running. For a first setup, run the installer downloaded from this Bridge.');
         }
         if (!in_array($response['status'], ['running', 'stopped'], true) || $response['installed'] === '') {
             return $this->Translate('The maintenance service responded, but Zigbee2MQTT was not identified. Start Zigbee2MQTT and check the selected installation.');
         }
-        if ($base !== $this->ReadPropertyString(self::MQTT_BASE_TOPIC) || $gateway !== $this->GetBridgeMqttGatewayID()) {
-            return $this->Translate('The MQTT connection changed. Open the setup assistant again.');
+        if (!$this->lock(self::BUFFER_MAINTENANCE_SETUP)) {
+            return $this->Translate('Open the maintenance setup assistant again to verify the connection.');
         }
-        $this->SaveMaintenanceConnection($key, $base, $gateway, $Mode);
+        try {
+            if ($key !== $this->GetMaintenanceSetupKey($Mode) || $base !== $this->ReadPropertyString(self::MQTT_BASE_TOPIC) || $gateway !== $this->GetBridgeMqttGatewayID()) {
+                return $this->Translate('The MQTT connection changed. Open the setup assistant again.');
+            }
+            $this->SaveMaintenanceConnection($key, $base, $gateway, $Mode);
+            $setup = $this->ReadMaintenanceSetup();
+            unset($setup[$Mode]);
+            $this->SetBuffer(self::BUFFER_MAINTENANCE_SETUP, json_encode($setup, JSON_THROW_ON_ERROR));
+        } finally {
+            $this->unlock(self::BUFFER_MAINTENANCE_SETUP);
+        }
         $this->SetNativeMaintenanceStatus(sprintf($this->Translate('Maintenance service connected. Zigbee2MQTT %s was identified.'), $response['installed']));
         return '';
     }
@@ -186,6 +220,7 @@ trait BridgeNativeUpdateHelper
     public function UIForgetNativeHostKey(): void
     {
         $this->WriteAttributeArray(self::ATTRIBUTE_NATIVE_MAINTENANCE_KEY, []);
+        $this->SetBuffer(self::BUFFER_MAINTENANCE_SETUP, '');
         $this->NativeMaintenanceOffer = [];
         $this->RefreshNativeMaintenanceKeyFields();
         $this->TryUpdateFormField('NativeHostStatusResult', 'visible', false);
@@ -367,6 +402,23 @@ trait BridgeNativeUpdateHelper
     {
         $saved = $this->ReadAttributeArray(self::ATTRIBUTE_NATIVE_MAINTENANCE_KEY);
         return ($saved['mode'] ?? '') === 'compose' && $this->ReadNativeMaintenanceKey() !== '' ? 'compose' : 'native';
+    }
+
+    private function ReadMaintenanceSetup(): array
+    {
+        $setup = json_decode($this->GetBuffer(self::BUFFER_MAINTENANCE_SETUP), true);
+        return \is_array($setup) ? $setup : [];
+    }
+
+    private function GetMaintenanceSetupKey(string $mode): string
+    {
+        if ($mode === $this->ReadMaintenanceMode() && ($saved = $this->ReadNativeMaintenanceKey()) !== '') {
+            return $saved;
+        }
+        $setup = $this->ReadMaintenanceSetup()[$mode] ?? [];
+        return ($setup['base'] ?? null) === $this->ReadPropertyString(self::MQTT_BASE_TOPIC)
+            && ($setup['gateway'] ?? null) === $this->GetBridgeMqttGatewayID()
+            && \is_string($setup['key'] ?? null) && $this->IsNativeUpdateKey($setup['key']) ? $setup['key'] : '';
     }
 
     private function SaveMaintenanceConnection(string $key, string $base, int $gateway, string $mode): void

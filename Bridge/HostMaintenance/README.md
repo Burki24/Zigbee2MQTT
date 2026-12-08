@@ -11,7 +11,7 @@ Für die geführte Ersteinrichtung öffne **Bridge → Erweiterte Administration
 - **Systemd:** Der Installer richtet den vorhandenen Wartungsdienst mit Administratorrechten ein. Er liest die üblichen Einstellungen aus der Zigbee2MQTT-Konfiguration und fragt bei Bedarf nach abweichenden Angaben. Pro Host kann aktuell eine native Installation auf diese Weise verwaltet werden.
 - **Docker Compose:** Der Installer sucht laufende Zigbee2MQTT-Compose-Dienste mit passendem Basistopic. Er startet einen separaten Begleitcontainer in den vorhandenen Anwendungsnetzen. Dort stehen Hoststatus und die Zigbee2MQTT-Datensicherung über die Bridge zur Verfügung. Container-Images und deren Wiederherstellung werden weiter in Docker Compose verwaltet.
 
-Gib den angezeigten Wartungsschlüssel im Schritt **Verbinden und prüfen** ein. Symcon speichert ihn erst nach einer gültigen signierten Antwort zum ausgewählten Installationsprofil. Wenn der Dienst bereits installiert ist, kannst du die Installationsseite über **Der Wartungsdienst ist bereits installiert** überspringen.
+Die Bridge legt ihren Kopplungsschlüssel in die Installationsdatei. Nach dem Ausführen der Datei klicke in **Verbinden und prüfen** auf **Weiter**. Symcon speichert den Schlüssel erst nach einer gültigen signierten Antwort. Lösche die Installationsdatei nach der Einrichtung. Ist die Bridge bereits gekoppelt oder wurde die Installationsdatei bereits ausgeführt, lässt sich die Installationsseite über **Der Wartungsdienst ist bereits installiert** überspringen. Beim Verbinden eines älteren Dienstes mit einer neuen Bridge fordert die Installationsdatei eine ausdrückliche Bestätigung, bevor sie die bisherige Kopplung ersetzt.
 
 ### Native Installation mit einer vorhandenen Konfigurationsdatei
 
