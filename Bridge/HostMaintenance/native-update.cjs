@@ -1,0 +1,230 @@
+'use strict';
+
+const {createHmac, timingSafeEqual} = require('node:crypto');
+const {closeSync, openSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync} = require('node:fs');
+const net = require('node:net');
+const path = require('node:path');
+
+const releaseURL = 'https://api.github.com/repos/Koenkk/zigbee2mqtt/releases/latest';
+const devURL = 'https://api.github.com/repos/Koenkk/zigbee2mqtt/branches/dev';
+const socketPath = '/run/symcon-z2m-worker.sock';
+const versionPattern = /^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}(?![\s\S])/;
+const devVersionPattern = /^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}-dev(?![\s\S])/;
+const commitPattern = /^[a-f0-9]{40}(?![\s\S])/;
+const restorePattern = /^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}@[a-f0-9]{32}(?![\s\S])/;
+const checkActions = new Set(['status', 'check', 'check-dev', 'check-restore']);
+const applyTargets = new Map([['apply', versionPattern], ['apply-dev', commitPattern], ['apply-restore', restorePattern]]);
+const finalStatuses = new Set(['updated', 'rolled-back', 'rollback-failed', 'busy', 'failed']);
+const baseTopicPattern = /^[^$\r\n/+#\x00][^\r\n/+#\x00]*(?:\/[^\r\n/+#\x00]+)*(?![\s\S])/;
+
+function sign(key, fields) {
+    return createHmac('sha256', key).update(fields.join('\n')).digest('hex');
+}
+
+function authenticate(key, base, action, request, now = Math.floor(Date.now() / 1000)) {
+    if (!request
+        || typeof request.id !== 'string' || request.id.length !== 32 || !/^[a-f0-9]{32}$/.test(request.id)
+        || !Number.isSafeInteger(request.expires) || request.expires < now || request.expires > now + 120
+        || typeof request.target !== 'string'
+        || !(checkActions.has(action) ? request.target === '' : applyTargets.get(action)?.test(request.target))
+        || typeof request.signature !== 'string' || request.signature.length !== 64 || !/^[a-f0-9]{64}$/.test(request.signature)) {
+        return false;
+    }
+    const expected = sign(key, ['request', base, action, request.id, request.expires, request.target]);
+    return timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(request.signature, 'hex'));
+}
+
+function compareVersions(left, right) {
+    const first = left.split('.').map(Number);
+    const second = right.split('.').map(Number);
+    for (let index = 0; index < 3; index++) {
+        if (first[index] !== second[index]) {
+            return first[index] - second[index];
+        }
+    }
+    return 0;
+}
+
+async function fetchUpstream(url) {
+    const response = await fetch(url, {
+        headers: {Accept: 'application/vnd.github+json', 'User-Agent': 'Symcon-Zigbee2MQTT-Maintenance'},
+        redirect: 'error',
+        signal: AbortSignal.timeout(5000)
+    });
+    if (!response.ok) {
+        throw new Error('Zigbee2MQTT upstream lookup failed');
+    }
+    return response.json();
+}
+
+async function latestStable() {
+    const release = await fetchUpstream(releaseURL);
+    if (release.draft !== false || release.prerelease !== false
+        || typeof release.tag_name !== 'string' || !versionPattern.test(release.tag_name)) {
+        throw new Error('Invalid stable release');
+    }
+    return release.tag_name;
+}
+
+async function checkTarget(action, {installed, stableBackup, running}) {
+    if (action === 'status') return [running ? 'running' : 'stopped', ''];
+    if (action === 'check-restore') {
+        return restorePattern.test(stableBackup) ? ['available', stableBackup] : ['no-restore', ''];
+    }
+    if (!versionPattern.test(installed)) return ['wrong-channel', ''];
+    if (action === 'check-dev') {
+        const branch = await fetchUpstream(devURL);
+        if (branch.name !== 'dev' || typeof branch.commit?.sha !== 'string' || !commitPattern.test(branch.commit.sha)) {
+            throw new Error('Invalid Zigbee2MQTT Dev branch');
+        }
+        return ['available', branch.commit.sha];
+    }
+    const latest = await latestStable();
+    return [compareVersions(latest, installed) > 0 ? 'available' : 'current', latest];
+}
+
+function callWorker(action, target = '') {
+    return new Promise((resolve, reject) => {
+        const socket = net.connect(socketPath);
+        let result = '';
+        socket.setEncoding('utf8');
+        socket.setTimeout(action === 'inspect' ? 2500 : 1_680_000, () => socket.destroy(new Error('Host worker timed out')));
+        socket.on('connect', () => socket.write(JSON.stringify({action, target}) + '\n'));
+        socket.on('data', chunk => {
+            result += chunk;
+            if (result.length > 1024) socket.destroy(new Error('Invalid host worker response'));
+            if (!result.includes('\n')) return;
+            try {
+                resolve(JSON.parse(result));
+            } catch (error) {
+                reject(error);
+            }
+            socket.destroy();
+        });
+        socket.on('error', reject);
+        socket.on('close', () => reject(new Error('Host worker disconnected')));
+    });
+}
+
+function readMqttConfig(config) {
+    if (typeof config?.baseTopic !== 'string' || !baseTopicPattern.test(config.baseTopic)) {
+        throw new Error('Invalid maintenance MQTT base topic');
+    }
+    const mqtt = config.mqtt ?? {};
+    const server = new URL(mqtt.server);
+    if (!['mqtt:', 'mqtts:'].includes(server.protocol) || server.username || server.password
+        || !server.hostname || (server.pathname && server.pathname !== '/') || server.search || server.hash
+        || ![3, 5].includes(mqtt.version ?? 3)) {
+        throw new Error('Invalid maintenance MQTT server or protocol');
+    }
+    const options = {clean: true, username: mqtt.username, password: mqtt.password, protocolVersion: mqtt.version === 5 ? 5 : 4};
+    for (const option of ['ca', 'key', 'cert']) {
+        if (mqtt[option]) options[option] = readFileSync(path.resolve('/etc/symcon-z2m-maintenance', mqtt[option]));
+    }
+    return {base: config.baseTopic, server: mqtt.server, options};
+}
+
+function rememberRequest(stateDirectory, request) {
+    const now = Math.floor(Date.now() / 1000);
+    for (const name of readdirSync(stateDirectory)) {
+        const expiry = /^request-(\d{10})-[a-f0-9]{32}$/.exec(name);
+        if (expiry && Number(expiry[1]) < now) unlinkSync(path.join(stateDirectory, name));
+    }
+    try {
+        closeSync(openSync(path.join(stateDirectory, 'request-' + request.expires + '-' + request.id), 'wx', 0o600));
+        return true;
+    } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+        return false;
+    }
+}
+
+function main() {
+    const configDirectory = process.argv[2] ?? '/etc/symcon-z2m-maintenance';
+    const key = readFileSync(path.join(configDirectory, 'key'), 'utf8').trim();
+    const stateDirectory = process.env.STATE_DIRECTORY;
+    if (!/^[a-f0-9]{64}$/.test(key) || !stateDirectory) {
+        throw new Error('Missing native maintenance configuration');
+    }
+    const config = JSON.parse(readFileSync(path.join(configDirectory, 'config.json'), 'utf8'));
+    const {base, server, options} = readMqttConfig(config);
+    const client = require('mqtt').connect(server, options);
+    const topic = base + '/bridge/symcon-native-update';
+    const infoTopic = base + '/bridge/info';
+    const stateTopic = base + '/bridge/state';
+    const requestTopics = [...checkActions, ...applyTargets.keys()].map(action => topic + '/request/' + action);
+    let updating = false;
+    const health = {};
+    client.on('connect', () => client.subscribe([...requestTopics, infoTopic, stateTopic]));
+    client.on('error', () => process.stderr.write('The native maintenance listener could not connect to MQTT.\n'));
+
+    function reply(action, request, status, installed = '', target = request.target) {
+        const response = {id: request.id, status, installed, target};
+        const secret = checkActions.has(action) ? key : sign(key, ['reply', base, action, request.id]);
+        response.signature = sign(secret, ['response', base, action, response.id, status, installed, target]);
+        if (checkActions.has(action)) response.transaction = request.transaction;
+        client.publish(topic + '/response/' + action, JSON.stringify(response), {qos: 1, retain: false});
+    }
+
+    client.on('message', async (receivedTopic, payload, packet) => {
+        if (packet.retain) return;
+        try {
+            if (receivedTopic === infoTopic || receivedTopic === stateTopic) {
+                const state = JSON.parse(payload);
+                const now = Date.now();
+                if (receivedTopic === infoTopic && typeof state.version === 'string') {
+                    health.info = {version: state.version, at: now};
+                } else if (receivedTopic === stateTopic && ['online', 'offline'].includes(state.state)) {
+                    health.state = {value: state.state, at: now};
+                }
+                const file = path.join(stateDirectory, 'health.json');
+                writeFileSync(file + '.tmp', JSON.stringify(health), {mode: 0o600});
+                renameSync(file + '.tmp', file);
+                return;
+            }
+            if (payload.length > 1024 || !receivedTopic.startsWith(topic + '/request/')) return;
+            const action = receivedTopic.slice((topic + '/request/').length);
+            const request = JSON.parse(payload);
+            if (!authenticate(key, base, action, request) || (checkActions.has(action) && !Number.isSafeInteger(request.transaction))) return;
+
+            if (checkActions.has(action)) {
+                if (updating && action !== 'status') {
+                    reply(action, request, 'busy');
+                    return;
+                }
+                try {
+                    const host = await callWorker('inspect');
+                    const [status, target] = await checkTarget(action, host);
+                    reply(action, request, status, host.installed, target);
+                } catch {
+                    reply(action, request, 'failed');
+                }
+                return;
+            }
+            if (!rememberRequest(stateDirectory, request)) return;
+            if (updating) {
+                reply(action, request, 'busy');
+                return;
+            }
+
+            updating = true;
+            try {
+                reply(action, request, 'running');
+                const result = await callWorker(action, request.target);
+                reply(action, request, finalStatuses.has(result.status) ? result.status : 'failed', result.installed);
+            } catch {
+                reply(action, request, 'failed');
+            } finally {
+                updating = false;
+            }
+        } catch {
+            // Invalid or stale input has no effect on the managed installation.
+        }
+    });
+}
+
+if (require.main === module) {
+    main();
+}
+
+module.exports = {authenticate, compareVersions, readMqttConfig, sign};

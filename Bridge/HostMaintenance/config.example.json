@@ -1,0 +1,13 @@
+{
+    "service": "zigbee2mqtt.service",
+    "appDirectory": "/opt/zigbee2mqtt",
+    "dataDirectory": "/opt/zigbee2mqtt/data",
+    "nodeBinDirectory": "/usr/bin",
+    "baseTopic": "Z2M-2",
+    "mqtt": {
+        "server": "mqtt://broker.example:1883",
+        "version": 3,
+        "username": "zigbee2mqtt-maintenance",
+        "password": ""
+    }
+}

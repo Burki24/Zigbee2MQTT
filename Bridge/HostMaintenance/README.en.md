@@ -1,0 +1,26 @@
+# Native Zigbee2MQTT host maintenance
+
+[Deutsch](README.md)
+
+The maintenance service runs alongside Zigbee2MQTT on a Linux host with systemd. Symcon reaches it through the MQTT broker configured for the corresponding Bridge. Each managed host uses its own MQTT base topic and maintenance key.
+
+## Setup
+
+1. On the Zigbee2MQTT host, run `systemctl show -p User -p WorkingDirectory zigbee2mqtt.service` to find the service user and application directory. Zigbee2MQTT must run as an unprivileged user. The parents of the application directory and of a separate data directory must be under root control.
+2. Copy `Bridge/HostMaintenance` to the Zigbee2MQTT host. Copy `config.example.json` to a private local file and set the service name, application and data directories, MQTT base topic, and broker connection. Native installations typically use a `data` subdirectory or the path set through `ZIGBEE2MQTT_DATA`. Set `nodeBinDirectory` to the directory containing Node.js and Corepack for the build. Keep it outside the managed application and data directories.
+3. On the host, run `sudo bash install.sh /path/to/maintenance-config.json` from the copied directory. The host needs system-wide Node.js 22 or later and npm for the maintenance listener, plus Git, Python 3, Corepack, and the build prerequisites of the target Zigbee2MQTT release.
+4. In the corresponding Symcon Bridge, open **Advanced administration → Zigbee2MQTT maintenance → Native Linux host maintenance** and select **Check Zigbee2MQTT host**. Enter the key generated on that host. The Bridge displays the reported version and service status for its base topic. Repeat setup separately for each Pi.
+
+Set `version: 3` for MQTT 3.1.1 or `version: 5` for MQTT 5. Use `mqtts://` for TLS. The MQTT configuration can specify `ca`, `cert`, and `key` files. Relative paths resolve inside `/etc/symcon-z2m-maintenance`, and the service user needs read access to these files. MQTT credentials and the maintenance key are kept on the host. Enter the maintenance key in Symcon for each operation.
+
+When using broker ACLs, the listener needs read access to `<base topic>/bridge/info`, `<base topic>/bridge/state`, and `<base topic>/bridge/symcon-native-update/request/+`, and write access to `<base topic>/bridge/symcon-native-update/response/+`. Symcon needs write access to the request topics and read access to the responses. The hosts use synchronised clocks to identify expired requests.
+
+## Maintenance
+
+- **Stable update** checks the latest official Stable release.
+- **Switch to Dev** displays the exact commit before confirmation and preserves the previous Stable application and its data.
+- **Restore Stable** restores the saved application and data and keeps a separate snapshot of the Dev data.
+
+The Bridge shows the base topic and the target before each operation. The host builds the candidate before stopping Zigbee2MQTT. It reports success after fresh MQTT messages confirm that the expected version is online. If startup fails, the worker restores the previous application and data. A file switch interrupted partway is rolled back at the start of the next maintenance operation. Remote maintenance requires a reachable host and broker.
+
+Snapshots are stored in `.<application directory name>-symcon-maintenance` alongside the application. Provide space for another installation and a copy of the data. Setting up the maintenance service leaves the running Zigbee2MQTT process in place. Check `journalctl -u symcon-z2m-maintenance.service -u 'symcon-z2m-worker@*'` for status and errors. [Official Linux installation guide](https://www.zigbee2mqtt.io/guide/installation/01_linux.html)

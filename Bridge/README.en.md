@@ -100,7 +100,7 @@ The Bridge never deletes another instance's variables. Deletion is local, requir
 
 **Advanced administration → Zigbee2MQTT maintenance → Create backup file** requests a ZIP backup of Zigbee2MQTT's data and stores it in `IPSZigbee2MQTT/backups` in the private Symcon data directory. Applying the bridge configuration moves existing module backups from `user/IPSZigbee2MQTT/backups`. The bridge keeps both files if their names collide and leaves a source file in place if the move fails. The popup shows the absolute destination path. Large backups may take up to five minutes. Temporary file-based processing avoids returning a large Base64 value through Symcon's output buffer. Create a separate full Symcon backup before a module migration.
 
-Existing native Zigbee2MQTT installations and their data are preserved when the module is updated. Manage version updates, channel switches and restores on the Linux host. [Zigbee2MQTT installation documentation](https://www.zigbee2mqtt.io/guide/installation/)
+Native Linux installations with systemd can use optional host maintenance. A separate service on the Zigbee2MQTT host provides a status check, Stable updates, switching to Dev, and restoring Stable with its saved data. The Bridge reaches the service over MQTT on local or remote hosts. [Host maintenance setup](HostMaintenance/README.en.md)
 
 ### Install codes
 

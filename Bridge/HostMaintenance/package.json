@@ -1,0 +1,11 @@
+{
+    "name": "symcon-zigbee2mqtt-host-maintenance",
+    "version": "1.0.0",
+    "private": true,
+    "engines": {
+        "node": ">=22"
+    },
+    "dependencies": {
+        "mqtt": "5.17.0"
+    }
+}
