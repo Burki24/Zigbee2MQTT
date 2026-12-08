@@ -4,24 +4,31 @@
     const element = id => document.getElementById(id);
     const text = value => typeof translate === 'function' ? translate(value) : value;
     const plan = element('plan');
+    const surface = element('planSurface');
+    const status = element('status');
     const zoneCaption = element('zoneCaption');
     const canvas = plan.querySelector('canvas');
     const ctx = canvas.getContext('2d');
     const {columns, rows, encode, decode, cellsBetween, fitRoom, roomTransform, snapDirection} = FP400Grid;
     const size = canvas.width / columns;
     const initial = JSON.parse(element('initialState').textContent);
-    const labels = {
+    const statusMessages = {
         busy: 'Another zone command is in progress.',
+        context_changed: 'The device or floor plan changed. Reopen this view.',
+        floor_plan_unavailable: 'The selected floor plan could not be loaded.',
         invalid: 'The zone or command is invalid.',
         invalid_placement: 'Check the room dimensions or scale and choose distinct positioning points.',
         offline: 'The MQTT connection is offline.',
         positioned: 'Sensor position saved.',
+        read_first: 'Read the zones to start editing.',
         refresh: 'The zones changed. Read the zones again.',
         reported: 'Zone state reported by Zigbee2MQTT.',
+        select_device: 'Select an FP400 with native zone support in the instance configuration.',
         send_failed: 'The MQTT command could not be sent.',
         unavailable: 'The configured FP400 is unavailable.',
         unconfirmed: 'No matching zone state was reported. Read the zones again before editing.',
-        unchanged: 'The zone already matches the reported state.'
+        unchanged: 'The zone already matches the reported state.',
+        waiting: 'Waiting for Zigbee2MQTT…'
     };
     const mountingNames = {wall: 'Wall mounting', ceiling: 'Ceiling mounting', left_corner: 'Left corner', right_corner: 'Right corner'};
     let state = initial;
@@ -46,6 +53,13 @@
         control.textContent = text(control.dataset.label);
     }
     document.documentElement.lang = initial.language || 'en';
+    // Overlap the possible messages in one grid cell to reserve the tallest localized layout at any width.
+    for (const message of Object.values(statusMessages)) {
+        const probe = document.createElement('span');
+        probe.setAttribute('aria-hidden', 'true');
+        probe.textContent = text(message);
+        status.parentElement.append(probe);
+    }
 
     const zoneByID = id => state.zones?.find(zone => zone.zone_id === id);
     const defaultZoneLabel = id => text('Zone') + ' ' + id;
@@ -149,14 +163,14 @@
         const editing = !locked && state.revision !== null && positioning === null && !removal;
         const edited = dirty();
         const zone = zoneByID(selected);
-        let hint = labels[state.status] || '';
-        if (contextChanged) hint = 'The device or floor plan changed. Reopen this view.';
-        else if (!state.scope) hint = 'Select an FP400 with native zone support in the instance configuration.';
-        else if (locked) hint = 'Waiting for Zigbee2MQTT…';
-        else if (!hint && state.revision === null) hint = 'Read the zones to start editing.';
-        else if (!hint && state.media && !floorPlan && !floorPlanLoading) hint = 'The selected floor plan could not be loaded.';
-        element('status').hidden = !hint;
-        element('status').textContent = text(hint);
+        let message = statusMessages[state.status];
+        if (contextChanged) message = statusMessages.context_changed;
+        else if (!state.scope) message = statusMessages.select_device;
+        else if (locked) message = statusMessages.waiting;
+        else if (!message && state.revision === null) message = statusMessages.read_first;
+        else if (!message && state.media && !floorPlan && !floorPlanLoading) message = statusMessages.floor_plan_unavailable;
+        const notice = message ? text(message) : '';
+        if (status.textContent !== notice) status.textContent = notice;
         element('device').textContent = state.device || text('FP400 zone editor');
         element('read').disabled = locked || positioning !== null || edited;
         plan.disabled = !editing && (positioning === null || locked);
@@ -253,7 +267,7 @@
         const activeCells = gesture?.preview ?? cells;
         // Crop only the empty vertical space around the room. Keep the canvas coordinates used for editing.
         const height = scene ? Math.min(canvas.height, Math.max(canvas.width * 2 / 3, scene.room.height + 32)) : canvas.height;
-        plan.style.aspectRatio = `${canvas.width} / ${height}`;
+        surface.style.setProperty('--plan-aspect', canvas.width / height);
         let captionPoint = null;
         if (scene) drawRoom(scene, ink);
         if (!scene || scene.transform) {
@@ -391,11 +405,11 @@
     }
 
     function positionZoneCaption(point) {
-        const width = plan.clientWidth;
+        const width = surface.clientWidth;
         zoneCaption.hidden = !point || !width;
         if (zoneCaption.hidden) return;
         zoneCaption.textContent = element('label').value.trim() || zoneLabel(selected);
-        const height = plan.clientHeight;
+        const height = surface.clientHeight;
         const scale = width / canvas.width;
         const left = point.x * scale - zoneCaption.offsetWidth / 2;
         const top = point.y * scale + (height - canvas.height * scale) / 2 - zoneCaption.offsetHeight / 2;
@@ -520,6 +534,8 @@
 
     plan.addEventListener('pointerdown', event => {
         if (!event.isPrimary || event.button !== 0 || plan.disabled) return;
+        const {left, top, right, bottom} = surface.getBoundingClientRect();
+        if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) return;
         if (positioning !== null) {
             startPositionPointer(event);
             return;
@@ -747,7 +763,7 @@
     }
     resetDraft();
     render();
-    if (typeof ResizeObserver === 'function') new ResizeObserver(redraw).observe(plan);
+    if (typeof ResizeObserver === 'function') new ResizeObserver(redraw).observe(surface);
     // A tile opened during a write resumes observing the operation without publishing another command.
     if (state.pending) send('GetZoneEditorState', {});
 })();

@@ -7,21 +7,29 @@
     <style>
         * { box-sizing: border-box; }
         body {
+            --tile-header: 58px;
+            --editor-padding: 14px;
+            container: tile / inline-size;
             margin: 0;
-            padding: 58px 14px 14px;
+            padding: var(--tile-header) var(--editor-padding) var(--editor-padding);
             font-size: 14px;
         }
         .editor {
             --editor-surface: color-mix(in srgb, currentColor 5%, transparent);
             --editor-accent: var(--z2m-accent, color-mix(in srgb, #1974c9 62%, currentColor));
             --editor-selection: color-mix(in srgb, var(--editor-accent) 15%, transparent);
-            container: editor / inline-size;
-            max-width: 74rem;
-            margin: auto;
         }
-        .top { display: flex; justify-content: space-between; gap: .75rem; align-items: center; flex-wrap: wrap; }
-        .editor h1 { font-size: 1.15rem; margin: 0; font-weight: 500; }
-        .status { margin: .65rem 0 0; }
+        .top {
+            display: grid;
+            grid-template: "device status read" auto / fit-content(26%) minmax(0, 1fr) max-content;
+            align-items: center;
+            gap: .3rem .75rem;
+        }
+        .editor h1 { grid-area: device; font-size: 1.15rem; margin: 0; font-weight: 500; overflow-wrap: anywhere; }
+        #read { grid-area: read; }
+        .status-slot { grid-area: status; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; }
+        .status-slot > * { grid-area: 1 / 1; margin: 0; overflow-wrap: anywhere; }
+        .status-slot > span { visibility: hidden; }
         .layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(12rem, 27%, 16rem); gap: 12px; align-items: start; margin-top: .75rem; }
         .controls, .field { display: grid; align-content: start; gap: .45rem; min-width: 0; }
         .panel, .map { border: 1px solid var(--line); border-radius: 10px; background: var(--editor-surface); }
@@ -53,10 +61,9 @@
         .map { min-width: 0; margin: 0; }
         .map-toolbar { min-height: 2.9rem; padding: .4rem .6rem; border-bottom: 1px solid var(--line); }
         #plan {
-            position: relative;
-            display: block;
+            display: grid;
+            place-items: center;
             width: 100%;
-            aspect-ratio: 4 / 5;
             padding: 0;
             overflow: hidden;
             border: 0;
@@ -67,6 +74,7 @@
         #plan:enabled { cursor: crosshair; }
         #plan:disabled { opacity: 1; cursor: default; }
         #plan:focus-visible { outline-offset: -3px; }
+        #planSurface { position: relative; display: block; width: 100%; aspect-ratio: var(--plan-aspect, .8); overflow: hidden; }
         canvas { position: absolute; top: 50%; left: 0; width: 100%; height: auto; transform: translateY(-50%); }
         #zoneCaption {
             position: absolute;
@@ -107,11 +115,27 @@
         [hidden] { display: none !important; }
         .actions { margin-top: .75rem; justify-content: end; }
         #write, #savePlacement { font-weight: 500; border-color: var(--editor-accent); background: var(--editor-selection); }
-        #status, #placementHint, #reportedMounting { overflow-wrap: anywhere; }
+        #placementHint, #reportedMounting { overflow-wrap: anywhere; }
         #placementControls, #roomDimensions, #referenceScale { display: grid; gap: .45rem; }
         #roomDimensions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         #placementHint, #reportedMounting { margin: 0; }
-        @container editor (max-width: 41rem) {
+        @container tile (width > 41rem) {
+            .editor {
+                display: grid;
+                grid-template-rows: auto minmax(0, 1fr) auto;
+                gap: .75rem;
+                block-size: calc(100dvh - var(--tile-header) - var(--editor-padding));
+                min-block-size: 28rem;
+            }
+            .layout { align-items: stretch; margin: 0; }
+            .map { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; }
+            .controls { overflow-y: auto; scrollbar-gutter: stable; }
+            #plan { container-type: size; min-height: 0; }
+            #planSurface { width: min(100%, calc(100cqh * var(--plan-aspect, .8))); }
+            .actions { margin: 0; }
+        }
+        @container tile (max-width: 41rem) {
+            .top { grid-template: "device read" auto "status status" auto / minmax(0, 1fr) max-content; }
             .layout { grid-template-columns: minmax(0, 1fr); gap: 8px; }
             #zoneDetails { grid-template-columns: repeat(2, minmax(0, 1fr)); }
             #zoneDetails h2, #zoneDetails .check { grid-column: 1 / -1; }
@@ -125,9 +149,11 @@
     <main class="editor">
         <header class="top">
             <h1 id="device" data-label="FP400 zone editor"></h1>
+            <div class="status-slot">
+                <p id="status" role="status"></p>
+            </div>
             <button type="button" id="read" data-label="Read zones"></button>
         </header>
-        <p id="status" class="status" role="status" hidden></p>
         <div class="layout">
             <figure class="map">
                 <div class="map-toolbar">
@@ -135,8 +161,10 @@
                     <button type="button" id="position" data-label="Position sensor"></button>
                 </div>
                 <button type="button" id="plan" aria-label="Zone grid">
-                    <canvas width="480" height="600" aria-hidden="true"></canvas>
-                    <span id="zoneCaption" aria-hidden="true" hidden></span>
+                    <span id="planSurface">
+                        <canvas width="480" height="600" aria-hidden="true"></canvas>
+                        <span id="zoneCaption" aria-hidden="true" hidden></span>
+                    </span>
                 </button>
                 <figcaption id="mapCaption" data-label="FP400 ↑ · 8 m × 10 m · 50 cm per cell"></figcaption>
             </figure>
