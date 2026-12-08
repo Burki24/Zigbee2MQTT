@@ -12,6 +12,7 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 ## 7.0 compared with dev_V6
 
 - Discovery exports the Docker configuration for Zigbee2MQTT without MQTT credentials. For native systemd installations, a separate Zigbee2MQTT host service enables status checks, Stable and Dev updates, switching to Dev, and restoring Stable from the Symcon Bridge. If a Dev update fails to start, the host restores the previous local Dev build and data.
+- After one-time setup, the Bridge can also update the maintenance service itself. The Bridge shows the outcome. The host reactivates the previous service version if the update fails to start.
 - Targeted routing-table requests show MQTT 5 broker rejections with their reason codes. Accepted requests still wait for the router to respond.
 - With a current MQTT 5 Client, the Bridge displays broker limits and warns when the configured QoS exceeds the broker maximum.
 - Discovery finds Zigbee2MQTT installations through an existing MQTT 5 Client connection when the client subscribes to their online states.

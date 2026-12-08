@@ -401,7 +401,24 @@
             "Host for this bridge: %s (%s).": "Host für diese Bridge: %s (%s).",
             "Zigbee2MQTT %s on %s (%s) is running.": "Zigbee2MQTT %s auf %s (%s) läuft.",
             "Zigbee2MQTT %s on %s (%s) is stopped.": "Zigbee2MQTT %s auf %s (%s) ist gestoppt.",
-            "The maintenance listener reached the host, but its Zigbee2MQTT installation needs attention.": "Der Wartungsdienst hat den Host erreicht. Prüfe dort die Zigbee2MQTT-Installation."
+            "The maintenance listener reached the host, but its Zigbee2MQTT installation needs attention.": "Der Wartungsdienst hat den Host erreicht. Prüfe dort die Zigbee2MQTT-Installation.",
+            "Check for a maintenance service update": "Auf Update des Wartungsdienstes prüfen",
+            "Update Linux host maintenance service": "Wartungsdienst auf dem Linux-Host aktualisieren",
+            "Check maintenance service version": "Version des Wartungsdienstes prüfen",
+            "Confirm maintenance service update": "Update des Wartungsdienstes bestätigen",
+            "The maintenance service is already up to date.": "Der Wartungsdienst ist bereits aktuell.",
+            "The maintenance service could not check for its own update.": "Der Wartungsdienst konnte sein eigenes Update nicht prüfen.",
+            "Install maintenance service commit %s? The current service remains available for rollback.": "Wartungsdienst-Commit %s installieren? Die bisherige Dienstversion bleibt für die Wiederherstellung verfügbar.",
+            "Maintenance service update requested.": "Das Update des Wartungsdienstes wurde angefordert.",
+            "The maintenance service update request could not be sent.": "Das Update des Wartungsdienstes konnte nicht angefordert werden.",
+            "Check for a maintenance service update again.": "Prüfen Sie erneut auf ein Update des Wartungsdienstes.",
+            "The Linux host is preparing the maintenance service update.": "Der Linux-Host bereitet das Update des Wartungsdienstes vor.",
+            "Maintenance service update successful. Commit %s is running and connected to the MQTT broker.": "Der Wartungsdienst wurde aktualisiert. Commit %s läuft und ist mit dem MQTT-Broker verbunden.",
+            "The new maintenance service could not start. The previous service is running again.": "Der neue Wartungsdienst konnte nicht starten. Die vorherige Dienstversion läuft wieder.",
+            "Maintenance service update and rollback failed. Check the worker journal on the Linux host.": "Update und Wiederherstellung des Wartungsdienstes sind fehlgeschlagen. Prüfen Sie das Worker-Journal auf dem Linux-Host.",
+            "Another host maintenance operation is already running.": "Auf dem Host läuft bereits ein Wartungsvorgang.",
+            "The maintenance service update failed. Check the worker journal on the Linux host.": "Das Update des Wartungsdienstes ist fehlgeschlagen. Prüfen Sie das Worker-Journal auf dem Linux-Host.",
+            "No verified update response from the maintenance service. Check the key and bootstrap the service once on the Linux host.": "Der Wartungsdienst hat keine verifizierte Antwort zur Update-Prüfung gesendet. Prüfen Sie den Schlüssel und richten Sie die Update-Funktion einmalig auf dem Linux-Host ein."
         }
     }
 }

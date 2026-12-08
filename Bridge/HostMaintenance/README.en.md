@@ -29,3 +29,11 @@ When using broker ACLs, the listener needs read access to `<base topic>/bridge/i
 The Bridge shows the base topic and target before each operation. The host builds the candidate before stopping Zigbee2MQTT. It reports success after fresh MQTT messages confirm that the expected version is online. For Dev, the worker also verifies the confirmed commit. A file switch interrupted partway is rolled back at the start of the next maintenance operation. Remote maintenance requires a reachable host and broker.
 
 Snapshots are stored in `.<application directory name>-symcon-maintenance` alongside the application. Provide space for another installation and a copy of the data. Setting up the maintenance service leaves the running Zigbee2MQTT process in place. Check `journalctl -u symcon-z2m-maintenance.service -u 'symcon-z2m-worker@*'` for status and errors. [Official Linux installation guide](https://www.zigbee2mqtt.io/guide/installation/01_linux.html)
+
+## Update the maintenance service from the Bridge
+
+Use the current installer on the Linux host once to enable service updates. On an existing host, run `sudo bash install.sh /etc/symcon-z2m-maintenance/config.json`. The installer reuses the saved configuration and maintenance key.
+
+Select **Check for a maintenance service update**. The Bridge displays the commit from `Burki24/Zigbee2MQTT` on `Symcon-9.1_MQTT5` for confirmation. The worker verifies the bundle, installs the dependencies from the lockfile, and restarts the maintenance service. Zigbee2MQTT keeps running during the update.
+
+The result appears below the button. **Green** means the new service started and subscribed to its MQTT topics. If this fails, the worker starts the previous service version and reports the rollback. The result is stored on the host and delivered when the service connects to MQTT.

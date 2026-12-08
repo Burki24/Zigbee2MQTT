@@ -1306,6 +1306,45 @@
                                             }
                                         ]
                                     }
+                                },
+                                {
+                                    "type": "PopupButton",
+                                    "name": "NativeServiceUpdateWizard",
+                                    "caption": "Check for a maintenance service update",
+                                    "popup": {
+                                        "caption": "Update Linux host maintenance service",
+                                        "pages": [
+                                            {
+                                                "caption": "Check maintenance service version",
+                                                "items": [
+                                                    {
+                                                        "type": "PasswordTextBox",
+                                                        "name": "NativeServiceKey",
+                                                        "caption": "Linux host maintenance key"
+                                                    },
+                                                    {
+                                                        "type": "Label",
+                                                        "name": "NativeServiceSavedKeyHint",
+                                                        "caption": "This action uses the saved maintenance key for this Bridge.",
+                                                        "visible": false
+                                                    }
+                                                ],
+                                                "validate": "return Z2M_UICheckNativeUpdate($id, $NativeServiceKey ?? '', 'service');"
+                                            },
+                                            {
+                                                "caption": "Confirm maintenance service update",
+                                                "items": "return Z2M_UIGetNativeUpdateItems($id, 'service');",
+                                                "onConfirm": "Z2M_UIConfirmNativeServiceUpdate($id, $NativeServiceKey ?? '', $NativeServiceOfferID ?? '');"
+                                            }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "type": "Label",
+                                    "name": "NativeServiceUpdateStatus",
+                                    "caption": "",
+                                    "bold": true,
+                                    "visible": false
                                 }
                             ]
                         },

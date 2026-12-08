@@ -1,11 +1,13 @@
 import importlib.util
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest import mock
 
 
 source = Path(__file__).resolve().parents[1] / 'Bridge' / 'HostMaintenance' / 'worker.py'
+sys.path.insert(0, str(source.parent))
 spec = importlib.util.spec_from_file_location('z2m_worker', source)
 worker = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(worker)

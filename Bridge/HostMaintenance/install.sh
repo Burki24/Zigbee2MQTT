@@ -23,6 +23,7 @@ from pathlib import Path
 import sys
 
 source = Path(sys.argv[2]) / 'worker.py'
+sys.path.insert(0, str(source.parent))
 module = importlib.util.spec_from_file_location('z2m_worker', source)
 sys.dont_write_bytecode = True
 worker = importlib.util.module_from_spec(module)
@@ -36,7 +37,7 @@ if ! id "$listener" >/dev/null 2>&1; then
     useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "$listener"
 fi
 install -d -o root -g "$listener" -m 0750 "$settings"
-install -d -o root -g root -m 0755 "$program"
+install -d -o root -g root -m 0755 "$program" "$program/releases" /var/lib/symcon-z2m-service-update
 if [[ $configuration != "$settings/config.json" ]]; then
     install -o root -g "$listener" -m 0640 "$configuration" "$settings/config.json"
 fi
@@ -48,13 +49,19 @@ fi
 chown root:"$listener" "$settings/key"
 chmod 0640 "$settings/key"
 
-install -m 0644 "$bundle/native-update.cjs" "$bundle/worker.py" "$bundle/package.json" "$bundle/package-lock.json" "$program"
+release=$(mktemp -d "$program/releases/bootstrap-XXXXXXXX")
+chmod 0755 "$release"
+install -m 0644 "$bundle/native-update.cjs" "$bundle/worker.py" "$bundle/service_update.py" \
+    "$bundle/package.json" "$bundle/package-lock.json" "$release"
 (
-    cd -- "$program"
+    cd -- "$release"
     umask 022
     npm ci --omit=dev --ignore-scripts --no-audit --no-fund
     runuser -u "$listener" -- node -e "require('./native-update.cjs').readMqttConfig(require('$settings/config.json'))"
 )
+install -m 0644 "$bundle/service_update.py" "$program/service-boot.py"
+ln -s "releases/${release##*/}" "$program/.bootstrap-current.$$"
+mv -Tf -- "$program/.bootstrap-current.$$" "$program/current"
 
 cat >/etc/systemd/system/symcon-z2m-maintenance.service <<'UNIT'
 [Unit]
@@ -66,7 +73,8 @@ After=network-online.target symcon-z2m-worker.socket
 User=symcon-z2m-maintenance
 Group=symcon-z2m-maintenance
 Environment=PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
-ExecStart=/usr/bin/env node /opt/symcon-z2m-maintenance/native-update.cjs
+ExecStartPre=+/usr/bin/python3 /opt/symcon-z2m-maintenance/service-boot.py recover
+ExecStart=/usr/bin/env node /opt/symcon-z2m-maintenance/current/native-update.cjs
 StateDirectory=symcon-z2m-maintenance
 StateDirectoryMode=0700
 Restart=on-failure
@@ -99,7 +107,7 @@ Description=Execute a Zigbee2MQTT host maintenance operation
 
 [Service]
 Type=exec
-ExecStart=/usr/bin/python3 /opt/symcon-z2m-maintenance/worker.py
+ExecStart=/usr/bin/python3 -B /opt/symcon-z2m-maintenance/current/worker.py
 StandardInput=socket
 StandardOutput=socket
 StandardError=journal

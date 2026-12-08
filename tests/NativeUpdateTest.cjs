@@ -68,4 +68,8 @@ test('native channel requests bind a Dev commit or the exact Stable backup', () 
     assert.equal(authenticate(key, 'fixture', 'apply-restore', request('apply-restore', backup), now), true);
     assert.equal(authenticate(key, 'fixture', 'apply-restore', request('apply-restore', '2.14.3'), now), false);
     assert.equal(authenticate(key, 'fixture', 'apply-restore', request('apply-dev', commit), now), false);
+    assert.equal(authenticate(key, 'fixture', 'check-service', request('check-service', ''), now), true);
+    assert.equal(authenticate(key, 'fixture', 'apply-service', request('apply-service', commit), now), true);
+    assert.equal(authenticate(key, 'fixture', 'apply-service', request('apply-service', 'https://example.test/worker.py'), now), false);
+    assert.equal(authenticate(key, 'fixture', 'apply-service', request('apply-dev', commit), now), false);
 });

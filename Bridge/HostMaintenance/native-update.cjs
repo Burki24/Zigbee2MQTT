@@ -1,20 +1,23 @@
 'use strict';
 
 const {createHmac, timingSafeEqual} = require('node:crypto');
-const {closeSync, openSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync} = require('node:fs');
+const {closeSync, existsSync, openSync, readFileSync, realpathSync, readdirSync, renameSync, unlinkSync, writeFileSync} = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
 
 const releaseURL = 'https://api.github.com/repos/Koenkk/zigbee2mqtt/releases/latest';
 const devURL = 'https://api.github.com/repos/Koenkk/zigbee2mqtt/branches/dev';
 const socketPath = '/run/symcon-z2m-worker.sock';
+const serviceUpdateDirectory = '/var/lib/symcon-z2m-service-update';
 const versionPattern = /^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}(?![\s\S])/;
 const devVersionPattern = /^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}-dev(?![\s\S])/;
 const commitPattern = /^[a-f0-9]{40}(?![\s\S])/;
 const buildCommitPattern = /^[a-f0-9]{7,40}(?![\s\S])/;
 const restorePattern = /^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}@[a-f0-9]{32}(?![\s\S])/;
-const checkActions = new Set(['status', 'check', 'check-dev', 'check-restore']);
-const applyTargets = new Map([['apply', versionPattern], ['apply-dev', commitPattern], ['apply-restore', restorePattern]]);
+const checkActions = new Set(['status', 'check', 'check-dev', 'check-restore', 'check-service']);
+const applyTargets = new Map([
+    ['apply', versionPattern], ['apply-dev', commitPattern], ['apply-restore', restorePattern], ['apply-service', commitPattern]
+]);
 const finalStatuses = new Set(['updated', 'current', 'rolled-back', 'rollback-failed', 'busy', 'failed']);
 const baseTopicPattern = /^[^$\r\n/+#\x00][^\r\n/+#\x00]*(?:\/[^\r\n/+#\x00]+)*(?![\s\S])/;
 
@@ -89,13 +92,14 @@ async function checkTarget(action, {installed, commit, stableBackup, running}) {
     return [compareVersions(latest, installed) > 0 ? 'available' : 'current', latest];
 }
 
-function callWorker(action, target = '') {
+function callWorker(action, target = '', id) {
     return new Promise((resolve, reject) => {
         const socket = net.connect(socketPath);
         let result = '';
         socket.setEncoding('utf8');
-        socket.setTimeout(action === 'inspect' ? 2500 : 1_680_000, () => socket.destroy(new Error('Host worker timed out')));
-        socket.on('connect', () => socket.write(JSON.stringify({action, target}) + '\n'));
+        const timeout = ['inspect', 'service-ready'].includes(action) ? 2500 : action === 'inspect-service' ? 15_000 : 1_680_000;
+        socket.setTimeout(timeout, () => socket.destroy(new Error('Host worker timed out')));
+        socket.on('connect', () => socket.write(JSON.stringify({action, target, id}) + '\n'));
         socket.on('data', chunk => {
             result += chunk;
             if (result.length > 1024) socket.destroy(new Error('Invalid host worker response'));
@@ -123,7 +127,7 @@ function readMqttConfig(config) {
         || ![3, 5].includes(mqtt.version ?? 3)) {
         throw new Error('Invalid maintenance MQTT server or protocol');
     }
-    const options = {clean: true, username: mqtt.username, password: mqtt.password, protocolVersion: mqtt.version === 5 ? 5 : 4};
+    const options = {clean: true, resubscribe: false, username: mqtt.username, password: mqtt.password, protocolVersion: mqtt.version === 5 ? 5 : 4};
     for (const option of ['ca', 'key', 'cert']) {
         if (mqtt[option]) options[option] = readFileSync(path.resolve('/etc/symcon-z2m-maintenance', mqtt[option]));
     }
@@ -159,18 +163,72 @@ function main() {
     const infoTopic = base + '/bridge/info';
     const stateTopic = base + '/bridge/state';
     const requestTopics = [...checkActions, ...applyTargets.keys()].map(action => topic + '/request/' + action);
+    const subscriptions = [...requestTopics, infoTopic, stateTopic];
+    const serviceRelease = path.basename(realpathSync(__dirname));
     let updating = false;
+    let subscribed = false;
+    let publishedResult;
+    let publishingResult = false;
     const health = {};
-    client.on('connect', () => client.subscribe([...requestTopics, infoTopic, stateTopic]));
+    client.on('connect', () => {
+        client.subscribe(subscriptions, async (error, granted) => {
+            if (error || granted?.length !== subscriptions.length || granted.some(({qos}) => qos > 2)) {
+                process.stderr.write('The native maintenance listener could not subscribe to its MQTT topics.\n');
+                return;
+            }
+            try {
+                const worker = await callWorker('service-ready');
+                if (worker.release !== serviceRelease) throw new Error('The active worker differs from the listener release.');
+                if (!client.connected) return;
+                const ready = path.join(stateDirectory, 'service-ready.json');
+                writeFileSync(ready + '.tmp', JSON.stringify({pid: process.pid, release: serviceRelease, at: Date.now()}), {mode: 0o600});
+                renameSync(ready + '.tmp', ready);
+                subscribed = true;
+                publishServiceResult();
+            } catch {
+                process.stderr.write('The native maintenance listener could not verify its local worker.\n');
+            }
+        });
+    });
+    client.on('close', () => {
+        subscribed = false;
+        publishingResult = false;
+    });
     client.on('error', () => process.stderr.write('The native maintenance listener could not connect to MQTT.\n'));
 
-    function reply(action, request, status, installed = '', target = request.target) {
+    function reply(action, request, status, installed = '', target = request.target, callback, retain = false) {
         const response = {id: request.id, status, installed, target};
         const secret = checkActions.has(action) ? key : sign(key, ['reply', base, action, request.id]);
         response.signature = sign(secret, ['response', base, action, response.id, status, installed, target]);
         if (checkActions.has(action)) response.transaction = request.transaction;
-        client.publish(topic + '/response/' + action, JSON.stringify(response), {qos: 1, retain: false});
+        client.publish(topic + '/response/' + action, JSON.stringify(response), {qos: 1, retain}, callback);
     }
+
+    function publishServiceResult() {
+        if (!subscribed || !client.connected || publishingResult) return;
+        try {
+            const result = JSON.parse(readFileSync(path.join(serviceUpdateDirectory, 'result.json'), 'utf8'));
+            if (!/^[a-f0-9]{32}$/.test(result.id) || !commitPattern.test(result.target)
+                || !finalStatuses.has(result.status) || result.id === publishedResult) return;
+            if (result.status !== 'rollback-failed' && existsSync(path.join(serviceUpdateDirectory, 'pending.json'))) return;
+            publishingResult = true;
+            const delivered = error => {
+                publishingResult = false;
+                if (!error) publishedResult = result.id;
+            };
+            reply('apply-service', result, result.status, result.installed, result.target, error => {
+                if (error && client.connected) {
+                    reply('apply-service', result, result.status, result.installed, result.target, delivered);
+                } else {
+                    delivered(error);
+                }
+            }, true);
+        } catch (error) {
+            if (error.code !== 'ENOENT') process.stderr.write('The maintenance service result could not be read.\n');
+        }
+    }
+
+    setInterval(publishServiceResult, 1000).unref();
 
     client.on('message', async (receivedTopic, payload, packet) => {
         if (packet.retain) return;
@@ -200,9 +258,14 @@ function main() {
                     return;
                 }
                 try {
-                    const host = await callWorker('inspect');
-                    const [status, target] = await checkTarget(action, host);
-                    reply(action, request, status, host.installed, target);
+                    if (action === 'check-service') {
+                        const service = await callWorker('inspect-service');
+                        reply(action, request, service.status, service.installed, service.target);
+                    } else {
+                        const host = await callWorker('inspect');
+                        const [status, target] = await checkTarget(action, host);
+                        reply(action, request, status, host.installed, target);
+                    }
                 } catch {
                     reply(action, request, 'failed');
                 }
@@ -217,7 +280,7 @@ function main() {
             updating = true;
             try {
                 reply(action, request, 'running');
-                const result = await callWorker(action, request.target);
+                const result = await callWorker(action, request.target, request.id);
                 reply(action, request, finalStatuses.has(result.status) ? result.status : 'failed', result.installed);
             } catch {
                 reply(action, request, 'failed');

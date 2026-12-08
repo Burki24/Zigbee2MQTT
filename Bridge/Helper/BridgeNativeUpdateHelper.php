@@ -9,8 +9,9 @@ declare(strict_types=1);
 trait BridgeNativeUpdateHelper
 {
     private const ATTRIBUTE_NATIVE_MAINTENANCE_KEY = 'NativeMaintenanceKey';
+    private const ATTRIBUTE_NATIVE_SERVICE_UPDATE_STATUS = 'NativeServiceUpdateStatus';
     private const NATIVE_UPDATE_TOPIC = '/bridge/symcon-native-update';
-    private const NATIVE_UPDATE_SUFFIX = ['update' => '', 'dev' => '-dev', 'restore' => '-restore'];
+    private const NATIVE_UPDATE_SUFFIX = ['update' => '', 'dev' => '-dev', 'restore' => '-restore', 'service' => '-service'];
     private const STABLE_VERSION_PATTERN = '/^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$/D';
     private const DEV_VERSION_PATTERN = '/^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}-dev$/D';
     private const DEV_COMMIT_PATTERN = '/^[a-f0-9]{40}$/D';
@@ -29,6 +30,14 @@ trait BridgeNativeUpdateHelper
     public function UIConfirmNativeStableUpdate(string $Key, string $OfferID): string
     {
         return $this->UIConfirmNativeUpdate($Key, $OfferID, 'update');
+    }
+
+    public function UIConfirmNativeServiceUpdate(string $Key, string $OfferID): void
+    {
+        $error = $this->UIConfirmNativeUpdate($Key, $OfferID, 'service');
+        if ($error !== '') {
+            $this->SetNativeServiceUpdateStatus($error, 0xA1281C);
+        }
     }
 
     public function UICheckNativeHostStatus(string $Key, bool $Remember = false): string
@@ -100,6 +109,9 @@ trait BridgeNativeUpdateHelper
             && ($caption = $this->NativeDevCurrentCaption($response['installed'], $response['target'])) !== '') {
             return $caption;
         }
+        if ($Operation === 'service' && $response['status'] === 'current') {
+            return $this->Translate('The maintenance service is already up to date.');
+        }
         if ($response['status'] === 'busy') {
             return $this->Translate('A Zigbee2MQTT update is already pending.');
         }
@@ -119,9 +131,11 @@ trait BridgeNativeUpdateHelper
             return $this->Translate('The Linux host has no saved Stable installation to restore.');
         }
         if ($response['status'] !== 'available' || !$this->IsNativeUpdateOffer($Operation, $response['installed'], $response['target'])) {
-            return $this->Translate($Operation === 'update'
-                ? 'The maintenance listener could not determine a stable update.'
-                : 'The maintenance listener could not prepare the channel change.');
+            return $this->Translate(match ($Operation) {
+                'update'  => 'The maintenance listener could not determine a stable update.',
+                'service' => 'The maintenance service could not check for its own update.',
+                default   => 'The maintenance listener could not prepare the channel change.'
+            });
         }
         $this->NativeMaintenanceOffer = [
             'id'        => $response['id'],
@@ -147,6 +161,7 @@ trait BridgeNativeUpdateHelper
                 ? 'Update Zigbee2MQTT %s to Dev commit %s? If startup fails, the host restores the previous local Dev build and its data.'
                 : 'Switch from Zigbee2MQTT Stable %s to Dev commit %s? The host saves the Stable installation and its data before restarting Zigbee2MQTT.'), $offer['installed'], $offer['target']),
             'restore' => sprintf($this->Translate('Restore Zigbee2MQTT Stable %s and its saved data? Changes such as paired devices, groups and settings made during Dev will no longer be in the active data.'), explode('@', $offer['target'], 2)[0]),
+            'service' => sprintf($this->Translate('Install maintenance service commit %s? The current service remains available for rollback.'), $offer['target']),
             default   => sprintf($this->Translate('Update Zigbee2MQTT from %s to %s? The host backs up the data and restarts the service.'), $offer['installed'], $offer['target'])
         };
         return [
@@ -159,6 +174,7 @@ trait BridgeNativeUpdateHelper
                 'name'    => match ($Operation) {
                     'dev'     => 'NativeDevOfferID',
                     'restore' => 'NativeRestoreOfferID',
+                    'service' => 'NativeServiceOfferID',
                     default   => 'NativeStableOfferID'
                 },
                 'visible' => false,
@@ -200,6 +216,15 @@ trait BridgeNativeUpdateHelper
             ];
         } finally {
             $this->unlock('NativeStableUpdate');
+        }
+
+        if ($Operation === 'service') {
+            $this->SetNativeServiceUpdateStatus($this->Translate('Maintenance service update requested.'), 0x875600);
+            if ($this->SendSensitiveData(self::NATIVE_UPDATE_TOPIC . '/request/' . $action, $request, 0) !== true) {
+                $this->NativeMaintenanceJob = [];
+                $this->SetNativeServiceUpdateStatus($this->Translate('The maintenance service update request could not be sent.'), 0xA1281C);
+            }
+            return '';
         }
 
         $this->SetNativeMaintenanceStatus($this->Translate($Operation === 'update'
@@ -246,7 +271,7 @@ trait BridgeNativeUpdateHelper
             ['NativeMaintenanceSavedKeyHint', 'visible', $hasSavedKey],
             ['NativeMaintenanceForgetKey', 'visible', $this->ReadAttributeArray(self::ATTRIBUTE_NATIVE_MAINTENANCE_KEY) !== []]
         ];
-        foreach (['Stable', 'Dev', 'Restore'] as $action) {
+        foreach (['Stable', 'Dev', 'Restore', 'Service'] as $action) {
             $keyField = 'Native' . $action . 'Key';
             $fields[] = [$keyField, 'value', ''];
             $fields[] = [$keyField, 'visible', !$hasSavedKey];
@@ -264,12 +289,14 @@ trait BridgeNativeUpdateHelper
         $request = $this->BuildNativeUpdateRequest($key, $base, $action);
         set_error_handler(static fn (): bool => true, E_USER_NOTICE);
         try {
-            $response = $this->SendSensitiveData(self::NATIVE_UPDATE_TOPIC . '/request/' . $action, $request, 9500);
+            $response = $this->SendSensitiveData(self::NATIVE_UPDATE_TOPIC . '/request/' . $action, $request, $action === 'check-service' ? 18_000 : 9500);
         } finally {
             restore_error_handler();
         }
         if (!is_array($response) || !$this->IsSignedNativeUpdateResponse($response, $request['id'], $key, $base, $action)) {
-            return $this->Translate('No verified response from the maintenance listener. Check the key and whether the listener is running.');
+            return $this->Translate($action === 'check-service'
+                ? 'No verified update response from the maintenance service. Check the key and bootstrap the service once on the Linux host.'
+                : 'No verified response from the maintenance listener. Check the key and whether the listener is running.');
         }
         return $response;
     }
@@ -283,6 +310,9 @@ trait BridgeNativeUpdateHelper
             return (preg_match(self::STABLE_VERSION_PATTERN, $installed) || preg_match(self::DEV_VERSION_PATTERN, $installed))
                 && preg_match(self::DEV_COMMIT_PATTERN, $target) === 1;
         }
+        if ($operation === 'service') {
+            return preg_match(self::STABLE_VERSION_PATTERN, $installed) && preg_match(self::DEV_COMMIT_PATTERN, $target);
+        }
         return preg_match(self::STABLE_VERSION_PATTERN, $installed)
             && preg_match(self::STABLE_VERSION_PATTERN, $target)
             && version_compare($target, $installed, '>');
@@ -291,7 +321,7 @@ trait BridgeNativeUpdateHelper
     private function ReceiveNativeStableUpdate(array $response, string $receiveTopic, string $base): void
     {
         $prefix = $base . self::NATIVE_UPDATE_TOPIC . '/response/';
-        if (in_array($receiveTopic, [$prefix . 'status', $prefix . 'check', $prefix . 'check-dev', $prefix . 'check-restore'], true)) {
+        if (in_array($receiveTopic, [$prefix . 'status', $prefix . 'check', $prefix . 'check-dev', $prefix . 'check-restore', $prefix . 'check-service'], true)) {
             $this->UpdateTransaction($response);
             return;
         }
@@ -300,6 +330,10 @@ trait BridgeNativeUpdateHelper
             || $job['gateway'] !== $this->GetBridgeMqttGatewayID()
             || !$this->IsSignedNativeUpdateResponse($response, $job['id'], $job['replyKey'], $base, $job['action'])
             || $response['target'] !== $job['target']) {
+            return;
+        }
+        if ($job['action'] === 'apply-service') {
+            $this->ApplyNativeServiceUpdateResponse($response);
             return;
         }
         $status = match ($response['status']) {
@@ -328,7 +362,40 @@ trait BridgeNativeUpdateHelper
 
     private function NativeUpdateRetryCaption(string $operation): string
     {
-        return $this->Translate($operation === 'update' ? 'Check for a stable update again.' : 'Check the Zigbee2MQTT version again.');
+        return $this->Translate(match ($operation) {
+            'update'  => 'Check for a stable update again.',
+            'service' => 'Check for a maintenance service update again.',
+            default   => 'Check the Zigbee2MQTT version again.'
+        });
+    }
+
+    private function ApplyNativeServiceUpdateResponse(array $response): void
+    {
+        [$message, $color] = match ($response['status']) {
+            'running'         => ['The Linux host is preparing the maintenance service update.', 0x875600],
+            'updated'         => ['Maintenance service update successful. Commit %s is running and connected to the MQTT broker.', 0x187839],
+            'current'         => ['The maintenance service is already up to date.', 0x187839],
+            'rolled-back'     => ['The new maintenance service could not start. The previous service is running again.', 0x875600],
+            'rollback-failed' => ['Maintenance service update and rollback failed. Check the worker journal on the Linux host.', 0xA1281C],
+            'busy'            => ['Another host maintenance operation is already running.', 0x875600],
+            'failed'          => ['The maintenance service update failed. Check the worker journal on the Linux host.', 0xA1281C],
+            default           => ['', 0]
+        };
+        if ($message === '') {
+            return;
+        }
+        if ($response['status'] !== 'running') {
+            $this->NativeMaintenanceJob = [];
+        }
+        $this->SetNativeServiceUpdateStatus(sprintf($this->Translate($message), $response['target']), $color);
+    }
+
+    private function SetNativeServiceUpdateStatus(string $caption, int $color): void
+    {
+        $this->WriteAttributeArray(self::ATTRIBUTE_NATIVE_SERVICE_UPDATE_STATUS, ['caption' => $caption, 'color' => $color]);
+        $this->TryUpdateFormField('NativeServiceUpdateStatus', 'color', $color);
+        $this->TryUpdateFormField('NativeServiceUpdateStatus', 'caption', $caption);
+        $this->TryUpdateFormField('NativeServiceUpdateStatus', 'visible', true);
     }
 
     private function NativeDevCurrentCaption(string $version, string $commit): string

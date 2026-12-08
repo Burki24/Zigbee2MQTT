@@ -762,6 +762,80 @@ class BridgeTest extends TestCase
         $this->assertCount(1, $bridge->sent);
     }
 
+    public function testNativeServiceUpdateShowsOnlyVerifiedResultsForTheConfirmedCommit(): void
+    {
+        $id = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
+        $bridge = new class($id) extends Zigbee2MQTTBridge {
+            public array $sent = [];
+
+            protected function SendSensitiveData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
+            {
+                $this->sent[] = [$Topic, $Payload, $Timeout];
+                if ($Timeout === 0) {
+                    return true;
+                }
+                $target = str_repeat('b', 40);
+                $reply = ['id' => $Payload['id'], 'status' => 'available', 'installed' => '1.0.0', 'target' => $target];
+                $fields = ['response', 'fixture', 'check-service', $reply['id'], $reply['status'], $reply['installed'], $target];
+                $reply['signature'] = hash_hmac('sha256', implode("\n", $fields), str_repeat('a', 64));
+                return $reply;
+            }
+        };
+        $bridge->Create();
+        $bridge->SetProperty('MQTTBaseTopic', 'fixture');
+        $bridge->ApplyChanges();
+        $key = str_repeat('a', 64);
+        $target = str_repeat('b', 40);
+        $readStatus = function () use ($bridge): array
+        {
+            $form = json_decode($bridge->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
+            return $this->findFormField($form, 'NativeServiceUpdateStatus');
+        };
+        $respond = static function (array $request, string $status, string $replyTarget) use ($bridge, $key): void
+        {
+            $replyKey = hash_hmac('sha256', implode("\n", ['reply', 'fixture', 'apply-service', $request['id']]), $key);
+            $fields = ['response', 'fixture', 'apply-service', $request['id'], $status, '1.0.0', $replyTarget];
+            $payload = [
+                'id'        => $request['id'],
+                'status'    => $status,
+                'installed' => '1.0.0',
+                'target'    => $replyTarget,
+                'signature' => hash_hmac('sha256', implode("\n", $fields), $replyKey)
+            ];
+            $bridge->ReceiveData(json_encode([
+                'Topic'   => 'fixture/bridge/symcon-native-update/response/apply-service',
+                'Retain'  => true,
+                'Payload' => json_encode($payload, JSON_THROW_ON_ERROR)
+            ], JSON_THROW_ON_ERROR));
+        };
+
+        $this->assertFalse($readStatus()['visible']);
+        foreach (['updated' => 0x187839, 'rolled-back' => 0x875600] as $status => $color) {
+            $bridge->sent = [];
+            $this->assertSame('', $bridge->UICheckNativeUpdate($key, 'service'));
+            $this->assertSame('/bridge/symcon-native-update/request/check-service', $bridge->sent[0][0]);
+            $offer = $bridge->UIGetNativeUpdateItems('service');
+            $this->assertStringContainsString($target, $offer[0]['caption']);
+            $bridge->UIConfirmNativeServiceUpdate($key, $offer[1]['value']);
+            $this->assertSame('/bridge/symcon-native-update/request/apply-service', $bridge->sent[1][0]);
+            $request = $bridge->sent[1][1];
+            $this->assertSame($target, $request['target']);
+            $this->assertCount(2, $bridge->sent);
+            $respond($request, $status, str_repeat('c', 40));
+            $this->assertSame('Maintenance service update requested.', $readStatus()['caption']);
+
+            $respond($request, $status, $target);
+            $field = $readStatus();
+            $this->assertTrue($field['visible']);
+            $this->assertSame($color, $field['color']);
+            $this->assertStringContainsString(
+                $status === 'updated' ? 'Maintenance service update successful' : 'previous service is running again',
+                $field['caption']
+            );
+            $this->assertSame([], $bridge->NativeMaintenanceJob);
+        }
+    }
+
     public function testConfigurationFormShowsCompactReadOnlyVariableMaintenanceOverview(): void
     {
         $form = json_decode(file_get_contents(__DIR__ . '/../Bridge/form.json'), true);

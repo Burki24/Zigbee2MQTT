@@ -153,6 +153,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $this->RegisterAttributeInteger(self::ATTRIBUTE_TRANSACTION_ID_HIGH_WATER_MARK, 0);
         $this->RegisterAttributeArray(self::ATTRIBUTE_REPORTED_MQTT_PROTOCOL, []);
         $this->RegisterAttributeArray(self::ATTRIBUTE_NATIVE_MAINTENANCE_KEY, []);
+        $this->RegisterAttributeArray(self::ATTRIBUTE_NATIVE_SERVICE_UPDATE_STATUS, []);
         $this->RegisterPropertyString(self::MQTT_BASE_TOPIC, '');
         $this->RegisterPropertyInteger(self::MQTT_PUBLISH_QOS, 0);
         $this->RegisterPropertyInteger(self::MQTT_PUBLISH_EXPIRY, 0);
@@ -702,7 +703,8 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $Payload = json_decode($payloadJson, true);
         switch ($Topic) {
             case 'symcon-native-update':
-                if (\is_array($Payload) && !($Buffer['Retain'] ?? false)) {
+                if (\is_array($Payload) && (!($Buffer['Retain'] ?? false)
+                    || $ReceiveTopic === $BaseTopic . '/bridge/symcon-native-update/response/apply-service')) {
                     $this->ReceiveNativeStableUpdate($Payload, $ReceiveTopic, $BaseTopic);
                 }
                 break;
@@ -920,6 +922,17 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $this->SetBridgeFormField($Form, 'BridgeConnectionStatus', 'caption', $this->BuildBridgeConnectionStatus());
         $this->SetBridgeFormField($Form, 'BridgeMqttProtocols', 'caption', $this->BuildBridgeMqttProtocolsCaption());
         $this->SetBridgeFormField($Form, 'NativeMaintenanceStatus', 'caption', $this->BuildNativeMaintenanceStatus());
+        $serviceStatus = $this->ReadAttributeArray(self::ATTRIBUTE_NATIVE_SERVICE_UPDATE_STATUS);
+        $maintenanceJob = $this->NativeMaintenanceJob ?? [];
+        if (($maintenanceJob['action'] ?? '') === 'apply-service' && ($maintenanceJob['deadline'] ?? 0) < time()) {
+            $serviceStatus = [
+                'caption' => $this->Translate('The update result is unavailable. Check the version and status on the Linux host.'),
+                'color'   => 0xA1281C
+            ];
+        }
+        $this->SetBridgeFormField($Form, 'NativeServiceUpdateStatus', 'caption', $serviceStatus['caption'] ?? '');
+        $this->SetBridgeFormField($Form, 'NativeServiceUpdateStatus', 'color', $serviceStatus['color'] ?? 0);
+        $this->SetBridgeFormField($Form, 'NativeServiceUpdateStatus', 'visible', $serviceStatus !== []);
         foreach ($this->BuildNativeMaintenanceKeyFormFields() as [$name, $field, $value]) {
             $this->SetBridgeFormField($Form, $name, $field, $value);
         }

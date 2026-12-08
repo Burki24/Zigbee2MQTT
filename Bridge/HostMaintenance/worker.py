@@ -16,6 +16,8 @@ import tempfile
 import time
 import urllib.request
 
+from service_update import REQUEST_ID, ServiceUpdate
+
 
 ROOT = Path('/etc/symcon-z2m-maintenance')
 HEALTH = Path('/var/lib/symcon-z2m-maintenance/health.json')
@@ -24,7 +26,8 @@ BUILD_COMMIT = r'[a-f0-9]{7,40}'
 TARGETS = {
     'apply': VERSION,
     'apply-dev': r'[a-f0-9]{40}',
-    'apply-restore': VERSION + r'@[a-f0-9]{32}'
+    'apply-restore': VERSION + r'@[a-f0-9]{32}',
+    'apply-service': r'[a-f0-9]{40}'
 }
 UPSTREAM = 'https://github.com/Koenkk/zigbee2mqtt.git'
 RELEASE = 'https://api.github.com/repos/Koenkk/zigbee2mqtt/releases/latest'
@@ -373,16 +376,26 @@ def main():
     action, target = request['action'], request['target']
     if not isinstance(action, str) or not isinstance(target, str):
         raise ValueError('Invalid host operation')
-    host = Installation(read_json(ROOT / 'config.json'))
+    if action == 'inspect-service' and target == '':
+        return ServiceUpdate().check()
+    if action == 'service-ready' and target == '':
+        return {'release': Path(__file__).resolve().parent.name}
     if action == 'inspect' and target == '':
-        return host.inspect()
+        return Installation(read_json(ROOT / 'config.json')).inspect()
     if action not in TARGETS or not re.fullmatch(TARGETS[action], target):
         raise ValueError('Invalid host operation or target')
+    service = ServiceUpdate() if action == 'apply-service' else None
+    request_id = request.get('id')
+    if service is not None and (not isinstance(request_id, str) or not re.fullmatch(REQUEST_ID, request_id)):
+        raise ValueError('Invalid maintenance service request ID')
+    host = None if service is not None else Installation(read_json(ROOT / 'config.json'))
     with Path('/run/lock/symcon-z2m-maintenance.lock').open('w', encoding='utf-8') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            return {'status': 'busy', 'installed': package_version(host.app)}
+            return {'status': 'busy', 'installed': service.version() if service is not None else package_version(host.app)}
+        if service is not None:
+            return service.apply(target, request_id)
         status = host.apply(action, target)
     return {'status': status, 'installed': package_version(host.app)}
 
@@ -393,4 +406,8 @@ if __name__ == '__main__':
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print(f'Zigbee2MQTT maintenance worker: {error}', file=sys.stderr)
         result = {'status': 'failed', 'installed': ''}
-    print(json.dumps(result), flush=True)
+    try:
+        print(json.dumps(result), flush=True)
+    except BrokenPipeError:
+        # A self-update restarts the listener which opened this socket.
+        pass

@@ -29,3 +29,11 @@ Bei MQTT-Zugriffsregeln benötigt der Wartungsdienst Lesezugriff auf `<Basistopi
 Vor jedem Wechsel zeigt die Bridge das Basistopic und den Zielstand an. Der Host baut neue Versionen vor der Unterbrechung und meldet Erfolg nach einer frischen MQTT-Online-Meldung mit der erwarteten Version. Bei Dev wird zusätzlich der bestätigte Commit geprüft. Eine unterbrochene Dateiumstellung wird beim nächsten Wartungsauftrag zuerst zurückgerollt. Host und Broker müssen für die Fernwartung erreichbar sein.
 
 Die Sicherungen liegen im Verzeichnis `.<Anwendungsverzeichnis>-symcon-maintenance` neben der Anwendung. Plane dort und im Datenverzeichnis Platz für eine weitere Installation und eine Datenkopie ein. Zigbee2MQTT läuft während der Einrichtung des Wartungsdienstes weiter. Status und Fehler stehen in `journalctl -u symcon-z2m-maintenance.service -u 'symcon-z2m-worker@*'`. [Offizielle Linux-Installationsanleitung](https://www.zigbee2mqtt.io/guide/installation/01_linux.html)
+
+## Wartungsdienst über die Bridge aktualisieren
+
+Richte die Update-Funktion einmal direkt auf dem Linux-Host mit dem aktuellen Installer ein. Bei einem bereits eingerichteten Host verwendest du `sudo bash install.sh /etc/symcon-z2m-maintenance/config.json`. Der Installer übernimmt die vorhandene Konfiguration und den Wartungsschlüssel.
+
+Öffne danach **Auf Update des Wartungsdienstes prüfen**. Die Bridge zeigt den freigegebenen Commit aus `Burki24/Zigbee2MQTT` im Branch `Symcon-9.1_MQTT5` zur Bestätigung an. Der Worker prüft die Paketdateien, installiert die Abhängigkeiten aus der Lockdatei und startet ausschließlich den Wartungsdienst neu. Zigbee2MQTT läuft währenddessen weiter.
+
+Die Rückmeldung erscheint unter der Schaltfläche. **Grün** bedeutet, dass der neue Wartungsdienst gestartet ist und seine MQTT-Themen wieder abonniert hat. Schlägt das fehl, startet der Worker die vorherige Dienstversion und meldet die Wiederherstellung. Die Meldung wird auf dem Host gespeichert und nach der Verbindung zur Bridge übertragen.
