@@ -20,6 +20,8 @@ Select **Position sensor** in the tile and choose wall or ceiling mounting. The 
 
 Select **Save sensor position** to store the position and direction in Symcon. **Room view** overlays the native zones on the floor plan or room outline. **Sensor grid** shows the full native grid. The grid represents the cells addressable by native zones. Existing floor plan calibrations carry over.
 
+Changing the room dimensions updates the grid preview immediately. Each cell represents 50 cm. Room view clips the overlay and editing to the room outline or floor plan image. Use the full sensor grid to inspect existing zone cells outside that view.
+
 ## Edit a zone
 
 Select an existing zone or a free slot. Drag a rectangle or mark individual cells. Starting a drag on a selected cell removes cells. Use the arrow keys and Enter to toggle individual cells with the keyboard.

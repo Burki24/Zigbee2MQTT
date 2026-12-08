@@ -65,12 +65,36 @@ const FP400Grid = (() => {
         const angle = Math.atan2(direction[1] - sensor[1], direction[0] - sensor[0]) + Math.PI / 2;
         const cos = Math.cos(angle);
         const sin = Math.sin(angle);
+        const gridOrigin = [columns * cellSize / 2, rows * cellSize];
         const toGrid = (x, y) => {
             const dx = (x - sensor[0]) / scale;
             const dy = (y - sensor[1]) / scale;
-            return [dx * cos + dy * sin + columns * cellSize / 2, -dx * sin + dy * cos + rows * cellSize];
+            return [dx * cos + dy * sin + gridOrigin[0], -dx * sin + dy * cos + gridOrigin[1]];
         };
-        return {scale, angle, sensor, toGrid};
+
+        const halfWidth = room.width / 2;
+        const halfHeight = room.height / 2;
+        const roomCentre = [room.left + halfWidth, room.top + halfHeight];
+        const [roomX, roomY] = toGrid(...roomCentre);
+        const roomHalfGridX = (halfWidth * Math.abs(cos) + halfHeight * Math.abs(sin)) / scale;
+        const roomHalfGridY = (halfWidth * Math.abs(sin) + halfHeight * Math.abs(cos)) / scale;
+        const halfCell = cellSize / 2;
+        const cellHalfScreen = halfCell * scale * (Math.abs(cos) + Math.abs(sin));
+        // Check overlap on the room and sensor axes. Touching only at an edge does not make a cell visible.
+        const overlaps = (a, b, limit) => Math.abs(a - b) < limit - 1e-8;
+        const cellInRoom = ({x, y}) => {
+            const gx = (x + 0.5) * cellSize;
+            const gy = (y + 0.5) * cellSize;
+            const dx = (gx - gridOrigin[0]) * scale;
+            const dy = (gy - gridOrigin[1]) * scale;
+            const cx = sensor[0] + dx * cos - dy * sin;
+            const cy = sensor[1] + dx * sin + dy * cos;
+            return overlaps(gx, roomX, roomHalfGridX + halfCell)
+                && overlaps(gy, roomY, roomHalfGridY + halfCell)
+                && overlaps(cx, roomCentre[0], halfWidth + cellHalfScreen)
+                && overlaps(cy, roomCentre[1], halfHeight + cellHalfScreen);
+        };
+        return {scale, angle, sensor, toGrid, cellInRoom};
     }
 
     return {columns, rows, encode, decode, cellsBetween, fitRoom, roomTransform};
