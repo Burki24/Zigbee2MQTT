@@ -18,6 +18,8 @@ Select **Position sensor** in the tile and choose wall or ceiling mounting. The 
 - **Without a floor plan**, enter the room width and depth in metres to draw on a scaled room outline.
 - **For wall mounting**, mark the sensor on the wall and a point in the direction it faces. **For ceiling mounting**, mark the point directly below the sensor and then the forward axis of its housing as seen from above.
 
+When you reopen **Position sensor**, drag either the **FP400** or **Direction** marker. You can also choose a marker under **Move point** and click its new location. **Angle snapping** aligns the direction to the image axes in 45° or 90° steps.
+
 Select **Save sensor position** to store the position and direction in Symcon. **Room view** overlays the native zones on the floor plan or room outline. **Sensor grid** shows the full native grid. The grid represents the cells addressable by native zones. Existing floor plan calibrations carry over.
 
 Changing the room dimensions updates the grid preview immediately. Each cell represents 50 cm. Room view clips the overlay and editing to the room outline or floor plan image. Use the full sensor grid to inspect existing zone cells outside that view.
