@@ -35,6 +35,11 @@
             padding: .5em .7em;
             background: var(--bg-floating, color-mix(in srgb, currentColor 8%, transparent));
         }
+        /* Pair native menu colors independently of the tile text color. */
+        select option {
+            color: FieldText;
+            background-color: Field;
+        }
         button:enabled { cursor: pointer; }
         button:disabled, select:disabled, input:disabled { opacity: .55; }
         [hidden] { display: none !important; }
