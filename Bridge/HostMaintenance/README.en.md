@@ -11,7 +11,7 @@ The maintenance service runs alongside Zigbee2MQTT on a Linux host with systemd.
 3. On the host, run `sudo bash install.sh /path/to/maintenance-config.json` from the copied directory. The host needs system-wide Node.js 22 or later and npm for the maintenance listener, plus Git, Python 3, Corepack, and the build prerequisites of the target Zigbee2MQTT release.
 4. In the corresponding Symcon Bridge, open **Advanced administration → Zigbee2MQTT maintenance → Native Linux host maintenance** and select **Check Zigbee2MQTT host**. Enter the key generated on that host and select **Check host status**. The version and service status appear in the open dialog. Repeat setup separately for each Pi.
 
-Select **Remember the maintenance key for this Bridge** to save the key after a verified response. Leave the key field empty for later status checks, updates, channel switches, and restores. Symcon uses the saved key for the matching MQTT gateway and base topic. The Bridge stores it as a Symcon attribute, and backups can contain it in plain text. Select **Forget saved maintenance key** to remove it from the Bridge.
+Select **Remember the maintenance key for this Bridge** to save the key after a verified response. Leave the key field empty for later status checks. The update, channel switch, and restore wizards indicate when they use the saved key. Select **Next** to proceed. Symcon uses the key for the matching MQTT gateway and base topic. The Bridge stores it as a Symcon attribute, and backups can contain it in plain text. Select **Forget saved maintenance key** to remove it from the Bridge.
 
 Set `version: 3` for MQTT 3.1.1 or `version: 5` for MQTT 5. Use `mqtts://` for TLS. The MQTT configuration can specify `ca`, `cert`, and `key` files. Relative paths resolve inside `/etc/symcon-z2m-maintenance`, and the service user needs read access to these files. The maintenance service's MQTT credentials stay on its host.
 
@@ -20,7 +20,7 @@ When using broker ACLs, the listener needs read access to `<base topic>/bridge/i
 ## Maintenance
 
 - **Stable update** checks the latest official Stable release.
-- **Switch to Dev** displays the exact commit before confirmation and preserves the previous Stable application and its data.
+- **Switch to Dev** requires a running Stable installation. The wizard displays the exact Dev commit before confirmation. The host preserves the Stable application and its data.
 - **Restore Stable** restores the saved application and data and keeps a separate snapshot of the Dev data.
 
 The Bridge shows the base topic and the target before each operation. The host builds the candidate before stopping Zigbee2MQTT. It reports success after fresh MQTT messages confirm that the expected version is online. If startup fails, the worker restores the previous application and data. A file switch interrupted partway is rolled back at the start of the next maintenance operation. Remote maintenance requires a reachable host and broker.

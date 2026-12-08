@@ -920,8 +920,9 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $this->SetBridgeFormField($Form, 'BridgeConnectionStatus', 'caption', $this->BuildBridgeConnectionStatus());
         $this->SetBridgeFormField($Form, 'BridgeMqttProtocols', 'caption', $this->BuildBridgeMqttProtocolsCaption());
         $this->SetBridgeFormField($Form, 'NativeMaintenanceStatus', 'caption', $this->BuildNativeMaintenanceStatus());
-        $this->SetBridgeFormField($Form, 'NativeMaintenanceSavedKeyHint', 'visible', $this->ReadNativeMaintenanceKey() !== '');
-        $this->SetBridgeFormField($Form, 'NativeMaintenanceForgetKey', 'visible', $this->ReadAttributeArray(self::ATTRIBUTE_NATIVE_MAINTENANCE_KEY) !== []);
+        foreach ($this->BuildNativeMaintenanceKeyFormFields() as [$name, $field, $value]) {
+            $this->SetBridgeFormField($Form, $name, $field, $value);
+        }
         if ($this->ConfigLastSeen == 'epoch') {
             $this->SetBridgeFormField($Form, 'SetLastSeen', 'enabled', false);
             $this->SetBridgeFormField($Form, 'SetLastSeen', 'caption', $this->Translate('last_seen setting is correct'));

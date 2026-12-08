@@ -222,8 +222,25 @@ trait BridgeNativeUpdateHelper
     {
         $this->TryUpdateFormField('NativeMaintenanceKey', 'value', '');
         $this->TryUpdateFormField('NativeMaintenanceRememberKey', 'value', false);
-        $this->TryUpdateFormField('NativeMaintenanceSavedKeyHint', 'visible', $this->ReadNativeMaintenanceKey() !== '');
-        $this->TryUpdateFormField('NativeMaintenanceForgetKey', 'visible', $this->ReadAttributeArray(self::ATTRIBUTE_NATIVE_MAINTENANCE_KEY) !== []);
+        foreach ($this->BuildNativeMaintenanceKeyFormFields() as [$name, $field, $value]) {
+            $this->TryUpdateFormField($name, $field, $value);
+        }
+    }
+
+    private function BuildNativeMaintenanceKeyFormFields(): array
+    {
+        $hasSavedKey = $this->ReadNativeMaintenanceKey() !== '';
+        $fields = [
+            ['NativeMaintenanceSavedKeyHint', 'visible', $hasSavedKey],
+            ['NativeMaintenanceForgetKey', 'visible', $this->ReadAttributeArray(self::ATTRIBUTE_NATIVE_MAINTENANCE_KEY) !== []]
+        ];
+        foreach (['Stable', 'Dev', 'Restore'] as $action) {
+            $keyField = 'Native' . $action . 'Key';
+            $fields[] = [$keyField, 'value', ''];
+            $fields[] = [$keyField, 'visible', !$hasSavedKey];
+            $fields[] = ['Native' . $action . 'SavedKeyHint', 'visible', $hasSavedKey];
+        }
+        return $fields;
     }
 
     private function CheckNativeHost(string $key, string $base, string $action): array|string

@@ -368,7 +368,7 @@
             "Zigbee2MQTT Dev %s was started. Commit %s.": "Zigbee2MQTT Dev %s wurde gestartet. Commit %s.",
             "Zigbee2MQTT Stable %s and its saved data were restored.": "Zigbee2MQTT Stable %s und die gesicherten Daten wurden wiederhergestellt.",
             "Linux host maintenance key": "Wartungsschlüssel des Linux-Hosts",
-            "Linux host maintenance key (leave empty to use the saved key)": "Wartungsschlüssel des Linux-Hosts (für gespeicherten Schlüssel leer lassen)",
+            "This action uses the saved maintenance key for this Bridge.": "Diese Aktion verwendet den gespeicherten Wartungsschlüssel dieser Bridge.",
             "Remember the maintenance key for this Bridge (included in Symcon backups)": "Wartungsschlüssel für diese Bridge speichern (in Symcon-Backups enthalten)",
             "Leave the key field empty to use the saved maintenance key.": "Lassen Sie das Schlüsselfeld leer, um den gespeicherten Wartungsschlüssel zu verwenden.",
             "Forget saved maintenance key": "Gespeicherten Wartungsschlüssel löschen",

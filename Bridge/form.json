@@ -1224,15 +1224,21 @@
                                                     {
                                                         "type": "PasswordTextBox",
                                                         "name": "NativeStableKey",
-                                                        "caption": "Linux host maintenance key (leave empty to use the saved key)"
+                                                        "caption": "Linux host maintenance key"
+                                                    },
+                                                    {
+                                                        "type": "Label",
+                                                        "name": "NativeStableSavedKeyHint",
+                                                        "caption": "This action uses the saved maintenance key for this Bridge.",
+                                                        "visible": false
                                                     }
                                                 ],
-                                                "validate": "return Z2M_UICheckNativeStableUpdate($id, $NativeStableKey);"
+                                                "validate": "return Z2M_UICheckNativeStableUpdate($id, $NativeStableKey ?? '');"
                                             },
                                             {
                                                 "caption": "Confirm stable update",
                                                 "items": "return Z2M_UIGetNativeStableUpdateItems($id);",
-                                                "onConfirm": "echo Z2M_UIConfirmNativeStableUpdate($id, $NativeStableKey, $NativeStableOfferID ?? '');"
+                                                "onConfirm": "echo Z2M_UIConfirmNativeStableUpdate($id, $NativeStableKey ?? '', $NativeStableOfferID ?? '');"
                                             }
                                         ]
                                     }
@@ -1250,15 +1256,21 @@
                                                     {
                                                         "type": "PasswordTextBox",
                                                         "name": "NativeDevKey",
-                                                        "caption": "Linux host maintenance key (leave empty to use the saved key)"
+                                                        "caption": "Linux host maintenance key"
+                                                    },
+                                                    {
+                                                        "type": "Label",
+                                                        "name": "NativeDevSavedKeyHint",
+                                                        "caption": "This action uses the saved maintenance key for this Bridge.",
+                                                        "visible": false
                                                     }
                                                 ],
-                                                "validate": "return Z2M_UICheckNativeUpdate($id, $NativeDevKey, 'dev');"
+                                                "validate": "return Z2M_UICheckNativeUpdate($id, $NativeDevKey ?? '', 'dev');"
                                             },
                                             {
                                                 "caption": "Confirm switch to Dev",
                                                 "items": "return Z2M_UIGetNativeUpdateItems($id, 'dev');",
-                                                "onConfirm": "echo Z2M_UIConfirmNativeUpdate($id, $NativeDevKey, $NativeDevOfferID ?? '', 'dev');"
+                                                "onConfirm": "echo Z2M_UIConfirmNativeUpdate($id, $NativeDevKey ?? '', $NativeDevOfferID ?? '', 'dev');"
                                             }
                                         ]
                                     }
@@ -1276,15 +1288,21 @@
                                                     {
                                                         "type": "PasswordTextBox",
                                                         "name": "NativeRestoreKey",
-                                                        "caption": "Linux host maintenance key (leave empty to use the saved key)"
+                                                        "caption": "Linux host maintenance key"
+                                                    },
+                                                    {
+                                                        "type": "Label",
+                                                        "name": "NativeRestoreSavedKeyHint",
+                                                        "caption": "This action uses the saved maintenance key for this Bridge.",
+                                                        "visible": false
                                                     }
                                                 ],
-                                                "validate": "return Z2M_UICheckNativeUpdate($id, $NativeRestoreKey, 'restore');"
+                                                "validate": "return Z2M_UICheckNativeUpdate($id, $NativeRestoreKey ?? '', 'restore');"
                                             },
                                             {
                                                 "caption": "Confirm Stable restoration",
                                                 "items": "return Z2M_UIGetNativeUpdateItems($id, 'restore');",
-                                                "onConfirm": "echo Z2M_UIConfirmNativeUpdate($id, $NativeRestoreKey, $NativeRestoreOfferID ?? '', 'restore');"
+                                                "onConfirm": "echo Z2M_UIConfirmNativeUpdate($id, $NativeRestoreKey ?? '', $NativeRestoreOfferID ?? '', 'restore');"
                                             }
                                         ]
                                     }

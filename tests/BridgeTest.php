@@ -556,6 +556,22 @@ class BridgeTest extends TestCase
         IPS_ConnectInstance($id, $parent);
         $key = str_repeat('a', 64);
         $missingKey = 'Enter the 64-character maintenance key from the Linux host.';
+        $wizardStates = function (array $form): array
+        {
+            $states = [];
+            foreach (['Stable' => 'NativeStableUpdateWizard', 'Dev' => 'NativeDevWizard', 'Restore' => 'NativeRestoreWizard'] as $action => $wizard) {
+                $page = $this->findFormField($form, $wizard)['popup']['pages'][0];
+                $states[$action] = [
+                    $this->findFormField($page, 'Native' . $action . 'Key')['visible'],
+                    $this->findFormField($page, 'Native' . $action . 'SavedKeyHint')['visible']
+                ];
+            }
+            return $states;
+        };
+        $this->assertSame(
+            array_fill_keys(['Stable', 'Dev', 'Restore'], [true, false]),
+            $wizardStates(json_decode($bridge->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR))
+        );
 
         $this->assertStringContainsString('is running', $bridge->UICheckNativeHostStatus($key));
         $this->assertSame($missingKey, $bridge->UICheckNativeHostStatus(''));
@@ -571,6 +587,7 @@ class BridgeTest extends TestCase
         $formJson = $bridge->GetConfigurationForm();
         $form = json_decode($formJson, true, 512, JSON_THROW_ON_ERROR);
         $this->assertTrue($this->findFormField($form, 'NativeMaintenanceSavedKeyHint')['visible']);
+        $this->assertSame(array_fill_keys(['Stable', 'Dev', 'Restore'], [false, true]), $wizardStates($form));
         $this->assertStringNotContainsString($key, $formJson);
         $this->assertStringNotContainsString($key, json_encode($bridge->sent, JSON_THROW_ON_ERROR));
 
@@ -588,6 +605,10 @@ class BridgeTest extends TestCase
         IPS_ConnectInstance($id, $parent);
         $bridge->UIForgetNativeHostKey();
         $this->assertSame($missingKey, $bridge->UICheckNativeHostStatus(''));
+        $this->assertSame(
+            array_fill_keys(['Stable', 'Dev', 'Restore'], [true, false]),
+            $wizardStates(json_decode($bridge->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR))
+        );
     }
 
     public function testNativeStableUpdateRequiresVerifiedOfferAndCanOnlyBeConfirmedOnce(): void
