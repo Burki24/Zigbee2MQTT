@@ -1177,17 +1177,36 @@
                                                 "caption": "Linux host maintenance key"
                                             },
                                             {
+                                                "type": "CheckBox",
+                                                "name": "NativeMaintenanceRememberKey",
+                                                "caption": "Remember the maintenance key for this Bridge (included in Symcon backups)",
+                                                "value": false
+                                            },
+                                            {
+                                                "type": "Label",
+                                                "name": "NativeMaintenanceSavedKeyHint",
+                                                "caption": "Leave the key field empty to use the saved maintenance key.",
+                                                "visible": false
+                                            },
+                                            {
+                                                "type": "Button",
+                                                "name": "NativeHostStatusCheck",
+                                                "caption": "Check host status",
+                                                "onClick": "Z2M_UICheckNativeHostStatus($id, $NativeMaintenanceKey ?? '', $NativeMaintenanceRememberKey ?? false);"
+                                            },
+                                            {
                                                 "type": "Label",
                                                 "name": "NativeHostStatusResult",
                                                 "caption": "",
                                                 "bold": true,
                                                 "visible": false
-                                            }
-                                        ],
-                                        "buttons": [
+                                            },
                                             {
-                                                "caption": "Check host status",
-                                                "onClick": "Z2M_UICheckNativeHostStatus($id, $NativeMaintenanceKey);"
+                                                "type": "Button",
+                                                "name": "NativeMaintenanceForgetKey",
+                                                "caption": "Forget saved maintenance key",
+                                                "onClick": "Z2M_UIForgetNativeHostKey($id);",
+                                                "visible": false
                                             }
                                         ]
                                     }
@@ -1205,7 +1224,7 @@
                                                     {
                                                         "type": "PasswordTextBox",
                                                         "name": "NativeStableKey",
-                                                        "caption": "Linux host maintenance key"
+                                                        "caption": "Linux host maintenance key (leave empty to use the saved key)"
                                                     }
                                                 ],
                                                 "validate": "return Z2M_UICheckNativeStableUpdate($id, $NativeStableKey);"
@@ -1231,7 +1250,7 @@
                                                     {
                                                         "type": "PasswordTextBox",
                                                         "name": "NativeDevKey",
-                                                        "caption": "Linux host maintenance key"
+                                                        "caption": "Linux host maintenance key (leave empty to use the saved key)"
                                                     }
                                                 ],
                                                 "validate": "return Z2M_UICheckNativeUpdate($id, $NativeDevKey, 'dev');"
@@ -1257,7 +1276,7 @@
                                                     {
                                                         "type": "PasswordTextBox",
                                                         "name": "NativeRestoreKey",
-                                                        "caption": "Linux host maintenance key"
+                                                        "caption": "Linux host maintenance key (leave empty to use the saved key)"
                                                     }
                                                 ],
                                                 "validate": "return Z2M_UICheckNativeUpdate($id, $NativeRestoreKey, 'restore');"

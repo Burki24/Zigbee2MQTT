@@ -497,11 +497,10 @@ class BridgeTest extends TestCase
         $this->assertNotNull($resultField);
         $this->assertSame('Label', $resultField['type']);
         $this->assertFalse($resultField['visible']);
-        $this->assertArrayHasKey('buttons', $popup);
-        $this->assertSame([
-            'caption' => 'Check host status',
-            'onClick' => 'Z2M_UICheckNativeHostStatus($id, $NativeMaintenanceKey);'
-        ], $popup['buttons'][0]);
+        $this->assertArrayNotHasKey('buttons', $popup);
+        $button = $this->findFormField($popup, 'NativeHostStatusCheck');
+        $this->assertSame('Button', $button['type']);
+        $this->assertSame('Z2M_UICheckNativeHostStatus($id, $NativeMaintenanceKey ?? \'\', $NativeMaintenanceRememberKey ?? false);', $button['onClick']);
 
         $error = $bridge->UICheckNativeHostStatus($key);
         $this->assertStringContainsString('No verified response', $error);
@@ -521,6 +520,74 @@ class BridgeTest extends TestCase
         $this->assertSame(0x875600, $bridge->updatedFields['NativeHostStatusResult']['color']);
         $this->assertSame($stopped, $bridge->updatedFields['NativeHostStatusResult']['caption']);
         $this->assertSame(array_fill(0, 3, '/bridge/symcon-native-update/request/status'), $bridge->topics);
+    }
+
+    public function testNativeMaintenanceKeyIsOptInAndLockedToTheBridgeConnection(): void
+    {
+        $id = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
+        $parent = IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID);
+        $bridge = new class($id) extends Zigbee2MQTTBridge {
+            public bool $verified = true;
+            public array $sent = [];
+
+            protected function SendSensitiveData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
+            {
+                $this->sent[] = $Payload;
+                if ($Timeout === 0) {
+                    return true;
+                }
+                $action = basename($Topic);
+                $id = $Payload['id'];
+                $status = $action === 'status' ? 'running' : 'available';
+                $target = $action === 'status' ? '' : '2.14.5';
+                $fields = ['response', 'test/Z2M-2', $action, $id, $status, '2.14.4', $target];
+                return [
+                    'id'        => $id,
+                    'status'    => $status,
+                    'installed' => '2.14.4',
+                    'target'    => $target,
+                    'signature' => hash_hmac('sha256', implode("\n", $fields), str_repeat($this->verified ? 'a' : 'b', 64))
+                ];
+            }
+        };
+        $bridge->Create();
+        $bridge->SetProperty('MQTTBaseTopic', 'test/Z2M-2');
+        $bridge->ApplyChanges();
+        IPS_ConnectInstance($id, $parent);
+        $key = str_repeat('a', 64);
+        $missingKey = 'Enter the 64-character maintenance key from the Linux host.';
+
+        $this->assertStringContainsString('is running', $bridge->UICheckNativeHostStatus($key));
+        $this->assertSame($missingKey, $bridge->UICheckNativeHostStatus(''));
+        $bridge->verified = false;
+        $this->assertStringContainsString('No verified response', $bridge->UICheckNativeHostStatus($key, true));
+        $this->assertSame($missingKey, $bridge->UICheckNativeHostStatus(''));
+        $bridge->verified = true;
+        $this->assertStringContainsString('is running', $bridge->UICheckNativeHostStatus($key, true));
+        $this->assertStringContainsString('is running', $bridge->UICheckNativeHostStatus(''));
+        $this->assertSame('', $bridge->UICheckNativeStableUpdate(''));
+        $offer = $bridge->UIGetNativeStableUpdateItems()[1]['value'];
+        $this->assertStringContainsString('requested', $bridge->UIConfirmNativeStableUpdate('', $offer));
+        $formJson = $bridge->GetConfigurationForm();
+        $form = json_decode($formJson, true, 512, JSON_THROW_ON_ERROR);
+        $this->assertTrue($this->findFormField($form, 'NativeMaintenanceSavedKeyHint')['visible']);
+        $this->assertStringNotContainsString($key, $formJson);
+        $this->assertStringNotContainsString($key, json_encode($bridge->sent, JSON_THROW_ON_ERROR));
+
+        IPS_DisconnectInstance($id);
+        $bridge->SetProperty('MQTTBaseTopic', 'test/Z2M-1');
+        $bridge->ApplyChanges();
+        IPS_ConnectInstance($id, $parent);
+        $this->assertSame($missingKey, $bridge->UICheckNativeHostStatus(''));
+        IPS_DisconnectInstance($id);
+        $bridge->SetProperty('MQTTBaseTopic', 'test/Z2M-2');
+        $bridge->ApplyChanges();
+        IPS_ConnectInstance($id, IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID));
+        $this->assertSame($missingKey, $bridge->UICheckNativeHostStatus(''));
+        IPS_DisconnectInstance($id);
+        IPS_ConnectInstance($id, $parent);
+        $bridge->UIForgetNativeHostKey();
+        $this->assertSame($missingKey, $bridge->UICheckNativeHostStatus(''));
     }
 
     public function testNativeStableUpdateRequiresVerifiedOfferAndCanOnlyBeConfirmedOnce(): void

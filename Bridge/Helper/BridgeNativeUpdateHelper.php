@@ -8,6 +8,7 @@ declare(strict_types=1);
  */
 trait BridgeNativeUpdateHelper
 {
+    private const ATTRIBUTE_NATIVE_MAINTENANCE_KEY = 'NativeMaintenanceKey';
     private const NATIVE_UPDATE_TOPIC = '/bridge/symcon-native-update';
     private const NATIVE_UPDATE_SUFFIX = ['update' => '', 'dev' => '-dev', 'restore' => '-restore'];
     private const STABLE_VERSION_PATTERN = '/^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}$/D';
@@ -30,15 +31,22 @@ trait BridgeNativeUpdateHelper
         return $this->UIConfirmNativeUpdate($Key, $OfferID, 'update');
     }
 
-    public function UICheckNativeHostStatus(string $Key): string
+    public function UICheckNativeHostStatus(string $Key, bool $Remember = false): string
     {
-        $key = trim($Key);
+        $key = $this->ResolveNativeMaintenanceKey($Key);
         $base = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
+        $gateway = $this->GetBridgeMqttGatewayID();
         $response = $this->CheckNativeHost($key, $base, 'status');
         $color = 0xA1281C;
         if (is_string($response)) {
             $caption = $response;
         } else {
+            if ($Remember && trim($Key) !== '' && $gateway > 0
+                && $gateway === $this->GetBridgeMqttGatewayID()
+                && $base === $this->ReadPropertyString(self::MQTT_BASE_TOPIC)) {
+                $this->WriteAttributeArray(self::ATTRIBUTE_NATIVE_MAINTENANCE_KEY, ['base' => $base, 'gateway' => $gateway, 'key' => $key]);
+                $this->RefreshNativeMaintenanceKeyFields();
+            }
             [$message, $color] = match ($response['installed'] === '' ? '' : $response['status']) {
                 'running' => ['Zigbee2MQTT %s on %s (%s) is running.', 0x187839],
                 'stopped' => ['Zigbee2MQTT %s on %s (%s) is stopped.', 0x875600],
@@ -58,13 +66,21 @@ trait BridgeNativeUpdateHelper
         return $caption;
     }
 
+    public function UIForgetNativeHostKey(): void
+    {
+        $this->WriteAttributeArray(self::ATTRIBUTE_NATIVE_MAINTENANCE_KEY, []);
+        $this->NativeMaintenanceOffer = [];
+        $this->RefreshNativeMaintenanceKeyFields();
+        $this->TryUpdateFormField('NativeHostStatusResult', 'visible', false);
+    }
+
     public function UICheckNativeUpdate(string $Key, string $Operation): string
     {
         if (!isset(self::NATIVE_UPDATE_SUFFIX[$Operation])) {
             return $this->Translate('Check the Zigbee2MQTT version again.');
         }
         $this->NativeMaintenanceOffer = [];
-        $key = trim($Key);
+        $key = $this->ResolveNativeMaintenanceKey($Key);
         $base = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
         if (($this->NativeMaintenanceJob['deadline'] ?? 0) >= time()) {
             return $this->Translate('A Zigbee2MQTT update is already pending.');
@@ -142,7 +158,7 @@ trait BridgeNativeUpdateHelper
 
     public function UIConfirmNativeUpdate(string $Key, string $OfferID, string $Operation): string
     {
-        $key = trim($Key);
+        $key = $this->ResolveNativeMaintenanceKey($Key);
         $base = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
         if (!$this->lock('NativeStableUpdate')) {
             return $this->Translate('A Zigbee2MQTT update is already pending.');
@@ -184,6 +200,30 @@ trait BridgeNativeUpdateHelper
                 : 'The channel change request could not be sent.'));
         }
         return $this->BuildNativeMaintenanceStatus();
+    }
+
+    private function ReadNativeMaintenanceKey(): string
+    {
+        $saved = $this->ReadAttributeArray(self::ATTRIBUTE_NATIVE_MAINTENANCE_KEY);
+        return ($saved['base'] ?? null) === $this->ReadPropertyString(self::MQTT_BASE_TOPIC)
+            && ($saved['gateway'] ?? null) === $this->GetBridgeMqttGatewayID()
+            && is_string($saved['key'] ?? null) && $this->IsNativeUpdateKey($saved['key'])
+            ? $saved['key']
+            : '';
+    }
+
+    private function ResolveNativeMaintenanceKey(string $input): string
+    {
+        $input = trim($input);
+        return $input !== '' ? $input : $this->ReadNativeMaintenanceKey();
+    }
+
+    private function RefreshNativeMaintenanceKeyFields(): void
+    {
+        $this->TryUpdateFormField('NativeMaintenanceKey', 'value', '');
+        $this->TryUpdateFormField('NativeMaintenanceRememberKey', 'value', false);
+        $this->TryUpdateFormField('NativeMaintenanceSavedKeyHint', 'visible', $this->ReadNativeMaintenanceKey() !== '');
+        $this->TryUpdateFormField('NativeMaintenanceForgetKey', 'visible', $this->ReadAttributeArray(self::ATTRIBUTE_NATIVE_MAINTENANCE_KEY) !== []);
     }
 
     private function CheckNativeHost(string $key, string $base, string $action): array|string

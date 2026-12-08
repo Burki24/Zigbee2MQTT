@@ -152,6 +152,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         parent::Create();
         $this->RegisterAttributeInteger(self::ATTRIBUTE_TRANSACTION_ID_HIGH_WATER_MARK, 0);
         $this->RegisterAttributeArray(self::ATTRIBUTE_REPORTED_MQTT_PROTOCOL, []);
+        $this->RegisterAttributeArray(self::ATTRIBUTE_NATIVE_MAINTENANCE_KEY, []);
         $this->RegisterPropertyString(self::MQTT_BASE_TOPIC, '');
         $this->RegisterPropertyInteger(self::MQTT_PUBLISH_QOS, 0);
         $this->RegisterPropertyInteger(self::MQTT_PUBLISH_EXPIRY, 0);
@@ -919,6 +920,8 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $this->SetBridgeFormField($Form, 'BridgeConnectionStatus', 'caption', $this->BuildBridgeConnectionStatus());
         $this->SetBridgeFormField($Form, 'BridgeMqttProtocols', 'caption', $this->BuildBridgeMqttProtocolsCaption());
         $this->SetBridgeFormField($Form, 'NativeMaintenanceStatus', 'caption', $this->BuildNativeMaintenanceStatus());
+        $this->SetBridgeFormField($Form, 'NativeMaintenanceSavedKeyHint', 'visible', $this->ReadNativeMaintenanceKey() !== '');
+        $this->SetBridgeFormField($Form, 'NativeMaintenanceForgetKey', 'visible', $this->ReadAttributeArray(self::ATTRIBUTE_NATIVE_MAINTENANCE_KEY) !== []);
         if ($this->ConfigLastSeen == 'epoch') {
             $this->SetBridgeFormField($Form, 'SetLastSeen', 'enabled', false);
             $this->SetBridgeFormField($Form, 'SetLastSeen', 'caption', $this->Translate('last_seen setting is correct'));
