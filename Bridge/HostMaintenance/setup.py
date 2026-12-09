@@ -1,7 +1,7 @@
 """Discover one installation and connect the maintenance service to its MQTT broker."""
 
 import base64
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import fcntl
 from getpass import getpass
 from hashlib import sha256
@@ -10,11 +10,12 @@ import os
 from pathlib import Path, PurePosixPath
 import pwd
 import re
+import select
 import shlex
-from shutil import copyfile
+from shutil import copyfile, rmtree
 import subprocess
 import sys
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, mkdtemp
 from urllib.parse import urlsplit
 
 try:
@@ -25,14 +26,40 @@ except ImportError:
 
 BUNDLE = Path(__file__).resolve().parent
 NATIVE_CONFIG = Path('/etc/symcon-z2m-maintenance/config.json')
+NATIVE_SETUP_LOCK = Path('/run/symcon-z2m-native-setup')
 MQTT_FIELDS = ('base_topic', 'server', 'version', 'user', 'password', 'ca', 'cert', 'key', 'server_name')
+LXC_APP = Path('/opt/zigbee2mqtt')
+LXC_SERVICE = 'zigbee2mqtt.service'
+LXC_USER = 'symcon-z2m-zigbee2mqtt'
+LXC_DROP_IN = Path('/etc/systemd/system/zigbee2mqtt.service.d/99-symcon-maintenance-user.conf')
 READ_Z2M_YAML = """
 const {createRequire} = require('node:module');
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const [app, file] = process.argv.slice(1);
 const yaml = createRequire(join(app, 'package.json'))('js-yaml');
-process.stdout.write(JSON.stringify(yaml.load(readFileSync(file, 'utf8')) ?? null));
+process.stdout.write(JSON.stringify(yaml.load(readFileSync(file === '-' ? 0 : file, 'utf8')) ?? null));
+""".strip()
+WATCH_Z2M_START = """
+const {createRequire} = require('node:module');
+const {readFileSync} = require('node:fs');
+const {join} = require('node:path');
+const {server, topic, version, serverName, ...options} = JSON.parse(readFileSync(0, 'utf8'));
+const mqtt = createRequire(join(process.argv[1], 'package.json'))('mqtt');
+if (serverName) options.servername = serverName;
+const client = mqtt.connect(server, {...options, protocolVersion: version === 5 ? 5 : 4, reconnectPeriod: 0});
+client.on('error', () => process.exit(1));
+client.on('close', () => process.exit(1));
+client.on('connect', () => client.subscribe(topic, (error, granted) => {
+    if (error || granted?.length !== 1 || granted[0].qos > 2) process.exit(1);
+    process.stdout.write('ready\\n');
+}));
+client.on('message', (name, payload, packet) => {
+    if (name !== topic || packet.retain) return;
+    try {
+        if (JSON.parse(payload).state === 'online') process.stdout.write('online\\n');
+    } catch { /* Wait for a valid Zigbee2MQTT state. */ }
+});
 """.strip()
 LANGUAGE = 'en'
 
@@ -46,8 +73,8 @@ def prompt(label, default=''):
     return input(f'{label}{hint}: ').strip() or default
 
 
-def run(*command):
-    result = subprocess.run(command, capture_output=True, text=True, timeout=30, check=False)
+def run(*command, input_text=None, timeout=30):
+    result = subprocess.run(command, input=input_text, capture_output=True, text=True, timeout=timeout, check=False)
     if result.returncode:
         # Docker inspection and systemd output can contain credentials.
         raise ValueError(f'{command[0]}: {local("could not read the installation", "Installation konnte nicht gelesen werden")}.')
@@ -160,6 +187,117 @@ def confirm_new_pairing(previous, proposed):
             raise ValueError(local('Setup cancelled.', 'Einrichtung abgebrochen.'))
 
 
+def is_debian_lxc():
+    try:
+        return (os.freedesktop_os_release().get('ID') == 'debian'
+                and run('systemd-detect-virt', '--container') == 'lxc')
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+
+
+def account_exists(name):
+    try:
+        pwd.getpwnam(name)
+        return True
+    except KeyError:
+        return False
+
+
+def unit_property(service, name):
+    return run('systemctl', 'show', '-p', name, '--value', '--', service)
+
+
+def start_lxc_zigbee2mqtt(config, config_directory):
+    mqtt = dict(config['mqtt'], topic=config['baseTopic'] + '/bridge/state')
+    for field in ('ca', 'cert', 'key'):
+        if field in mqtt:
+            mqtt[field] = (config_directory / mqtt[field]).read_text(encoding='utf-8')
+    account = pwd.getpwnam(LXC_USER)
+    with subprocess.Popen(['node', '-e', WATCH_Z2M_START, str(LXC_APP)], user=account.pw_uid, group=account.pw_gid,
+                          extra_groups=[], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0) as watcher:
+        def wait_for(line, timeout):
+            return bool(select.select([watcher.stdout], [], [], timeout)[0]) and watcher.stdout.readline() == line
+
+        try:
+            watcher.stdin.write(json.dumps(mqtt).encode('utf-8'))
+            watcher.stdin.close()
+            if not wait_for(b'ready\n', 15):
+                raise RuntimeError(local('Could not subscribe to the Zigbee2MQTT MQTT state.', 'Der Zigbee2MQTT-MQTT-Status konnte nicht abonniert werden.'))
+            run('systemctl', 'start', '--', LXC_SERVICE, timeout=90)
+            invocation = unit_property(LXC_SERVICE, 'InvocationID')
+            if (not invocation or not wait_for(b'online\n', 75) or unit_property(LXC_SERVICE, 'InvocationID') != invocation
+                    or unit_property(LXC_SERVICE, 'ActiveState') != 'active'):
+                raise RuntimeError(local('Zigbee2MQTT did not report online after the account change.', 'Zigbee2MQTT hat sich nach der Kontoumstellung nicht online gemeldet.'))
+        finally:
+            watcher.terminate()
+
+
+@contextmanager
+def lxc_service_account(config, config_directory):
+    if (LXC_DROP_IN.exists() or LXC_DROP_IN.is_symlink() or account_exists(LXC_USER)
+            or unit_property(LXC_SERVICE, 'ActiveState') != 'active'):
+        raise ValueError(local('Start the original Zigbee2MQTT service and check for a previous account migration.',
+                               'Starte den ursprünglichen Zigbee2MQTT-Dienst und prüfe, ob bereits eine Kontoumstellung vorliegt.'))
+    for path in LXC_APP.parents:
+        attributes = path.stat()
+        if attributes.st_uid != 0 or attributes.st_mode & 0o022:
+            raise ValueError(local('The Zigbee2MQTT parent directories must be controlled by root.', 'Die übergeordneten Zigbee2MQTT-Verzeichnisse müssen root gehören und vor fremdem Schreibzugriff geschützt sein.'))
+
+    print(local('Zigbee2MQTT will restart once under its own service account. If setup fails, its original service and data will be restored.',
+                'Zigbee2MQTT wird einmal unter einem eigenen Dienstkonto neu gestartet. Schlägt die Einrichtung fehl, werden der bisherige Dienst und die Daten wiederhergestellt.'))
+    if prompt(local('Change the service account? [y/N]', 'Dienstkonto umstellen? [j/N]')).lower() not in ('j', 'ja', 'y', 'yes'):
+        raise ValueError(local('Setup cancelled.', 'Einrichtung abgebrochen.'))
+
+    backup = Path(mkdtemp(prefix='.symcon-z2m-lxc-', dir=LXC_APP.parent))
+    candidate, original = backup / 'candidate', backup / 'original'
+    account_created = stop_attempted = drop_in_created = False
+    try:
+        run('useradd', '--system', '--user-group', '--no-create-home', '--home-dir', str(LXC_APP / 'data'),
+            '--shell', '/usr/sbin/nologin', LXC_USER)
+        account_created = True
+        stop_attempted = True
+        run('systemctl', 'stop', '--', LXC_SERVICE, timeout=90)
+        run('cp', '-a', '--reflink=auto', '--', str(LXC_APP), str(candidate), timeout=600)
+        run('chown', '-hR', '--', f'{LXC_USER}:{LXC_USER}', str(candidate / 'data'), timeout=120)
+        LXC_APP.rename(original)
+        candidate.rename(LXC_APP)
+        LXC_DROP_IN.parent.mkdir(exist_ok=True)
+        with LXC_DROP_IN.open('x', encoding='utf-8') as file:
+            drop_in_created = True
+            file.write(f'[Service]\nUser={LXC_USER}\nGroup={LXC_USER}\nSupplementaryGroups=dialout\n')
+        run('systemctl', 'daemon-reload')
+        if unit_property(LXC_SERVICE, 'User') != LXC_USER or unit_property(LXC_SERVICE, 'Group') != LXC_USER:
+            raise RuntimeError(local('The systemd settings override the new service account.', 'Die systemd-Einstellungen überschreiben das neue Dienstkonto.'))
+        print(local('Waiting for Zigbee2MQTT to report online via MQTT.', 'Warte auf die MQTT-Online-Meldung von Zigbee2MQTT.'))
+        start_lxc_zigbee2mqtt(config, config_directory)
+        yield
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, KeyboardInterrupt):
+        try:
+            if original.exists():
+                run('systemctl', 'stop', '--', LXC_SERVICE, timeout=90)
+                if LXC_APP.exists():
+                    LXC_APP.rename(candidate)
+                original.rename(LXC_APP)
+            if drop_in_created:
+                LXC_DROP_IN.unlink()
+                run('systemctl', 'daemon-reload')
+            if stop_attempted:
+                subprocess.run(['systemctl', 'reset-failed', '--', LXC_SERVICE], capture_output=True, timeout=15, check=False)
+                run('systemctl', 'start', '--', LXC_SERVICE, timeout=90)
+                if unit_property(LXC_SERVICE, 'ActiveState') != 'active':
+                    raise RuntimeError('The restored Zigbee2MQTT service is not active')
+                print(local('The original Zigbee2MQTT service was restored.', 'Der bisherige Zigbee2MQTT-Dienst wurde wiederhergestellt.'))
+            if account_created:
+                run('userdel', '--', LXC_USER)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            raise RuntimeError(local(f'Automatic restoration failed. Check the service and the preserved work directory {backup}.',
+                                     f'Die automatische Wiederherstellung ist fehlgeschlagen. Prüfe den Dienst und das erhaltene Arbeitsverzeichnis {backup}.')) from error
+        rmtree(backup)
+        raise
+    else:
+        rmtree(backup)
+
+
 def install_native(expected):
     def properties(service):
         return environment(run('systemctl', 'show', '-p', 'LoadState', '-p', 'User', '-p', 'WorkingDirectory', '-p', 'Environment', '-p', 'EnvironmentFiles', '--', service).splitlines())
@@ -178,8 +316,6 @@ def install_native(expected):
         unprivileged = bool(re.fullmatch(r'[a-z_][a-z0-9_-]*', user)) and pwd.getpwnam(user).pw_uid > 0
     except KeyError:
         unprivileged = False
-    if not unprivileged:
-        raise ValueError(local('Zigbee2MQTT must run under an unprivileged service account.', 'Zigbee2MQTT muss unter einem Dienstkonto ohne Root-Rechte laufen.'))
     app = Path(unit['WorkingDirectory']).resolve()
     env = environment(shlex.split(unit.get('Environment', '')))
     data = Path(env.get('ZIGBEE2MQTT_DATA') or app / 'data')
@@ -190,6 +326,11 @@ def install_native(expected):
     data = data.resolve()
     if not (data / 'configuration.yaml').is_file():
         raise ValueError(local('No configuration.yaml in the selected directory.', 'Keine configuration.yaml im gewählten Verzeichnis gefunden.'))
+    debian_lxc = is_debian_lxc()
+    migrate_lxc = (debian_lxc and user in ('', 'root', '0') and service == LXC_SERVICE and unit['WorkingDirectory'] == str(LXC_APP)
+                   and app == LXC_APP and data == LXC_APP / 'data' and not unit.get('EnvironmentFiles'))
+    if not unprivileged and not migrate_lxc:
+        raise ValueError(local('Zigbee2MQTT must run under an unprivileged service account.', 'Zigbee2MQTT muss unter einem Dienstkonto ohne Root-Rechte laufen.'))
     if NATIVE_CONFIG.is_file():
         existing = json.loads(NATIVE_CONFIG.read_text(encoding='utf-8'))
         if (existing.get('baseTopic'), existing.get('service'), existing.get('appDirectory'), existing.get('dataDirectory')) != (expected, service, str(app), str(data)):
@@ -199,6 +340,8 @@ def install_native(expected):
         return (data / name).read_text(encoding='utf-8')
 
     def parse_yaml(name):
+        if migrate_lxc:
+            return json.loads(run('runuser', '-u', 'nobody', '--', 'node', '-e', READ_Z2M_YAML, str(app), '-', input_text=read_text(name)))
         return json.loads(run('runuser', '-u', user, '--', 'node', '-e', READ_Z2M_YAML, str(app), str(data / name)))
 
     directory = BUNDLE / 'setup-config'
@@ -215,7 +358,10 @@ def install_native(expected):
     private_file(filename, json.dumps(config))
     private_file(directory / 'key', pairing_key() + '\n')
     confirm(f'{service} · {data} · {expected}')
-    subprocess.run(['bash', str(BUNDLE / 'install.sh'), str(filename)], env={**os.environ, 'SYMCON_Z2M_SETUP_LANGUAGE': LANGUAGE}, check=True)
+    install_env = {**os.environ, 'SYMCON_Z2M_SETUP_LANGUAGE': LANGUAGE, 'SYMCON_Z2M_SETUP_WAIT_READY': '1' if debian_lxc else '0'}
+    with deployment_lock(NATIVE_SETUP_LOCK):
+        with lxc_service_account(config, directory) if migrate_lxc else nullcontext():
+            subprocess.run(['bash', str(BUNDLE / 'install.sh'), str(filename)], env=install_env, check=True)
 
 
 def compose_candidates(expected):
@@ -356,7 +502,7 @@ def main():
             install_compose(topic)
         else:
             raise ValueError(local('Unsupported installation type.', 'Unbekannte Installationsart.'))
-    except (OSError, subprocess.SubprocessError, ValueError, EOFError, KeyboardInterrupt) as error:
+    except (OSError, subprocess.SubprocessError, RuntimeError, ValueError, EOFError, KeyboardInterrupt) as error:
         print(local('Setup could not be completed.', 'Die Einrichtung konnte nicht abgeschlossen werden.'), str(error), file=sys.stderr)
         return 1
     return 0

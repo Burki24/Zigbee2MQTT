@@ -1174,7 +1174,7 @@
                                                 "caption": "Installation type",
                                                 "options": [
                                                     {
-                                                        "caption": "Native Linux (systemd)",
+                                                        "caption": "Native Linux / Debian LXC (systemd)",
                                                         "value": "native"
                                                     },
                                                     {

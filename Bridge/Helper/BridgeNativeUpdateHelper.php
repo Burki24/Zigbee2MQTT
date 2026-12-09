@@ -92,7 +92,7 @@ trait BridgeNativeUpdateHelper
             ['type' => 'Label', 'caption' => $this->Translate('The installer contains the pairing key for this Bridge. Delete the file after setup.')],
             ['type' => 'Label', 'caption' => $this->Translate($Mode === 'compose'
                 ? 'Run the installer as a user who can manage the Docker Compose installation.'
-                : 'The installer asks for administrator permission when it installs the Linux service.')],
+                : 'The installer asks for administrator permission. For a Proxmox Debian LXC, run it inside the Zigbee2MQTT container. The standard Community Scripts installation asks you to confirm a one-time service account change.')],
             ['type' => 'Label', 'caption' => 'bash ./symcon-z2m-setup.sh'],
             [
                 'type'     => 'Button',

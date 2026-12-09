@@ -152,7 +152,24 @@ elif [[ ! -s $settings/key ]]; then
 fi
 chown root:"$listener" "$settings/key"
 chmod 0640 "$settings/key"
-if ! systemctl restart symcon-z2m-maintenance.service; then
+activate_listener() {
+    if [[ ${SYMCON_Z2M_SETUP_WAIT_READY:-0} != 1 ]]; then
+        systemctl restart symcon-z2m-maintenance.service
+        return
+    fi
+    PYTHONPATH="$release" python3 -B - "${release##*/}" <<'PY'
+import subprocess
+import sys
+
+from service_update import ServiceUpdate
+
+try:
+    ServiceUpdate().restart(sys.argv[1])
+except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+    raise SystemExit(str(error)) from error
+PY
+}
+if ! activate_listener; then
     if [[ -n $requested_key && -n $previous_key && $requested_key != "$previous_key" ]]; then
         printf '%s\n' "$previous_key" >"$settings/key"
         systemctl restart symcon-z2m-maintenance.service || true

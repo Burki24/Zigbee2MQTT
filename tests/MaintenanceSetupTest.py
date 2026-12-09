@@ -1,6 +1,8 @@
 import importlib.util
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -107,6 +109,8 @@ class MaintenanceSetupTest(unittest.TestCase):
                 self.fail(command)
 
             with patch.object(setup, 'yaml', None), patch.object(setup, 'BUNDLE', bundle), patch.object(setup, 'NATIVE_CONFIG', native_config), \
+                    patch.object(setup, 'NATIVE_SETUP_LOCK', bundle / 'lock'), \
+                    patch.object(setup, 'is_debian_lxc', return_value=False), \
                     patch.object(setup, 'run', side_effect=fake_cli), patch.object(setup.pwd, 'getpwnam', return_value=SimpleNamespace(pw_uid=42)), \
                     patch.object(setup, 'confirm'), patch.object(setup.subprocess, 'run') as install:
                 setup.install_native('zigbee2mqtt')
@@ -121,6 +125,104 @@ class MaintenanceSetupTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     setup.install_native('zigbee2mqtt')
                 install.assert_called_once()
+
+    def test_community_scripts_lxc_keeps_the_bridge_key_after_a_successful_account_change(self):
+        self.community_scripts_setup()
+
+    def test_community_scripts_lxc_restores_the_original_service_and_data_when_startup_fails(self):
+        self.community_scripts_setup(failure='startup')
+
+    def test_community_scripts_lxc_restores_the_old_service_when_maintenance_installation_fails(self):
+        self.community_scripts_setup(failure='install')
+
+    def community_scripts_setup(self, failure=''):
+        with tempfile.TemporaryDirectory() as work:
+            work = Path(work)
+            bundle = work / 'bundle'
+            bundle.mkdir()
+            app = work / 'zigbee2mqtt'
+            data = app / 'data'
+            data.mkdir(parents=True)
+            (bundle / 'setup-key').write_text('c' * 64 + '\n')
+            (data / 'configuration.yaml').write_text('mqtt: {}')
+            database = data / 'database.db'
+            database.write_text('original database')
+            database.chmod(0o600)
+            original_inode = database.stat().st_ino
+            drop_in = work / 'zigbee2mqtt.service.d' / '99-symcon-maintenance-user.conf'
+            commands = []
+
+            def fake_cli(*command, **kwargs):
+                commands.append(command[:2])
+                if command[:2] == ('systemctl', 'show'):
+                    properties = {'ActiveState': 'active', 'User': setup.LXC_USER, 'Group': setup.LXC_USER}
+                    if '--value' in command:
+                        return properties[command[3]]
+                    return f'User=root\nLoadState=loaded\nWorkingDirectory={app}'
+                if command[0] == 'runuser':
+                    self.assertEqual('nobody', command[2])
+                    self.assertEqual('mqtt: {}', kwargs['input_text'])
+                    return json.dumps({'mqtt': {'server': 'mqtt://broker:1883'}})
+                if command[0] == 'cp':
+                    shutil.copytree(*command[-2:], symlinks=True)
+                return ''
+
+            def start(config, directory):
+                self.assertEqual('zigbee2mqtt', config['baseTopic'])
+                self.assertEqual('mqtt://broker:1883', config['mqtt']['server'])
+                self.assertIn(f'User={setup.LXC_USER}', drop_in.read_text())
+                self.assertIn('SupplementaryGroups=dialout', drop_in.read_text())
+                self.assertNotEqual(original_inode, database.stat().st_ino)
+                database.write_text('database after account change')
+                if failure == 'startup':
+                    raise RuntimeError('No fresh online message')
+
+            original_stat = Path.stat
+
+            def stat(path, **kwargs):
+                if path in app.parents:
+                    return SimpleNamespace(st_uid=0, st_mode=0o755)
+                return original_stat(path, **kwargs)
+
+            with patch.object(setup, 'BUNDLE', bundle), patch.object(setup, 'NATIVE_CONFIG', work / 'installed.json'), \
+                    patch.object(setup, 'NATIVE_SETUP_LOCK', work / 'lock'), patch.object(setup, 'LXC_APP', app), \
+                    patch.object(setup, 'LXC_DROP_IN', drop_in), patch.object(setup, 'is_debian_lxc', return_value=True), \
+                    patch.object(setup, 'yaml', None), patch.object(setup.Path, 'stat', stat), \
+                    patch.object(setup, 'account_exists', return_value=False), patch.object(setup, 'run', side_effect=fake_cli), \
+                    patch.object(setup, 'start_lxc_zigbee2mqtt', side_effect=start), patch.object(setup, 'prompt', return_value='y'), \
+                    patch.object(setup.subprocess, 'run') as install, patch('builtins.print') as output:
+                if failure == 'startup':
+                    with self.assertRaisesRegex(RuntimeError, 'No fresh online message'):
+                        setup.install_native('zigbee2mqtt')
+                    self.assertFalse(any(call.args[0][0] == 'bash' for call in install.call_args_list))
+                elif failure == 'install':
+                    def fail_install(command, **kwargs):
+                        if command[0] == 'bash':
+                            raise subprocess.CalledProcessError(1, command)
+
+                    install.side_effect = fail_install
+                    with self.assertRaises(subprocess.CalledProcessError):
+                        setup.install_native('zigbee2mqtt')
+                else:
+                    setup.install_native('zigbee2mqtt')
+                    arguments = install.call_args.args[0]
+                    self.assertEqual('bash', arguments[0])
+                    self.assertEqual('1', install.call_args.kwargs['env']['SYMCON_Z2M_SETUP_WAIT_READY'])
+                    self.assertEqual('c' * 64 + '\n', Path(arguments[-1]).with_name('key').read_text())
+                self.assertNotIn('c' * 64, str(output.call_args_list))
+
+            if failure:
+                self.assertFalse(drop_in.exists())
+                self.assertEqual(original_inode, database.stat().st_ino)
+                self.assertEqual(0o600, database.stat().st_mode & 0o777)
+                self.assertEqual('original database', database.read_text())
+                self.assertIn(('systemctl', 'start'), commands)
+                self.assertIn(('userdel', '--'), commands)
+            else:
+                self.assertTrue(drop_in.exists())
+                self.assertEqual('database after account change', database.read_text())
+                self.assertNotIn(('userdel', '--'), commands)
+            self.assertEqual([], list(work.glob('.symcon-z2m-lxc-*')))
 
 
 if __name__ == '__main__':
