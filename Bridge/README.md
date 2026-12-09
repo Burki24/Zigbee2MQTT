@@ -199,7 +199,9 @@ Bei OTA-fähigen Geräten bleiben stabile Update-Metadaten wie installierte Vers
 
 Der unter **Erweiterte Administration** einsortierte Bereich **Zigbee2MQTT-Wartung** stellt Werkzeuge für administrative Aufgaben bereit. Backups werden als ZIP-Datei auf dem Symcon-Server gespeichert. Zusätzlich können Zigbee-3.0-Install-Codes gesendet, Touchlink-Scan, Identify sowie Factory-Reset ausgeführt und dokumentierte Zigbee2MQTT-Expertenaktionen an `bridge/request/action` gesendet werden.
 
-Für native Linux-Installationen mit systemd steht eine optionale Hostwartung bereit. Ein separater Dienst auf dem Zigbee2MQTT-Host unterstützt die Statusprüfung, Stable-Updates, den Wechsel auf Dev und die Wiederherstellung von Stable samt gesichertem Datenstand. Die Bridge erreicht ihn auch auf einem anderen Rechner über MQTT. [Einrichtung der Hostwartung](HostMaintenance/README.md)
+Status, Version, Diagnose, Neustart und Datensicherung stehen über die vorhandene MQTT-Verbindung zur Verfügung. Unter **Auf neue Stable-Version prüfen** vergleicht Symcon die zuletzt gemeldete Version mit dem aktuellen Stable-Release von Zigbee2MQTT. Updates, Kanalwechsel und Wiederherstellungen erfolgen in der jeweiligen Installationsumgebung. [Zigbee2MQTT-Installations- und Updateanleitungen](https://www.zigbee2mqtt.io/guide/installation/)
+
+Falls ein älterer Teststand einen separaten Wartungsdienst eingerichtet hat, bleibt dieser auf dem Zigbee2MQTT-Host bestehen. Die Bridge entfernt beim Übernehmen der Konfiguration die alten Kopplungsdaten aus der Instanz. Vorhandene ZIP-Sicherungen bleiben im privaten Symcon-Datenverzeichnis erhalten.
 
 #### 5.6.1 Backup
 

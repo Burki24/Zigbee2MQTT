@@ -11,8 +11,7 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## 7.0 gegenüber dev_V6
 
-- Discovery exportiert die Docker-Konfiguration für Zigbee2MQTT ohne MQTT-Zugangsdaten. Bei nativen systemd-Installationen bietet ein eigener Wartungsdienst auf dem Zigbee2MQTT-Host Statusabfragen, Stable- und Dev-Updates, den Wechsel auf Dev und die Wiederherstellung von Stable über die Symcon-Bridge. Bei einem fehlgeschlagenen Dev-Update stellt der Host den vorherigen lokalen Dev-Stand samt Daten wieder her.
-- Nach einmaliger Einrichtung lässt sich auch der Wartungsdienst selbst über die Bridge aktualisieren. Die Bridge zeigt das Ergebnis an. Bei einem fehlgeschlagenen Start aktiviert der Host die vorherige Dienstversion.
+- Discovery exportiert die Docker-Konfiguration für Zigbee2MQTT ohne MQTT-Zugangsdaten. Die Bridge zeigt auf Anfrage, ob eine neuere Stable-Version verfügbar ist, und verlinkt auf die offiziellen Installations- und Updateanleitungen. Updates, Stable-/Dev-Wechsel und Wiederherstellungen erfolgen in der jeweiligen Installationsumgebung.
 - Die gezielte Routing-Abfrage zeigt MQTT-5-Broker-Ablehnungen mit Reason-Code an. Ein angenommener Auftrag wartet weiterhin auf die Antwort des Routers.
 - Die Bridge zeigt mit einem aktuellen MQTT 5 Client die Broker-Grenzen an und weist auf einen zu hohen eingestellten QoS-Wert hin.
 - Discovery findet Zigbee2MQTT-Installationen über die bestehende Verbindung eines aktuellen MQTT 5 Clients, wenn dieser die Online-Meldungen des jeweiligen Basistopics abonniert hat.

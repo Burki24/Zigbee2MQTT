@@ -8,6 +8,34 @@ declare(strict_types=1);
 trait BridgeConfigurationCommandHelper
 {
     private const ATTRIBUTE_REPORTED_MQTT_PROTOCOL = 'ReportedMqttProtocol';
+    private const STABLE_RELEASE_URL = 'https://api.github.com/repos/Koenkk/zigbee2mqtt/releases/latest';
+    private const STABLE_VERSION_PATTERN = '/^v?([0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9})\z/';
+
+    public function UICheckZigbee2MQTTStableRelease(): string
+    {
+        $metadata = $this->ReadZigbee2MQTTReleaseMetadata();
+        $release = $metadata === false ? null : json_decode($metadata, true);
+        $tag = $release['tag_name'] ?? null;
+        if (($release['draft'] ?? null) !== false || ($release['prerelease'] ?? null) !== false
+            || !\is_string($tag) || preg_match(self::STABLE_VERSION_PATTERN, $tag, $latest) !== 1) {
+            return $this->Translate('The latest stable Zigbee2MQTT release could not be retrieved.');
+        }
+
+        $reported = trim((string) $this->GetValue('version'));
+        if (preg_match(self::STABLE_VERSION_PATTERN, $reported, $installed) === 1) {
+            $comparison = version_compare($installed[1], $latest[1]);
+            if ($comparison < 0) {
+                return sprintf($this->Translate('Zigbee2MQTT %s is available. The Bridge last reported %s.'), $latest[1], $reported);
+            }
+            if ($comparison === 0) {
+                return sprintf($this->Translate('The Bridge last reported Zigbee2MQTT %s, the latest stable release.'), $reported);
+            }
+        }
+        if (preg_match('/^[A-Za-z0-9._+~-]{1,80}$/D', $reported) !== 1) {
+            return sprintf($this->Translate('Latest stable release is Zigbee2MQTT %s. An installed version has not yet been reported.'), $latest[1]);
+        }
+        return sprintf($this->Translate('Latest stable release is Zigbee2MQTT %s. The Bridge last reported %s.'), $latest[1], $reported);
+    }
 
     /**
      * Installiert die zur erkannten Zigbee-Herdsman-Version passende Symcon-Erweiterung.
@@ -193,6 +221,19 @@ trait BridgeConfigurationCommandHelper
         return $gateway > 0 && ($reported['gateway'] ?? null) === $gateway
             && ($reported['baseTopic'] ?? null) === $this->ReadPropertyString(self::MQTT_BASE_TOPIC)
             && \in_array($version, [3, 4, 5], true) ? $version : 0;
+    }
+
+    protected function ReadZigbee2MQTTReleaseMetadata(): string|false
+    {
+        $context = stream_context_create([
+            'http' => [
+                'user_agent'     => 'Symcon-Zigbee2MQTT',
+                'header'         => 'Accept: application/vnd.github+json',
+                'timeout'        => 5,
+                'follow_location'=> 0
+            ]
+        ]);
+        return @file_get_contents(self::STABLE_RELEASE_URL, false, $context, 0, 1048576);
     }
     /** Reads the bundled version afresh; never installs an extension. */
     private function RefreshExtensionVersionStatus(): bool

@@ -418,6 +418,8 @@ class BridgeTest extends TestCase
     {
         $id = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
         $bridge = new class($id) extends Zigbee2MQTTBridge {
+            public array $unregisteredHooks = [];
+
             protected function getTime(): int
             {
                 return 100;
@@ -429,6 +431,13 @@ class BridgeTest extends TestCase
                 $this->SetBuffer('NativeStableOffer', 'Legacy offer');
                 $this->SetBuffer('NativeStableJob', 'Legacy maintenance key');
                 $this->SetBuffer('NativeStableStatus', 'Legacy status');
+                $this->SetBuffer('NativeMaintenanceJob', 'Current maintenance job');
+                $this->SetBuffer('MaintenanceSetup', 'Pending pairing key');
+                $this->SetBuffer('MaintenanceSetupDownload', 'Pending installer download');
+                $this->RegisterAttributeArray('NativeMaintenanceKey', []);
+                $this->RegisterAttributeArray('NativeServiceUpdateStatus', []);
+                $this->WriteAttributeArray('NativeMaintenanceKey', ['key' => 'saved pairing key']);
+                $this->WriteAttributeArray('NativeServiceUpdateStatus', ['caption' => 'old result']);
             }
 
             public function legacyRuntimeState(): array
@@ -437,8 +446,19 @@ class BridgeTest extends TestCase
                     $this->GetTimerInterval('CheckNativeUpdatePublication'),
                     $this->GetBuffer('NativeStableOffer'),
                     $this->GetBuffer('NativeStableJob'),
-                    $this->GetBuffer('NativeStableStatus')
+                    $this->GetBuffer('NativeStableStatus'),
+                    $this->GetBuffer('NativeMaintenanceJob'),
+                    $this->GetBuffer('MaintenanceSetup'),
+                    $this->GetBuffer('MaintenanceSetupDownload'),
+                    $this->ReadAttributeArray('NativeMaintenanceKey'),
+                    $this->ReadAttributeArray('NativeServiceUpdateStatus')
                 ];
+            }
+
+            protected function UnregisterHook(string $HookPath): bool
+            {
+                $this->unregisteredHooks[] = $HookPath;
+                return true;
             }
         };
         $bridge->Create();
@@ -446,560 +466,51 @@ class BridgeTest extends TestCase
 
         $bridge->ApplyChanges();
 
-        $this->assertSame([0, '', '', ''], $bridge->legacyRuntimeState());
+        $this->assertSame([0, '', '', '', '', '', '', [], []], $bridge->legacyRuntimeState());
+        $bridge->ApplyChanges();
+        $this->assertSame(['symcon-z2m-setup-' . $id], $bridge->unregisteredHooks);
 
         $form = json_decode(file_get_contents(__DIR__ . '/../Bridge/form.json'), true, 512, JSON_THROW_ON_ERROR);
         $this->assertNull($this->findFormField($form, 'NativeStableStatus'));
-        $this->assertNotNull($this->findFormField($form, 'NativeStableUpdateWizard'));
-        $this->assertNotNull($this->findFormField($form, 'NativeDevWizard'));
-        $this->assertNotNull($this->findFormField($form, 'NativeRestoreWizard'));
+        $this->assertNull($this->findFormField($form, 'NativeStableUpdateWizard'));
+        $this->assertNull($this->findFormField($form, 'NativeDevWizard'));
+        $this->assertNull($this->findFormField($form, 'NativeRestoreWizard'));
+        $this->assertNull($this->findFormField($form, 'MaintenanceSetupWizard'));
+        $this->assertNull($this->findFormField($form, 'NativeServiceUpdateWizard'));
     }
 
-    public function testNativeHostStatusUsesTheGatewayBaseTopicAndAValidSignature(): void
+    public function testStableReleaseCheckOnlyReportsAvailableVersions(): void
     {
         $id = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
         $bridge = new class($id) extends Zigbee2MQTTBridge {
-            public string $replyBase = 'test/Z2M-1';
-            public string $replyStatus = 'running';
-            public array $topics = [];
-            public array $updatedFields = [];
+            public string|false $metadata = '{"tag_name":"v2.15.0","draft":false,"prerelease":false}';
+            public int $requests = 0;
 
-            protected function SendSensitiveData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
+            protected function ReadZigbee2MQTTReleaseMetadata(): string|false
             {
-                $this->topics[] = $Topic;
-                $id = $Payload['id'];
-                $fields = ['response', $this->replyBase, 'status', $id, $this->replyStatus, '2.14.4', ''];
-                return [
-                    'id'        => $id,
-                    'status'    => $this->replyStatus,
-                    'installed' => '2.14.4',
-                    'target'    => '',
-                    'signature' => hash_hmac('sha256', implode("\n", $fields), str_repeat('a', 64))
-                ];
-            }
-
-            protected function UpdateFormField(string $Field, string $Parameter, mixed $Value): bool
-            {
-                $this->updatedFields[$Field][$Parameter] = $Value;
-                return true;
+                $this->requests++;
+                return $this->metadata;
             }
         };
         $bridge->Create();
-        $bridge->SetProperty('MQTTBaseTopic', 'test/Z2M-2');
         $bridge->ApplyChanges();
-        IPS_SetName($id, 'Pi 5 Bad');
-        $key = str_repeat('a', 64);
-
-        $form = json_decode($bridge->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
-        $popup = $this->findFormField($form, 'NativeMaintenanceStatusWizard')['popup'];
-        $this->assertSame('PasswordTextBox', $this->findFormField($popup, 'NativeMaintenanceKey')['type']);
-        $resultField = $this->findFormField($popup, 'NativeHostStatusResult');
-        $this->assertNotNull($resultField);
-        $this->assertSame('Label', $resultField['type']);
-        $this->assertFalse($resultField['visible']);
-        $this->assertArrayNotHasKey('buttons', $popup);
-        $button = $this->findFormField($popup, 'NativeHostStatusCheck');
-        $this->assertSame('Button', $button['type']);
-        $this->assertSame('Z2M_UICheckNativeHostStatus($id, $NativeMaintenanceKey ?? \'\', $NativeMaintenanceRememberKey ?? false);', $button['onClick']);
-
-        $error = $bridge->UICheckNativeHostStatus($key);
-        $this->assertStringContainsString('No verified response', $error);
-        $this->assertSame(0xA1281C, $bridge->updatedFields['NativeHostStatusResult']['color']);
-        $this->assertSame($error, $bridge->updatedFields['NativeHostStatusResult']['caption']);
-        $this->assertTrue($bridge->updatedFields['NativeHostStatusResult']['visible']);
-
-        $bridge->replyBase = 'test/Z2M-2';
-        $running = $bridge->UICheckNativeHostStatus($key);
-        $this->assertSame('Zigbee2MQTT 2.14.4 on Pi 5 Bad (test/Z2M-2) is running.', $running);
-        $this->assertSame(0x187839, $bridge->updatedFields['NativeHostStatusResult']['color']);
-        $this->assertSame($running, $bridge->updatedFields['NativeHostStatusResult']['caption']);
-
-        $bridge->replyStatus = 'stopped';
-        $stopped = $bridge->UICheckNativeHostStatus($key);
-        $this->assertSame('Zigbee2MQTT 2.14.4 on Pi 5 Bad (test/Z2M-2) is stopped.', $stopped);
-        $this->assertSame(0x875600, $bridge->updatedFields['NativeHostStatusResult']['color']);
-        $this->assertSame($stopped, $bridge->updatedFields['NativeHostStatusResult']['caption']);
-        $this->assertSame(array_fill(0, 3, '/bridge/symcon-native-update/request/status'), $bridge->topics);
-    }
-
-    public function testNativeMaintenanceKeyIsOptInAndLockedToTheBridgeConnection(): void
-    {
-        $id = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
-        $parent = IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID);
-        $bridge = new class($id) extends Zigbee2MQTTBridge {
-            public bool $verified = true;
-            public array $sent = [];
-
-            protected function SendSensitiveData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
-            {
-                $this->sent[] = $Payload;
-                if ($Timeout === 0) {
-                    return true;
-                }
-                $action = basename($Topic);
-                $id = $Payload['id'];
-                $status = $action === 'status' ? 'running' : 'available';
-                $target = $action === 'status' ? '' : '2.14.5';
-                $fields = ['response', 'test/Z2M-2', $action, $id, $status, '2.14.4', $target];
-                return [
-                    'id'        => $id,
-                    'status'    => $status,
-                    'installed' => '2.14.4',
-                    'target'    => $target,
-                    'signature' => hash_hmac('sha256', implode("\n", $fields), str_repeat($this->verified ? 'a' : 'b', 64))
-                ];
-            }
-        };
-        $bridge->Create();
-        $bridge->SetProperty('MQTTBaseTopic', 'test/Z2M-2');
-        $bridge->ApplyChanges();
-        IPS_ConnectInstance($id, $parent);
-        $key = str_repeat('a', 64);
-        $missingKey = 'Enter the 64-character maintenance key from the Linux host.';
-        $wizardStates = function (array $form): array
-        {
-            $states = [];
-            foreach (['Stable' => 'NativeStableUpdateWizard', 'Dev' => 'NativeDevWizard', 'Restore' => 'NativeRestoreWizard'] as $action => $wizard) {
-                $page = $this->findFormField($form, $wizard)['popup']['pages'][0];
-                $states[$action] = [
-                    $this->findFormField($page, 'Native' . $action . 'Key')['visible'],
-                    $this->findFormField($page, 'Native' . $action . 'SavedKeyHint')['visible']
-                ];
-            }
-            return $states;
-        };
-        $this->assertSame(
-            array_fill_keys(['Stable', 'Dev', 'Restore'], [true, false]),
-            $wizardStates(json_decode($bridge->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR))
-        );
-
-        $this->assertStringContainsString('is running', $bridge->UICheckNativeHostStatus($key));
-        $this->assertSame($missingKey, $bridge->UICheckNativeHostStatus(''));
-        $bridge->verified = false;
-        $this->assertStringContainsString('No verified response', $bridge->UICheckNativeHostStatus($key, true));
-        $this->assertSame($missingKey, $bridge->UICheckNativeHostStatus(''));
-        $bridge->verified = true;
-        $this->assertStringContainsString('is running', $bridge->UICheckNativeHostStatus($key, true));
-        $this->assertStringContainsString('is running', $bridge->UICheckNativeHostStatus(''));
-        $this->assertSame('', $bridge->UICheckNativeStableUpdate(''));
-        $offer = $bridge->UIGetNativeStableUpdateItems()[1]['value'];
-        $this->assertStringContainsString('requested', $bridge->UIConfirmNativeStableUpdate('', $offer));
-        $formJson = $bridge->GetConfigurationForm();
-        $form = json_decode($formJson, true, 512, JSON_THROW_ON_ERROR);
-        $this->assertTrue($this->findFormField($form, 'NativeMaintenanceSavedKeyHint')['visible']);
-        $this->assertSame(array_fill_keys(['Stable', 'Dev', 'Restore'], [false, true]), $wizardStates($form));
-        $this->assertStringNotContainsString($key, $formJson);
-        $this->assertStringNotContainsString($key, json_encode($bridge->sent, JSON_THROW_ON_ERROR));
-
-        IPS_DisconnectInstance($id);
-        $bridge->SetProperty('MQTTBaseTopic', 'test/Z2M-1');
-        $bridge->ApplyChanges();
-        IPS_ConnectInstance($id, $parent);
-        $this->assertSame($missingKey, $bridge->UICheckNativeHostStatus(''));
-        IPS_DisconnectInstance($id);
-        $bridge->SetProperty('MQTTBaseTopic', 'test/Z2M-2');
-        $bridge->ApplyChanges();
-        IPS_ConnectInstance($id, IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID));
-        $this->assertSame($missingKey, $bridge->UICheckNativeHostStatus(''));
-        IPS_DisconnectInstance($id);
-        IPS_ConnectInstance($id, $parent);
-        $bridge->UIForgetNativeHostKey();
-        $this->assertSame($missingKey, $bridge->UICheckNativeHostStatus(''));
-        $this->assertSame(
-            array_fill_keys(['Stable', 'Dev', 'Restore'], [true, false]),
-            $wizardStates(json_decode($bridge->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR))
-        );
-    }
-
-    public function testMaintenanceSetupDownloadsAndVerifiesTheSelectedInstallation(): void
-    {
-        $id = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
-        $parent = IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID);
-        $bridge = new class($id) extends Zigbee2MQTTBridge {
-            public bool $verified = false;
-            public array $setupKeys = [];
-            public array $topics = [];
-            public string $command = '';
-
-            protected function UpdateFormField(string $Field, string $Parameter, mixed $Value): bool
-            {
-                if ($Field === 'MaintenanceSetupCommand' && $Parameter === 'value') {
-                    $this->command = $Value;
-                }
-                return parent::UpdateFormField($Field, $Parameter, $Value);
-            }
-
-            protected function SendDataToParent(string $Data): string
-            {
-                $packet = json_decode($Data, true, flags: JSON_THROW_ON_ERROR);
-                $request = json_decode(hex2bin($packet['Payload']), true, flags: JSON_THROW_ON_ERROR);
-                $this->topics[] = $packet['Topic'];
-                if (!isset($request['id'], $request['transaction'])) {
-                    return '';
-                }
-                $action = basename($packet['Topic']);
-                $fields = ['response', 'zigbee2mqtt', $action, $request['id'], 'running', '2.14.4', ''];
-                $key = $this->setupKeys[$action] ?? '';
-                $response = [
-                    'id'          => $request['id'],
-                    'status'      => 'running',
-                    'installed'   => '2.14.4',
-                    'target'      => '',
-                    'transaction' => $request['transaction'],
-                    'signature'   => hash_hmac('sha256', implode("\n", $fields), $this->verified ? $key : str_repeat('b', 64))
-                ];
-                $this->ReceiveData(json_encode([
-                    'Topic'   => str_replace('/request/', '/response/', $packet['Topic']),
-                    'Payload' => bin2hex(json_encode($response, JSON_THROW_ON_ERROR))
-                ], JSON_THROW_ON_ERROR));
-                return '';
-            }
-        };
-        $bridge->Create();
-        $bridge->SetProperty('MQTTBaseTopic', 'zigbee2mqtt');
-        $bridge->ApplyChanges();
-        $this->assertNotSame('', $bridge->UIValidateMaintenanceSetup('compose'));
-        IPS_ConnectInstance($id, $parent);
-        $form = json_decode($bridge->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
-        $this->assertCount(4, $this->findFormField($form, 'MaintenanceSetupWizard')['popup']['pages']);
-        $this->assertStringNotContainsString('MaintenanceSetupKey', json_encode($form, JSON_THROW_ON_ERROR));
-        $this->assertSame('maintenanceInstall', $bridge->UIGetMaintenanceSetupNextPage('compose', true));
-        $this->assertStringContainsString('download the installer', $bridge->UIConnectMaintenanceSetup('compose'));
-        $this->assertSame('', $bridge->UIShowMaintenanceSetupCommand('native', 'paste'));
-        $this->assertSame(1, preg_match('~\n([a-z0-9+/=\n]+)\nSYMCON_Z2M_INSTALLER\n~i', $bridge->command, $paste));
-        $pastedScript = gzdecode(base64_decode($paste[1], true));
-        $this->assertStringContainsString(hash('sha256', $pastedScript), $bridge->command);
-        foreach (['native', 'compose'] as $mode) {
-            $download = $bridge->UIDownloadMaintenanceSetup($mode);
-            $prefix = 'data:text/plain;base64,';
-            $this->assertStringStartsWith($prefix, $download);
-            $script = base64_decode(substr($download, strlen($prefix)), true);
-            if ($mode === 'native') {
-                $this->assertSame($pastedScript, $script);
-            }
-            $this->assertStringContainsString("mode='$mode'", $script);
-            $this->assertStringContainsString("'" . base64_encode('zigbee2mqtt') . "'", $script);
-            $this->assertSame(1, preg_match("/base64\\.b64decode\\('([A-Za-z0-9+\\/=]+)'/", $script, $matches));
-            $files = json_decode(base64_decode($matches[1], true), true, flags: JSON_THROW_ON_ERROR);
-            $key = trim(base64_decode($files['setup-key'], true));
-            $this->assertMatchesRegularExpression('/^[a-f0-9]{64}$/', $key);
-            $bridge->setupKeys[$mode === 'native' ? 'status' : 'status-compose'] = $key;
-            $this->assertSame($download, $bridge->UIDownloadMaintenanceSetup($mode));
+        $form = json_decode($bridge->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertNotNull($this->findFormField($form, 'CheckZigbee2MQTTStableRelease'));
+        $this->assertSame(0, $bridge->requests);
+        $version = IPS_GetObjectIDByIdent('version', $id);
+        foreach ([
+            '2.14.4'     => 'Zigbee2MQTT 2.15.0 is available. The Bridge last reported 2.14.4.',
+            '2.15.0'     => 'The Bridge last reported Zigbee2MQTT 2.15.0, the latest stable release.',
+            '2.14.4-dev' => 'Latest stable release is Zigbee2MQTT 2.15.0. The Bridge last reported 2.14.4-dev.',
+            '2.16.0'     => 'Latest stable release is Zigbee2MQTT 2.15.0. The Bridge last reported 2.16.0.',
+            ''           => 'Latest stable release is Zigbee2MQTT 2.15.0. An installed version has not yet been reported.'
+        ] as $reported => $expected) {
+            SetValue($version, $reported);
+            $this->assertSame($expected, $bridge->UICheckZigbee2MQTTStableRelease());
         }
-        $this->assertNotSame($bridge->setupKeys['status'], $bridge->setupKeys['status-compose']);
-        $this->assertSame('maintenancePair', $bridge->UIGetMaintenanceSetupNextPage('compose', true));
-        $this->assertStringContainsString('No verified response', $bridge->UIConnectMaintenanceSetup('compose'));
-        $this->assertStringContainsString('Enter the 64-character', $bridge->UICheckNativeHostStatus(''));
-
-        $bridge->verified = true;
-        $this->assertSame('', $bridge->UIConnectMaintenanceSetup('native'));
-        $this->assertStringEndsWith('/request/status', end($bridge->topics));
-        $this->assertSame('', $bridge->UIConnectMaintenanceSetup('compose'));
-        $this->assertStringEndsWith('/request/status-compose', end($bridge->topics));
-        $this->assertStringContainsString('connected', $bridge->UIGetMaintenanceSetupResult()[0]['caption']);
-        $form = json_decode($bridge->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
-        $this->assertFalse($this->findFormField($form, 'NativeStableUpdateWizard')['visible']);
-        $this->assertStringContainsString('Docker Compose', $bridge->UICheckNativeStableUpdate(''));
-        $this->assertStringContainsString('is running', $bridge->UICheckNativeHostStatus(''));
-        $this->assertStringEndsWith('/request/status-compose', end($bridge->topics));
-        $this->assertStringNotContainsString($bridge->setupKeys['status-compose'], json_encode($form, JSON_THROW_ON_ERROR));
-    }
-
-    public function testMaintenanceSetupDownloadExpiresAndCanOnlyBeUsedOnceForItsBridge(): void
-    {
-        $id = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
-        $parent = IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID);
-        $bridge = new class($id) extends Zigbee2MQTTBridge {
-            public string $command = '';
-            public string $hook = '';
-
-            protected function RegisterHook(string $HookPath): bool
-            {
-                $this->hook = $HookPath;
-                return true;
-            }
-
-            protected function UpdateFormField(string $Field, string $Parameter, mixed $Value): bool
-            {
-                if ($Field === 'MaintenanceSetupCommand' && $Parameter === 'value') {
-                    $this->command = $Value;
-                }
-                return parent::UpdateFormField($Field, $Parameter, $Value);
-            }
-
-            public function ExpireDownload(): void
-            {
-                $grant = json_decode($this->GetBuffer('MaintenanceSetupDownload'), true, flags: JSON_THROW_ON_ERROR);
-                $grant['expires'] = time() - 1;
-                $this->SetBuffer('MaintenanceSetupDownload', json_encode($grant, JSON_THROW_ON_ERROR));
-            }
-        };
-        $bridge->Create();
-        $bridge->SetProperty('MQTTBaseTopic', 'zigbee2mqtt');
-        $bridge->ApplyChanges();
-        IPS_ConnectInstance($id, $parent);
-        $consume = new ReflectionMethod(Zigbee2MQTTBridge::class, 'ConsumeMaintenanceSetupDownload');
-        $issue = function (string $mode = 'native') use ($bridge, $id): string
-        {
-            $this->assertSame('', $bridge->UIShowMaintenanceSetupCommand($mode, 'https', 'https://symcon.example:3777/'));
-            $this->assertSame('symcon-z2m-setup-' . $id, $bridge->hook);
-            $this->assertStringContainsString("--proto '=https'", $bridge->command);
-            $this->assertStringContainsString('https://symcon.example:3777/hook/' . $bridge->hook, $bridge->command);
-            $this->assertSame(1, preg_match('/X-Symcon-Z2M-Setup: ([a-f0-9]{64})/', $bridge->command, $parts));
-            return $parts[1];
-        };
-        $this->assertNotSame('', $bridge->UIShowMaintenanceSetupCommand('native', 'https', 'http://symcon.example:3777'));
-        $this->assertSame('', $bridge->hook);
-        $token = $issue();
-        $this->assertNull($consume->invoke($bridge, str_repeat('0', 64)));
-        $script = $consume->invoke($bridge, $token);
-        $this->assertNotNull($script);
-        $this->assertStringContainsString(hash('sha256', $script), $bridge->command);
-        $this->assertSame('data:text/plain;base64,' . base64_encode($script), $bridge->UIDownloadMaintenanceSetup('native'));
-        $this->assertNull($consume->invoke($bridge, $token));
-
-        $expired = $issue();
-        $bridge->ExpireDownload();
-        $this->assertNull($consume->invoke($bridge, $expired));
-
-        $old = $issue();
-        $new = $issue('compose');
-        $this->assertNull($consume->invoke($bridge, $old));
-        $this->assertStringContainsString("mode='compose'", $consume->invoke($bridge, $new));
-
-        $moved = $issue();
-        IPS_DisconnectInstance($id);
-        $bridge->SetProperty('MQTTBaseTopic', 'other/zigbee2mqtt');
-        $bridge->ApplyChanges();
-        IPS_ConnectInstance($id, $parent);
-        $this->assertTrue($consume->invoke($bridge, $moved) === null, 'A download must expire when the base topic changes');
-        $revoked = $issue();
-        $bridge->UIForgetNativeHostKey();
-        $this->assertNull($consume->invoke($bridge, $revoked));
-    }
-
-    public function testNativeStableUpdateRequiresVerifiedOfferAndCanOnlyBeConfirmedOnce(): void
-    {
-        $form = json_decode(file_get_contents(__DIR__ . '/../Bridge/form.json'), true, 512, JSON_THROW_ON_ERROR);
-        $pages = $this->findFormField($form, 'NativeStableUpdateWizard')['popup']['pages'];
-        $this->assertArrayNotHasKey('onConfirm', $pages[0]);
-        $this->assertStringContainsString('Z2M_UIConfirmNativeStableUpdate', $pages[1]['onConfirm']);
-
-        $id = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
-        $bridge = new class($id) extends Zigbee2MQTTBridge {
-            public array $sent = [];
-            public bool $signReply = false;
-
-            protected function SendSensitiveData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
-            {
-                $this->sent[] = [$Topic, $Payload, $Timeout];
-                if ($Timeout === 0) {
-                    return true;
-                }
-                $data = ['id' => $Payload['id'], 'status' => 'available', 'installed' => '2.14.2', 'target' => '2.14.3'];
-                $fields = ['response', 'native-fixture', 'check', $data['id'], $data['status'], $data['installed'], $data['target']];
-                $data['signature'] = hash_hmac('sha256', implode("\n", $fields), str_repeat($this->signReply ? 'a' : 'b', 64));
-                return $data;
-            }
-        };
-        $bridge->Create();
-        $bridge->SetProperty('MQTTBaseTopic', 'native-fixture');
-        $bridge->ApplyChanges();
-        $key = str_repeat('a', 64);
-        $this->assertNotSame('', $bridge->UICheckNativeStableUpdate($key));
-        $this->assertCount(1, $bridge->UIGetNativeStableUpdateItems());
-
-        $bridge->signReply = true;
-        $this->assertSame('', $bridge->UICheckNativeStableUpdate($key));
-        $items = $bridge->UIGetNativeStableUpdateItems();
-        $this->assertStringContainsString('2.14.2 to 2.14.3', $items[0]['caption']);
-        $offer = $items[1]['value'];
-        $this->assertCount(2, $bridge->sent);
-        $this->assertStringContainsString('again', $bridge->UIConfirmNativeStableUpdate($key, 'stale'));
-        $this->assertCount(2, $bridge->sent);
-        $this->assertStringContainsString('requested', $bridge->UIConfirmNativeStableUpdate($key, $offer));
-        $bridge->UIConfirmNativeStableUpdate($key, $offer);
-        $this->assertCount(3, $bridge->sent);
-        [$topic, $request, $timeout] = $bridge->sent[2];
-        $this->assertSame('/bridge/symcon-native-update/request/apply', $topic);
-        $this->assertSame(0, $timeout);
-        $this->assertSame('2.14.3', $request['target']);
-        $this->assertStringNotContainsString($key, json_encode($bridge->sent, JSON_THROW_ON_ERROR));
-        $this->assertSame(hash_hmac('sha256', implode("\n", ['request', 'native-fixture', 'apply', $request['id'], $request['expires'], '2.14.3']), $key), $request['signature']);
-
-        $reply = ['id' => $request['id'], 'status' => 'rolled-back', 'installed' => '2.14.2', 'target' => '2.14.3'];
-        $fields = ['response', 'native-fixture', 'apply', $reply['id'], $reply['status'], $reply['installed'], $reply['target']];
-        $replyKey = hash_hmac('sha256', implode("\n", ['reply', 'native-fixture', 'apply', $request['id']]), $key);
-        $reply['signature'] = hash_hmac('sha256', implode("\n", $fields), $replyKey);
-        $bridge->ReceiveData(json_encode([
-            'Topic'   => 'native-fixture/bridge/symcon-native-update/response/apply',
-            'Retain'  => true,
-            'Payload' => json_encode($reply, JSON_THROW_ON_ERROR)
-        ], JSON_THROW_ON_ERROR));
-        $this->assertStringContainsString('requested', $bridge->NativeMaintenanceStatus);
-        $bridge->ReceiveData(json_encode([
-            'Topic'   => 'native-fixture/bridge/symcon-native-update/response/apply',
-            'Payload' => json_encode($reply, JSON_THROW_ON_ERROR)
-        ], JSON_THROW_ON_ERROR));
-        $this->assertStringContainsString('restored', $bridge->NativeMaintenanceStatus);
-        $this->assertSame([], $bridge->NativeMaintenanceJob);
-    }
-
-    public function testNativeChannelChangesConfirmTheExactCommitAndStableBackup(): void
-    {
-        $form = json_decode(file_get_contents(__DIR__ . '/../Bridge/form.json'), true, 512, JSON_THROW_ON_ERROR);
-        $key = str_repeat('a', 64);
-        $commit = str_repeat('b', 40);
-        $backup = '2.14.3@' . str_repeat('c', 32);
-        $id = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
-        $bridge = new class($id) extends Zigbee2MQTTBridge {
-            public array $sent = [];
-            public string $installed;
-            public string $target;
-            public string $checkStatus = 'available';
-
-            protected function SendSensitiveData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
-            {
-                $this->sent[] = [$Topic, $Payload, $Timeout];
-                if ($Timeout === 0) {
-                    return true;
-                }
-                return $this->response(basename($Topic), $Payload['id'], $this->checkStatus, $this->installed);
-            }
-
-            public function response(string $action, string $id, string $status, string $installed): array
-            {
-                $payload = ['id' => $id, 'status' => $status, 'installed' => $installed, 'target' => $this->target];
-                $key = str_repeat('a', 64);
-                if (str_starts_with($action, 'apply')) {
-                    $key = hash_hmac('sha256', implode("\n", ['reply', 'native-fixture', $action, $id]), $key);
-                }
-                $payload['signature'] = hash_hmac('sha256', implode("\n", ['response', 'native-fixture', $action, $id, $status, $installed, $this->target]), $key);
-                return $payload;
-            }
-        };
-        $bridge->Create();
-        $bridge->SetProperty('MQTTBaseTopic', 'native-fixture');
-        $bridge->ApplyChanges();
-        $cases = [
-            ['dev', 'NativeDevWizard', 'NativeDevOfferID', '2.14.3', '2.14.3-dev', $commit, 'Dev commit ' . $commit, 'updated', 'was started'],
-            ['dev', 'NativeDevWizard', 'NativeDevOfferID', '2.14.3-dev', '2.14.3-dev', $commit, 'previous local Dev build', 'updated', 'was started'],
-            ['dev', 'NativeDevWizard', 'NativeDevOfferID', '2.14.3-dev', '2.14.3-dev', $commit, 'previous local Dev build', 'rolled-back', 'restored the previous local Dev build'],
-            ['restore', 'NativeRestoreWizard', 'NativeRestoreOfferID', '2.14.3-dev', '2.14.3', $backup, 'Changes such as paired devices', 'updated', 'were restored']
-        ];
-        foreach ($cases as [$operation, $wizard, $offerField, $installed, $started, $target, $confirmation, $status, $result]) {
-            $pages = $this->findFormField($form, $wizard)['popup']['pages'];
-            $this->assertStringContainsString('UICheckNativeUpdate', $pages[0]['validate']);
-            $this->assertArrayNotHasKey('onConfirm', $pages[0]);
-            $this->assertStringContainsString($offerField, $pages[1]['onConfirm']);
-
-            $bridge->sent = [];
-            $bridge->installed = $installed;
-            $bridge->target = $target;
-            $this->assertSame('', $bridge->UICheckNativeUpdate($key, $operation));
-            $this->assertSame('/bridge/symcon-native-update/request/check-' . $operation, $bridge->sent[0][0]);
-            $this->assertCount(1, $bridge->sent);
-            $items = $bridge->UIGetNativeUpdateItems($operation);
-            $this->assertStringContainsString($confirmation, $items[0]['caption']);
-            $this->assertSame($offerField, $items[1]['name']);
-            $offer = $items[1]['value'];
-            $bridge->UIConfirmNativeUpdate($key, $offer, 'update');
-            $this->assertCount(1, $bridge->sent);
-            $this->assertStringContainsString('requested', $bridge->UIConfirmNativeUpdate($key, $offer, $operation));
-            $bridge->UIConfirmNativeUpdate($key, $offer, $operation);
-            $this->assertCount(2, $bridge->sent);
-            [$topic, $request, $timeout] = $bridge->sent[1];
-            $this->assertSame('/bridge/symcon-native-update/request/apply-' . $operation, $topic);
-            $this->assertSame($target, $request['target']);
-            $this->assertSame(0, $timeout);
-
-            $bridge->ReceiveData(json_encode([
-                'Topic'   => 'native-fixture/bridge/symcon-native-update/response/apply-' . $operation,
-                'Payload' => json_encode($bridge->response('apply-' . $operation, $request['id'], $status, $started), JSON_THROW_ON_ERROR)
-            ], JSON_THROW_ON_ERROR));
-            $this->assertStringContainsString($result, $bridge->NativeMaintenanceStatus);
-            $this->assertSame([], $bridge->NativeMaintenanceJob);
-        }
-
-        $bridge->sent = [];
-        $bridge->installed = '2.14.3-dev';
-        $bridge->target = $commit;
-        $bridge->checkStatus = 'current';
-        $this->assertStringContainsString('already on the latest Dev commit ' . $commit, $bridge->UICheckNativeUpdate($key, 'dev'));
-        $this->assertCount(1, $bridge->sent);
-    }
-
-    public function testNativeServiceUpdateShowsOnlyVerifiedResultsForTheConfirmedCommit(): void
-    {
-        $id = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
-        $bridge = new class($id) extends Zigbee2MQTTBridge {
-            public array $sent = [];
-
-            protected function SendSensitiveData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
-            {
-                $this->sent[] = [$Topic, $Payload, $Timeout];
-                if ($Timeout === 0) {
-                    return true;
-                }
-                $target = str_repeat('b', 40);
-                $reply = ['id' => $Payload['id'], 'status' => 'available', 'installed' => '1.0.0', 'target' => $target];
-                $fields = ['response', 'fixture', 'check-service', $reply['id'], $reply['status'], $reply['installed'], $target];
-                $reply['signature'] = hash_hmac('sha256', implode("\n", $fields), str_repeat('a', 64));
-                return $reply;
-            }
-        };
-        $bridge->Create();
-        $bridge->SetProperty('MQTTBaseTopic', 'fixture');
-        $bridge->ApplyChanges();
-        $key = str_repeat('a', 64);
-        $target = str_repeat('b', 40);
-        $readStatus = function () use ($bridge): array
-        {
-            $form = json_decode($bridge->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
-            return $this->findFormField($form, 'NativeServiceUpdateStatus');
-        };
-        $respond = static function (array $request, string $status, string $replyTarget) use ($bridge, $key): void
-        {
-            $replyKey = hash_hmac('sha256', implode("\n", ['reply', 'fixture', 'apply-service', $request['id']]), $key);
-            $fields = ['response', 'fixture', 'apply-service', $request['id'], $status, '1.0.0', $replyTarget];
-            $payload = [
-                'id'        => $request['id'],
-                'status'    => $status,
-                'installed' => '1.0.0',
-                'target'    => $replyTarget,
-                'signature' => hash_hmac('sha256', implode("\n", $fields), $replyKey)
-            ];
-            $bridge->ReceiveData(json_encode([
-                'Topic'   => 'fixture/bridge/symcon-native-update/response/apply-service',
-                'Retain'  => true,
-                'Payload' => json_encode($payload, JSON_THROW_ON_ERROR)
-            ], JSON_THROW_ON_ERROR));
-        };
-
-        $this->assertFalse($readStatus()['visible']);
-        foreach (['updated' => 0x187839, 'rolled-back' => 0x875600] as $status => $color) {
-            $bridge->sent = [];
-            $this->assertSame('', $bridge->UICheckNativeUpdate($key, 'service'));
-            $this->assertSame('/bridge/symcon-native-update/request/check-service', $bridge->sent[0][0]);
-            $offer = $bridge->UIGetNativeUpdateItems('service');
-            $this->assertStringContainsString($target, $offer[0]['caption']);
-            $bridge->UIConfirmNativeServiceUpdate($key, $offer[1]['value']);
-            $this->assertSame('/bridge/symcon-native-update/request/apply-service', $bridge->sent[1][0]);
-            $request = $bridge->sent[1][1];
-            $this->assertSame($target, $request['target']);
-            $this->assertCount(2, $bridge->sent);
-            $respond($request, $status, str_repeat('c', 40));
-            $this->assertSame('Maintenance service update requested.', $readStatus()['caption']);
-
-            $respond($request, $status, $target);
-            $field = $readStatus();
-            $this->assertTrue($field['visible']);
-            $this->assertSame($color, $field['color']);
-            $this->assertStringContainsString(
-                $status === 'updated' ? 'Maintenance service update successful' : 'previous service is running again',
-                $field['caption']
-            );
-            $this->assertSame([], $bridge->NativeMaintenanceJob);
+        foreach ([false, '{invalid', '{"tag_name":"2.16.0","draft":false,"prerelease":true}'] as $metadata) {
+            $bridge->metadata = $metadata;
+            $this->assertSame('The latest stable Zigbee2MQTT release could not be retrieved.', $bridge->UICheckZigbee2MQTTStableRelease());
         }
     }
 

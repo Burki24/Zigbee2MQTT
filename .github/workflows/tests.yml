@@ -15,11 +15,6 @@ jobs:
         with:
           node-version: '22'
       - name: Run JavaScript tests
-        run: node --test tests/ExtensionsTest.cjs tests/FP400ZoneGridTest.cjs tests/NativeUpdateTest.cjs
-      - name: Run native maintenance tests
-        run: |
-          python3 -B tests/NativeMaintenanceWorkerTest.py
-          python3 -B tests/NativeServiceUpdateTest.py
-          python3 -B tests/MaintenanceSetupTest.py
+        run: node --test tests/ExtensionsTest.cjs tests/FP400ZoneGridTest.cjs
       - name: Run tests
         uses: symcon/action-tests@master

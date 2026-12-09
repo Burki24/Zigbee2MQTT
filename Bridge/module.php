@@ -20,7 +20,6 @@ require_once __DIR__ . '/Helper/BridgeOTACommandHelper.php';
 require_once __DIR__ . '/Helper/BridgeOTAFormHelper.php';
 require_once __DIR__ . '/Helper/BridgeDeviceCommandHelper.php';
 require_once __DIR__ . '/Helper/BridgeDiagnosticHelper.php';
-require_once __DIR__ . '/Helper/BridgeNativeUpdateHelper.php';
 
 /**
  * Repräsentiert und verwaltet die zentrale Zigbee2MQTT-Bridge in Symcon.
@@ -67,7 +66,6 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
     use BridgeOTAFormHelper;
     use BridgeDeviceCommandHelper;
     use BridgeDiagnosticHelper;
-    use BridgeNativeUpdateHelper;
     use \Zigbee2MQTT\BufferHelper;
     use \Zigbee2MQTT\InstanceConnectionHelper;
     use \Zigbee2MQTT\Semaphore;
@@ -152,8 +150,6 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         parent::Create();
         $this->RegisterAttributeInteger(self::ATTRIBUTE_TRANSACTION_ID_HIGH_WATER_MARK, 0);
         $this->RegisterAttributeArray(self::ATTRIBUTE_REPORTED_MQTT_PROTOCOL, []);
-        $this->RegisterAttributeArray(self::ATTRIBUTE_NATIVE_MAINTENANCE_KEY, []);
-        $this->RegisterAttributeArray(self::ATTRIBUTE_NATIVE_SERVICE_UPDATE_STATUS, []);
         $this->RegisterPropertyString(self::MQTT_BASE_TOPIC, '');
         $this->RegisterPropertyInteger(self::MQTT_PUBLISH_QOS, 0);
         $this->RegisterPropertyInteger(self::MQTT_PUBLISH_EXPIRY, 0);
@@ -656,19 +652,29 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
 
     private function ClearRetiredHostMaintenance(): void
     {
-        if (!$this->ReadRawBuffer('NativeStableJob')) {
-            return;
+        if ($this->ReadRawBuffer('NativeStableJob')) {
+            try {
+                @$this->SetTimerInterval('CheckNativeUpdatePublication', 0);
+            } catch (\Throwable) {
+                // The runtime timer may already have been discarded on reload.
+            }
         }
 
-        try {
-            @$this->SetTimerInterval('CheckNativeUpdatePublication', 0);
-        } catch (\Throwable) {
-            // The runtime timer may already have been discarded on reload.
+        if ($this->ReadRawBuffer('MaintenanceSetup') || $this->ReadRawBuffer('MaintenanceSetupDownload')
+            || $this->ReadAttributeArray('NativeMaintenanceKey') !== []) {
+            @$this->UnregisterHook('symcon-z2m-setup-' . $this->InstanceID);
         }
-
-        $this->SetBuffer('NativeStableOffer', '');
-        $this->SetBuffer('NativeStableJob', '');
-        $this->SetBuffer('NativeStableStatus', '');
+        foreach (['NativeStableOffer', 'NativeStableJob', 'NativeStableStatus', 'NativeMaintenanceOffer',
+            'NativeMaintenanceJob', 'NativeMaintenanceStatus', 'MaintenanceSetup', 'MaintenanceSetupDownload'] as $name) {
+            if ($this->ReadRawBuffer($name)) {
+                $this->SetBuffer($name, '');
+            }
+        }
+        foreach (['NativeMaintenanceKey', 'NativeServiceUpdateStatus'] as $name) {
+            if ($this->ReadAttributeArray($name) !== []) {
+                $this->WriteAttributeArray($name, []);
+            }
+        }
     }
 
     /**
@@ -702,12 +708,6 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $this->SendLimitedDebug('MQTT Payload', $payloadJson, 0);
         $Payload = json_decode($payloadJson, true);
         switch ($Topic) {
-            case 'symcon-native-update':
-                if (\is_array($Payload) && (!($Buffer['Retain'] ?? false)
-                    || $ReceiveTopic === $BaseTopic . '/bridge/symcon-native-update/response/apply-service')) {
-                    $this->ReceiveNativeStableUpdate($Payload, $ReceiveTopic, $BaseTopic);
-                }
-                break;
             case 'logging':
                 if (\is_array($Payload)) {
                     $this->TraceHelperCall(
@@ -921,21 +921,6 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $this->SetBridgeFormField($Form, 'BridgeVersions', 'caption', $this->BuildBridgeVersionSummary());
         $this->SetBridgeFormField($Form, 'BridgeConnectionStatus', 'caption', $this->BuildBridgeConnectionStatus());
         $this->SetBridgeFormField($Form, 'BridgeMqttProtocols', 'caption', $this->BuildBridgeMqttProtocolsCaption());
-        $this->SetBridgeFormField($Form, 'NativeMaintenanceStatus', 'caption', $this->BuildNativeMaintenanceStatus());
-        $serviceStatus = $this->ReadAttributeArray(self::ATTRIBUTE_NATIVE_SERVICE_UPDATE_STATUS);
-        $maintenanceJob = $this->NativeMaintenanceJob ?? [];
-        if (($maintenanceJob['action'] ?? '') === 'apply-service' && ($maintenanceJob['deadline'] ?? 0) < time()) {
-            $serviceStatus = [
-                'caption' => $this->Translate('The update result is unavailable. Check the version and status on the Linux host.'),
-                'color'   => 0xA1281C
-            ];
-        }
-        $this->SetBridgeFormField($Form, 'NativeServiceUpdateStatus', 'caption', $serviceStatus['caption'] ?? '');
-        $this->SetBridgeFormField($Form, 'NativeServiceUpdateStatus', 'color', $serviceStatus['color'] ?? 0);
-        $this->SetBridgeFormField($Form, 'NativeServiceUpdateStatus', 'visible', $serviceStatus !== []);
-        foreach ($this->BuildNativeMaintenanceKeyFormFields() as [$name, $field, $value]) {
-            $this->SetBridgeFormField($Form, $name, $field, $value);
-        }
         if ($this->ConfigLastSeen == 'epoch') {
             $this->SetBridgeFormField($Form, 'SetLastSeen', 'enabled', false);
             $this->SetBridgeFormField($Form, 'SetLastSeen', 'caption', $this->Translate('last_seen setting is correct'));
