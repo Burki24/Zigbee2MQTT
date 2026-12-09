@@ -619,6 +619,15 @@ class BridgeTest extends TestCase
             public bool $verified = false;
             public array $setupKeys = [];
             public array $topics = [];
+            public string $command = '';
+
+            protected function UpdateFormField(string $Field, string $Parameter, mixed $Value): bool
+            {
+                if ($Field === 'MaintenanceSetupCommand' && $Parameter === 'value') {
+                    $this->command = $Value;
+                }
+                return parent::UpdateFormField($Field, $Parameter, $Value);
+            }
 
             protected function SendDataToParent(string $Data): string
             {
@@ -656,11 +665,18 @@ class BridgeTest extends TestCase
         $this->assertStringNotContainsString('MaintenanceSetupKey', json_encode($form, JSON_THROW_ON_ERROR));
         $this->assertSame('maintenanceInstall', $bridge->UIGetMaintenanceSetupNextPage('compose', true));
         $this->assertStringContainsString('download the installer', $bridge->UIConnectMaintenanceSetup('compose'));
+        $this->assertSame('', $bridge->UIShowMaintenanceSetupCommand('native', 'paste'));
+        $this->assertSame(1, preg_match('~\n([a-z0-9+/=\n]+)\nSYMCON_Z2M_INSTALLER\n~i', $bridge->command, $paste));
+        $pastedScript = gzdecode(base64_decode($paste[1], true));
+        $this->assertStringContainsString(hash('sha256', $pastedScript), $bridge->command);
         foreach (['native', 'compose'] as $mode) {
             $download = $bridge->UIDownloadMaintenanceSetup($mode);
             $prefix = 'data:text/plain;base64,';
             $this->assertStringStartsWith($prefix, $download);
             $script = base64_decode(substr($download, strlen($prefix)), true);
+            if ($mode === 'native') {
+                $this->assertSame($pastedScript, $script);
+            }
             $this->assertStringContainsString("mode='$mode'", $script);
             $this->assertStringContainsString("'" . base64_encode('zigbee2mqtt') . "'", $script);
             $this->assertSame(1, preg_match("/base64\\.b64decode\\('([A-Za-z0-9+\\/=]+)'/", $script, $matches));
@@ -687,6 +703,79 @@ class BridgeTest extends TestCase
         $this->assertStringContainsString('is running', $bridge->UICheckNativeHostStatus(''));
         $this->assertStringEndsWith('/request/status-compose', end($bridge->topics));
         $this->assertStringNotContainsString($bridge->setupKeys['status-compose'], json_encode($form, JSON_THROW_ON_ERROR));
+    }
+
+    public function testMaintenanceSetupDownloadExpiresAndCanOnlyBeUsedOnceForItsBridge(): void
+    {
+        $id = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
+        $parent = IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID);
+        $bridge = new class($id) extends Zigbee2MQTTBridge {
+            public string $command = '';
+            public string $hook = '';
+
+            protected function RegisterHook(string $HookPath): bool
+            {
+                $this->hook = $HookPath;
+                return true;
+            }
+
+            protected function UpdateFormField(string $Field, string $Parameter, mixed $Value): bool
+            {
+                if ($Field === 'MaintenanceSetupCommand' && $Parameter === 'value') {
+                    $this->command = $Value;
+                }
+                return parent::UpdateFormField($Field, $Parameter, $Value);
+            }
+
+            public function ExpireDownload(): void
+            {
+                $grant = json_decode($this->GetBuffer('MaintenanceSetupDownload'), true, flags: JSON_THROW_ON_ERROR);
+                $grant['expires'] = time() - 1;
+                $this->SetBuffer('MaintenanceSetupDownload', json_encode($grant, JSON_THROW_ON_ERROR));
+            }
+        };
+        $bridge->Create();
+        $bridge->SetProperty('MQTTBaseTopic', 'zigbee2mqtt');
+        $bridge->ApplyChanges();
+        IPS_ConnectInstance($id, $parent);
+        $consume = new ReflectionMethod(Zigbee2MQTTBridge::class, 'ConsumeMaintenanceSetupDownload');
+        $issue = function (string $mode = 'native') use ($bridge, $id): string
+        {
+            $this->assertSame('', $bridge->UIShowMaintenanceSetupCommand($mode, 'https', 'https://symcon.example:3777/'));
+            $this->assertSame('symcon-z2m-setup-' . $id, $bridge->hook);
+            $this->assertStringContainsString("--proto '=https'", $bridge->command);
+            $this->assertStringContainsString('https://symcon.example:3777/hook/' . $bridge->hook, $bridge->command);
+            $this->assertSame(1, preg_match('/X-Symcon-Z2M-Setup: ([a-f0-9]{64})/', $bridge->command, $parts));
+            return $parts[1];
+        };
+        $this->assertNotSame('', $bridge->UIShowMaintenanceSetupCommand('native', 'https', 'http://symcon.example:3777'));
+        $this->assertSame('', $bridge->hook);
+        $token = $issue();
+        $this->assertNull($consume->invoke($bridge, str_repeat('0', 64)));
+        $script = $consume->invoke($bridge, $token);
+        $this->assertNotNull($script);
+        $this->assertStringContainsString(hash('sha256', $script), $bridge->command);
+        $this->assertSame('data:text/plain;base64,' . base64_encode($script), $bridge->UIDownloadMaintenanceSetup('native'));
+        $this->assertNull($consume->invoke($bridge, $token));
+
+        $expired = $issue();
+        $bridge->ExpireDownload();
+        $this->assertNull($consume->invoke($bridge, $expired));
+
+        $old = $issue();
+        $new = $issue('compose');
+        $this->assertNull($consume->invoke($bridge, $old));
+        $this->assertStringContainsString("mode='compose'", $consume->invoke($bridge, $new));
+
+        $moved = $issue();
+        IPS_DisconnectInstance($id);
+        $bridge->SetProperty('MQTTBaseTopic', 'other/zigbee2mqtt');
+        $bridge->ApplyChanges();
+        IPS_ConnectInstance($id, $parent);
+        $this->assertTrue($consume->invoke($bridge, $moved) === null, 'A download must expire when the base topic changes');
+        $revoked = $issue();
+        $bridge->UIForgetNativeHostKey();
+        $this->assertNull($consume->invoke($bridge, $revoked));
     }
 
     public function testNativeStableUpdateRequiresVerifiedOfferAndCanOnlyBeConfirmedOnce(): void

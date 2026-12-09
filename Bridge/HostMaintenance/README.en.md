@@ -6,13 +6,19 @@ The maintenance service runs alongside Zigbee2MQTT on a Linux host with systemd.
 
 ## Setup
 
-For guided setup, open **Bridge → Advanced administration → Zigbee2MQTT maintenance → Set up maintenance**. Select **Native Linux / Debian LXC (systemd)** or **Docker Compose** and download the installer. Copy it to the system running Zigbee2MQTT and run `bash ./symcon-z2m-setup.sh` once. The installer uses the selected Bridge's base topic and reads or requests the MQTT credentials on that system.
+For guided setup, open **Bridge → Advanced administration → Zigbee2MQTT maintenance → Set up maintenance**. Select **Native Linux / Debian LXC (systemd)** or **Docker Compose** and open the console of the system running Zigbee2MQTT.
+
+- **One-time HTTPS command:** Enter the Symcon HTTPS address reachable from the Zigbee2MQTT host, such as `https://symcon.example:3777`. Select **Generate one-time HTTPS command**, paste the entire command into the console and press Enter. The download requires `curl` and a certificate trusted by the host. It works once and expires after five minutes. Generate a new command if the transfer is interrupted.
+- **Paste block without HTTPS:** Select **Generate paste block for setup without HTTPS**. In the console, run `bash --noprofile --norc +o history` so the pairing key in the block stays out of command history. Paste the entire block into this shell and press Enter. Use `exit` to leave the shell after setup.
+- **Download as a file:** Copy `symcon-z2m-setup.sh` to the system running Zigbee2MQTT and run `bash ./symcon-z2m-setup.sh`.
+
+The installer uses the selected Bridge's base topic and reads or requests the MQTT credentials on that system.
 
 - **Systemd:** The installer uses administrator permission to set up the existing maintenance service and prompts for any settings it cannot detect. One native installation per host can currently be managed this way.
 - **Docker Compose:** The installer finds running Zigbee2MQTT Compose services matching the base topic and starts a companion container on the existing application networks. The Bridge provides host status and Zigbee2MQTT data backup. Docker Compose manages container images and restores.
 - **Debian LXC on Proxmox:** Open the console of the container running Zigbee2MQTT and run the installer there. It also detects standard Proxmox Community Scripts installations under `/opt/zigbee2mqtt`. If the service runs as `root`, the installer asks for confirmation, creates a dedicated service account and restarts Zigbee2MQTT under that account. Zigbee2MQTT must be running before the change. The installer then waits for a new MQTT online message. On failure it restores the original installation and service configuration and starts the old service. The installer temporarily needs disk space for a copy of the application and its data. A USB coordinator passed into the container must be accessible to the new account through the `dialout` group.
 
-The Bridge puts its pairing key in the installer. After running the installer, select **Next** under **Connect and verify**. Symcon saves the key after a valid signed response. Delete the installer after setup. If this Bridge is already paired or you have already run its installer, select **The maintenance service is already installed** to skip to verification. When connecting an older service to a new Bridge, the installer asks for confirmation before replacing the previous pairing.
+The Bridge puts its pairing key in the installer. After setup, select **Next** under **Connect and verify**. Symcon saves the key after a valid signed response. Both commands remove their temporary file automatically. Delete any manually downloaded copy after setup. If this Bridge is already paired or you have already run its installer, select **The maintenance service is already installed** to skip to verification. When connecting an older service to a new Bridge, the installer asks for confirmation before replacing the previous pairing.
 
 ### Native setup with an existing configuration file
 

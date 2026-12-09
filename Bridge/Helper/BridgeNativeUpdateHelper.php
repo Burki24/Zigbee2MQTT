@@ -10,6 +10,8 @@ trait BridgeNativeUpdateHelper
 {
     private const ATTRIBUTE_NATIVE_MAINTENANCE_KEY = 'NativeMaintenanceKey';
     private const BUFFER_MAINTENANCE_SETUP = 'MaintenanceSetup';
+    private const BUFFER_MAINTENANCE_DOWNLOAD = 'MaintenanceSetupDownload';
+    private const MAINTENANCE_DOWNLOAD_LIFETIME = 300;
     private const ATTRIBUTE_NATIVE_SERVICE_UPDATE_STATUS = 'NativeServiceUpdateStatus';
     private const NATIVE_UPDATE_TOPIC = '/bridge/symcon-native-update';
     private const MAINTENANCE_SETUP_MODES = ['native' => 'status', 'compose' => 'status-compose'];
@@ -88,12 +90,34 @@ trait BridgeNativeUpdateHelper
                 $gateway > 0 ? IPS_GetName($gateway) : '–',
                 $this->ReadPropertyString(self::MQTT_BASE_TOPIC)
             )],
-            ['type' => 'Label', 'caption' => $this->Translate('Download the installer and run it once on the Linux host where Zigbee2MQTT runs.')],
-            ['type' => 'Label', 'caption' => $this->Translate('The installer contains the pairing key for this Bridge. Delete the file after setup.')],
             ['type' => 'Label', 'caption' => $this->Translate($Mode === 'compose'
                 ? 'Run the installer as a user who can manage the Docker Compose installation.'
                 : 'The installer asks for administrator permission. For a Proxmox Debian LXC, run it inside the Zigbee2MQTT container. The standard Community Scripts installation asks you to confirm a one-time service account change.')],
-            ['type' => 'Label', 'caption' => 'bash ./symcon-z2m-setup.sh'],
+            [
+                'type'    => 'ValidationTextBox',
+                'name'    => 'MaintenanceSetupHttpsAddress',
+                'caption' => $this->Translate('Symcon HTTPS address reachable from the Zigbee2MQTT host'),
+                'width'   => '100%'
+            ],
+            [
+                'type'    => 'Button',
+                'caption' => $this->Translate('Generate one-time HTTPS command'),
+                'onClick' => 'echo Z2M_UIShowMaintenanceSetupCommand($id, $MaintenanceSetupMode, "https", $MaintenanceSetupHttpsAddress);'
+            ],
+            [
+                'type'    => 'Button',
+                'caption' => $this->Translate('Generate paste block for setup without HTTPS'),
+                'onClick' => 'echo Z2M_UIShowMaintenanceSetupCommand($id, $MaintenanceSetupMode, "paste");'
+            ],
+            ['type' => 'Label', 'name' => 'MaintenanceSetupCommandHelp', 'caption' => '', 'visible' => false],
+            [
+                'type'     => 'ScriptEditor',
+                'name'     => 'MaintenanceSetupCommand',
+                'caption'  => $this->Translate('Select and copy the entire command'),
+                'value'    => '',
+                'rowCount' => 5,
+                'visible'  => false
+            ],
             [
                 'type'     => 'Button',
                 'caption'  => $this->Translate('Download installer'),
@@ -123,45 +147,64 @@ trait BridgeNativeUpdateHelper
         if ($error !== '') {
             return $error;
         }
-        $directory = dirname(__DIR__) . '/HostMaintenance/';
-        $files = [];
-        foreach (['setup.py', 'install.sh', 'worker.py', 'service_update.py', 'native-update.cjs', 'package.json', 'package-lock.json'] as $name) {
-            $content = file_get_contents($directory . $name);
-            if ($content === false) {
-                return $this->Translate('The maintenance installer is incomplete.');
+        $installer = $this->PrepareMaintenanceSetupInstaller($Mode);
+        return is_array($installer) ? 'data:text/plain;base64,' . base64_encode($installer['script']) : $installer;
+    }
+
+    public function UIShowMaintenanceSetupCommand(string $Mode, string $Transfer, string $HttpsAddress = ''): string
+    {
+        $error = $this->UIValidateMaintenanceSetup($Mode);
+        if ($error !== '') {
+            return $error;
+        }
+        $address = rtrim(trim($HttpsAddress), '/');
+        if ($Transfer === 'https') {
+            if (!preg_match('~^https://(?:[a-z0-9._-]+|\[[0-9a-f:.]+\])(?::[0-9]{1,5})?$~iD', $address)
+                || parse_url($address) === false || parse_url($address, PHP_URL_PORT) === 0) {
+                return $this->Translate('Enter the HTTPS address of Symcon, for example https://symcon.example:3777.');
             }
-            $files[$name] = base64_encode(str_replace("\r\n", "\n", $content));
-        }
-        $template = file_get_contents($directory . 'setup.sh');
-        if ($template === false) {
-            return $this->Translate('The maintenance installer is incomplete.');
-        }
-        if (!$this->lock(self::BUFFER_MAINTENANCE_SETUP)) {
-            return $this->Translate('Open the maintenance setup assistant again to verify the connection.');
-        }
-        try {
-            $key = $this->GetMaintenanceSetupKey($Mode);
-            if ($key === '') {
-                $key = bin2hex(random_bytes(32));
-                $setup = $this->ReadMaintenanceSetup();
-                $setup[$Mode] = [
-                    'base'    => $this->ReadPropertyString(self::MQTT_BASE_TOPIC),
-                    'gateway' => $this->GetBridgeMqttGatewayID(),
-                    'key'     => $key
-                ];
-                $this->SetBuffer(self::BUFFER_MAINTENANCE_SETUP, json_encode($setup, JSON_THROW_ON_ERROR));
+            if (!$this->RegisterHook($this->MaintenanceSetupHookName())) {
+                return $this->Translate('The one-time download could not be registered. Use the paste block.');
             }
-        } finally {
-            $this->unlock(self::BUFFER_MAINTENANCE_SETUP);
+        } elseif ($Transfer !== 'paste') {
+            return $this->Translate('Select a way to transfer the installer.');
         }
-        $files['setup-key'] = base64_encode($key . "\n");
-        $script = strtr(str_replace("\r\n", "\n", $template), [
-            '__SETUP_MODE__'     => $Mode,
-            '__SETUP_TOPIC__'    => base64_encode($this->ReadPropertyString(self::MQTT_BASE_TOPIC)),
-            '__SETUP_LANGUAGE__' => str_starts_with(IPS_GetSystemLanguage(), 'de') ? 'de' : 'en',
-            '__SETUP_PAYLOAD__'  => base64_encode(json_encode($files, JSON_THROW_ON_ERROR))
-        ]);
-        return 'data:text/plain;base64,' . base64_encode($script);
+
+        $installer = $this->PrepareMaintenanceSetupInstaller($Mode, $Transfer === 'https');
+        if (!is_array($installer)) {
+            return $installer;
+        }
+        if ($Transfer === 'https') {
+            $url = $address . '/hook/' . $this->MaintenanceSetupHookName();
+            $receive = "curl --disable --fail --silent --show-error --proto '=https' --connect-timeout 10 --max-time 60 --request POST"
+                . " --header 'X-Symcon-Z2M-Setup: " . $installer['token'] . "' --output \"\$installer\" '" . $url . "' || exit 1";
+            $help = 'Paste the command into the Zigbee2MQTT host console. The download works once and expires after five minutes.';
+        } else {
+            $compressed = gzencode($installer['script']);
+            if ($compressed === false) {
+                return $this->Translate('The paste block could not be generated. Download the installer as a file.');
+            }
+            $payload = chunk_split(base64_encode($compressed), 76, "\n");
+            $receive = "base64 -d <<'SYMCON_Z2M_INSTALLER' | gzip -dc > \"\$installer\" || exit 1\n" . $payload . 'SYMCON_Z2M_INSTALLER';
+            $help = 'On the Zigbee2MQTT host, first run bash --noprofile --norc +o history and then paste the entire block. It contains the pairing key.';
+        }
+        $template = <<<'SHELL'
+            (
+                umask 077
+                set -o pipefail
+                installer=$(mktemp /tmp/symcon-z2m-setup.XXXXXXXX) || exit 1
+                trap 'rm -f -- "$installer"' EXIT
+            __RECEIVE__
+                printf '%s  %s\n' '__CHECKSUM__' "$installer" | sha256sum -c - || exit 1
+                bash "$installer"
+            )
+            SHELL;
+        $command = strtr($template, ['__RECEIVE__' => $receive, '__CHECKSUM__' => hash('sha256', $installer['script'])]);
+        $this->TryUpdateFormField('MaintenanceSetupCommandHelp', 'caption', $this->Translate($help));
+        $this->TryUpdateFormField('MaintenanceSetupCommandHelp', 'visible', true);
+        $this->TryUpdateFormField('MaintenanceSetupCommand', 'value', $command);
+        $this->TryUpdateFormField('MaintenanceSetupCommand', 'visible', true);
+        return '';
     }
 
     public function UIConnectMaintenanceSetup(string $Mode): string
@@ -197,6 +240,7 @@ trait BridgeNativeUpdateHelper
             $setup = $this->ReadMaintenanceSetup();
             unset($setup[$Mode]);
             $this->SetBuffer(self::BUFFER_MAINTENANCE_SETUP, json_encode($setup, JSON_THROW_ON_ERROR));
+            $this->SetBuffer(self::BUFFER_MAINTENANCE_DOWNLOAD, '');
         } finally {
             $this->unlock(self::BUFFER_MAINTENANCE_SETUP);
         }
@@ -219,8 +263,16 @@ trait BridgeNativeUpdateHelper
 
     public function UIForgetNativeHostKey(): void
     {
-        $this->WriteAttributeArray(self::ATTRIBUTE_NATIVE_MAINTENANCE_KEY, []);
-        $this->SetBuffer(self::BUFFER_MAINTENANCE_SETUP, '');
+        if (!$this->lock(self::BUFFER_MAINTENANCE_SETUP)) {
+            return;
+        }
+        try {
+            $this->WriteAttributeArray(self::ATTRIBUTE_NATIVE_MAINTENANCE_KEY, []);
+            $this->SetBuffer(self::BUFFER_MAINTENANCE_SETUP, '');
+            $this->SetBuffer(self::BUFFER_MAINTENANCE_DOWNLOAD, '');
+        } finally {
+            $this->unlock(self::BUFFER_MAINTENANCE_SETUP);
+        }
         $this->NativeMaintenanceOffer = [];
         $this->RefreshNativeMaintenanceKeyFields();
         $this->TryUpdateFormField('NativeHostStatusResult', 'visible', false);
@@ -386,6 +438,126 @@ trait BridgeNativeUpdateHelper
                 : 'The channel change request could not be sent.'));
         }
         return $this->BuildNativeMaintenanceStatus();
+    }
+
+    protected function ProcessHookData(): void
+    {
+        header('Cache-Control: no-store');
+        header('Content-Type: text/plain; charset=UTF-8');
+        $token = $_SERVER['HTTP_X_SYMCON_Z2M_SETUP'] ?? '';
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST'
+            || ($_SERVER['SCRIPT_NAME'] ?? '') !== '/hook/' . $this->MaintenanceSetupHookName()
+            || !is_string($token) || preg_match('/^[a-f0-9]{64}$/D', $token) !== 1) {
+            http_response_code(404);
+            return;
+        }
+        $script = $this->ConsumeMaintenanceSetupDownload($token);
+        if ($script === null) {
+            http_response_code(404);
+            return;
+        }
+        header('Content-Disposition: attachment; filename="symcon-z2m-setup.sh"');
+        header('X-Content-Type-Options: nosniff');
+        echo $script;
+    }
+
+    private function PrepareMaintenanceSetupInstaller(string $mode, bool $oneTimeDownload = false): array|string
+    {
+        if (!$this->lock(self::BUFFER_MAINTENANCE_SETUP)) {
+            return $this->Translate('Open the maintenance setup assistant again to verify the connection.');
+        }
+        try {
+            $base = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
+            $gateway = $this->GetBridgeMqttGatewayID();
+            if ($gateway <= 0 || !$this->IsMaintenanceBaseTopic($base)) {
+                return $this->Translate('Configure the MQTT connection and base topic of this Bridge first.');
+            }
+            $key = $this->GetMaintenanceSetupKey($mode);
+            if ($key === '') {
+                $key = bin2hex(random_bytes(32));
+                $setup = $this->ReadMaintenanceSetup();
+                $setup[$mode] = ['base' => $base, 'gateway' => $gateway, 'key' => $key];
+                $this->SetBuffer(self::BUFFER_MAINTENANCE_SETUP, json_encode($setup, JSON_THROW_ON_ERROR));
+            }
+            $language = str_starts_with(IPS_GetSystemLanguage(), 'de') ? 'de' : 'en';
+            $script = $this->BuildMaintenanceSetupScript($mode, $base, $key, $language);
+            if ($script === null) {
+                return $this->Translate('The maintenance installer is incomplete.');
+            }
+            $token = '';
+            if ($oneTimeDownload) {
+                $token = bin2hex(random_bytes(32));
+                $this->SetBuffer(self::BUFFER_MAINTENANCE_DOWNLOAD, json_encode([
+                    'tokenHash' => hash('sha256', $token),
+                    'expires'   => time() + self::MAINTENANCE_DOWNLOAD_LIFETIME,
+                    'mode'      => $mode,
+                    'base'      => $base,
+                    'gateway'   => $gateway,
+                    'language'  => $language,
+                    'digest'    => hash('sha256', $script)
+                ], JSON_THROW_ON_ERROR));
+            }
+            return ['script' => $script, 'token' => $token];
+        } finally {
+            $this->unlock(self::BUFFER_MAINTENANCE_SETUP);
+        }
+    }
+
+    private function BuildMaintenanceSetupScript(string $mode, string $base, string $key, string $language): ?string
+    {
+        $directory = dirname(__DIR__) . '/HostMaintenance/';
+        $files = [];
+        foreach (['setup.py', 'install.sh', 'worker.py', 'service_update.py', 'native-update.cjs', 'package.json', 'package-lock.json'] as $name) {
+            $content = file_get_contents($directory . $name);
+            if ($content === false) {
+                return null;
+            }
+            $files[$name] = base64_encode(str_replace("\r\n", "\n", $content));
+        }
+        $template = file_get_contents($directory . 'setup.sh');
+        if ($template === false) {
+            return null;
+        }
+        $files['setup-key'] = base64_encode($key . "\n");
+        return strtr(str_replace("\r\n", "\n", $template), [
+            '__SETUP_MODE__'     => $mode,
+            '__SETUP_TOPIC__'    => base64_encode($base),
+            '__SETUP_LANGUAGE__' => $language,
+            '__SETUP_PAYLOAD__'  => base64_encode(json_encode($files, JSON_THROW_ON_ERROR))
+        ]);
+    }
+
+    private function MaintenanceSetupHookName(): string
+    {
+        return 'symcon-z2m-setup-' . $this->InstanceID;
+    }
+
+    private function ConsumeMaintenanceSetupDownload(string $token): ?string
+    {
+        if (!$this->lock(self::BUFFER_MAINTENANCE_SETUP)) {
+            return null;
+        }
+        try {
+            $grant = json_decode($this->GetBuffer(self::BUFFER_MAINTENANCE_DOWNLOAD), true);
+            if (!is_array($grant) || ($grant['expires'] ?? 0) <= time()
+                || !hash_equals($grant['tokenHash'], hash('sha256', $token))
+                || $grant['base'] !== $this->ReadPropertyString(self::MQTT_BASE_TOPIC)
+                || $grant['gateway'] !== $this->GetBridgeMqttGatewayID()) {
+                return null;
+            }
+            $key = $this->GetMaintenanceSetupKey($grant['mode']);
+            if ($key === '') {
+                return null;
+            }
+            $script = $this->BuildMaintenanceSetupScript($grant['mode'], $grant['base'], $key, $grant['language']);
+            if ($script === null || !hash_equals($grant['digest'], hash('sha256', $script))) {
+                return null;
+            }
+            $this->SetBuffer(self::BUFFER_MAINTENANCE_DOWNLOAD, '');
+            return $script;
+        } finally {
+            $this->unlock(self::BUFFER_MAINTENANCE_SETUP);
+        }
     }
 
     private function ReadNativeMaintenanceKey(): string
