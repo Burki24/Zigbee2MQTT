@@ -814,6 +814,8 @@
         const hadDraft = dirty();
         const response = waitingFor;
         const relevant = !data.statusMode || data.statusMode === zoneMode;
+        const reportedNativeState = !data.pending && !data.statusMode && data.status === 'reported' && Boolean(data.revision);
+        const recoveredByRead = reportedNativeState && nativeSyncRequired && response === 'ReadNativeZones';
         if (!data.status && !waitingFor && softwareMode()) {
             data.status = state.status;
             data.statusMode = state.statusMode;
@@ -826,11 +828,13 @@
         }
         if (!data.pending && !data.statusMode) {
             if (data.status === 'unconfirmed' || data.status === 'refresh') nativeSyncRequired = true;
-            else if (data.status === 'reported' && data.revision) nativeSyncRequired = false;
+            else if (reportedNativeState) nativeSyncRequired = false;
         }
         state = data;
         if (softwareMode()) selected = Math.min(selected, (zoneState().zones?.length ?? 0) + 1);
-        if ((!hadDraft && !gesture) || (relevant && (!softwareMode() || response)
+        if (recoveredByRead && hadDraft && dirty()) {
+            draftRevision = data.revision;
+        } else if ((!hadDraft && !gesture) || (relevant && (!softwareMode() || response)
             && (data.status === 'reported' || data.status === 'unchanged'))) resetDraft();
         if (data.status === 'positioned') {
             positionDrag = null;

@@ -82,5 +82,39 @@ for (const missingReply of [true, false]) {
         editor.reply({status: 'reported', revision: 'r2', zones: [{...zone, enabled: false}]});
         assert.equal(element('enabled').disabled, false);
         assert.equal(element('enabled').checked, false);
+        assert.equal(element('discard').disabled, true, 'A matching report resolves the draft');
     });
 }
+
+test('rereading an old native zone after a timeout preserves the draft for a retry', () => {
+    const {element, commands, reply, zone} = openEditor();
+    element('label').value = 'Dusche';
+    element('enabled').checked = false;
+    element('plan').handlers.click({detail: 0});
+    element('write').click();
+    const originalWrite = commands[0][1];
+    assert.notEqual(originalWrite.mask_hex, zone.mask_hex);
+    assert.equal(originalWrite.enabled, false);
+    assert.equal(originalWrite.label, 'Dusche');
+
+    reply({status: 'unconfirmed', revision: null});
+    element('read').click();
+    reply({status: 'unconfirmed', revision: null});
+    assert.equal(element('read').disabled, false);
+    assert.equal(element('write').disabled, true);
+    assert.equal(element('label').value, 'Dusche');
+
+    element('read').click();
+    reply({status: 'reported', revision: 'r2', zones: [zone, {...zone, zone_id: 2}]});
+    assert.deepEqual(commands.map(([action]) => action), ['WriteNativeZone', 'ReadNativeZones', 'ReadNativeZones']);
+    assert.equal(element('label').value, 'Dusche');
+    assert.equal(element('enabled').checked, false);
+    assert.equal(element('undo').disabled, false);
+    assert.equal(element('write').disabled, false);
+
+    element('write').click();
+    assert.deepEqual(commands[3], ['WriteNativeZone', {...originalWrite, revision: 'r2'}]);
+    reply({status: 'reported', revision: 'r3', labels: {1: 'Dusche'},
+        zones: [{...zone, mask_hex: originalWrite.mask_hex, enabled: false}]});
+    assert.equal(element('discard').disabled, true);
+});
