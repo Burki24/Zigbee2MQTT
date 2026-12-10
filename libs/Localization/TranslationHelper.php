@@ -9,6 +9,9 @@ namespace Zigbee2MQTT;
  */
 trait TranslationHelper
 {
+    /** @var array<string, array{type: string, value: string}>|null Fehlende Übersetzungen der aktuellen Bridge-Prüfung. */
+    protected ?array $refreshMissingTranslations = null;
+
     /**
      * Nutzt globale Uebersetzungen und faellt auf die Modul-Lokalisierung zurueck.
      */
@@ -105,6 +108,9 @@ trait TranslationHelper
      */
     private function addValueToTranslationsBuffer(string $value, string $type): void
     {
+        if ($this->refreshMissingTranslations !== null && $this->Translate($value) === $value) {
+            $this->refreshMissingTranslations[$type . ':' . $value] = ['type' => $type, 'value' => $value];
+        }
         $translations = $this->missingTranslations;
         $missingKVP = [$type => $value];
         if (!\in_array($missingKVP, $translations)) {

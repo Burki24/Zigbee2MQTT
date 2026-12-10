@@ -218,7 +218,7 @@ trait BridgeStaleVariableHelper
     /**
      * Liefert die Geräte- und Gruppeninstanzen, die zum MQTT-System dieser Bridge gehören.
      */
-    private function GetStaleVariableMaintenanceInstanceIDs(): array
+    private function GetStaleVariableMaintenanceInstanceIDs(array $moduleIDs = [self::GUID_MODULE_DEVICE, self::GUID_MODULE_GROUP]): array
     {
         $baseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
         try {
@@ -232,7 +232,7 @@ trait BridgeStaleVariableHelper
         }
 
         $instanceIDs = [];
-        foreach ([self::GUID_MODULE_DEVICE, self::GUID_MODULE_GROUP] as $moduleID) {
+        foreach ($moduleIDs as $moduleID) {
             foreach (IPS_GetInstanceListByModuleID($moduleID) as $instanceID) {
                 if ((int) IPS_GetInstance($instanceID)['ConnectionID'] !== $connectionID
                     || @IPS_GetProperty($instanceID, self::MQTT_BASE_TOPIC) !== $baseTopic

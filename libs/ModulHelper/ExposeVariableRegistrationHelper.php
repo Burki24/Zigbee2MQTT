@@ -614,6 +614,11 @@ trait ExposeVariableRegistrationHelper
 
         $ident = str_replace('&', '_and_', $featureProperty);
         if ($this->IsIdentifyEnumFeature($feature)) {
+            if ($this->preservedVariableIdents !== null
+                && (isset($this->preservedVariableIdents[$ident]) || $this->HasPendingIdentifyEnumMigration($ident))
+            ) {
+                return true;
+            }
             $this->RegisterIdentifyEnumVariable($ident, $feature);
             return true;
         }
@@ -797,6 +802,9 @@ trait ExposeVariableRegistrationHelper
      */
     private function synchronizeStateFeatureAction(array $stateConfig, ?array $feature): void
     {
+        if (isset($this->preservedVariableIdents[$stateConfig['ident']])) {
+            return;
+        }
         if (isset($stateConfig['enableAction'])) {
             if ($stateConfig['enableAction']) {
                 $this->synchronizeVariableAction($stateConfig['ident'], $feature, true);
@@ -898,7 +906,7 @@ trait ExposeVariableRegistrationHelper
      */
     private function RecordLegacyProfilePresentationReplacement(string $ident, string|array $profileOrPresentation): void
     {
-        if (!\is_array($profileOrPresentation)) {
+        if (isset($this->preservedVariableIdents[$ident]) || !\is_array($profileOrPresentation)) {
             return;
         }
 
@@ -1593,6 +1601,9 @@ trait ExposeVariableRegistrationHelper
      */
     private function synchronizeVariableAction(string $ident, ?array $feature = null, bool $forceEnable = false): void
     {
+        if (isset($this->preservedVariableIdents[$ident])) {
+            return;
+        }
         // Spezielle Variablen oder erzwungene Aktivierung
         if ($forceEnable) {
             $this->EnableAction($ident);

@@ -338,6 +338,64 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
     }
 
     /**
+     * Ergänzt Variablen aus den aktuellen Zigbee2MQTT-Exposes und meldet das Ergebnis an die Bridge.
+     */
+    public function UpdateDeviceVariables(int $GatewayID, string $BaseTopic): array
+    {
+        $result = ['status' => 'skipped', 'variables' => [], 'translations' => []];
+        $topic = $this->ReadPropertyString(self::MQTT_TOPIC);
+        $ieee = trim($this->ReadPropertyString('IEEE'));
+        $matches = fn (): bool => IPS_InstanceExists($this->InstanceID)
+            && IPS_GetInstance($this->InstanceID)['ConnectionID'] === $GatewayID
+            && $this->ReadPropertyString(self::MQTT_BASE_TOPIC) === $BaseTopic
+            && $this->ReadPropertyString(self::MQTT_TOPIC) === $topic
+            && trim($this->ReadPropertyString('IEEE')) === $ieee;
+        if ($GatewayID <= 0 || $BaseTopic === '' || $topic === '' || !$matches() || $this->BUFFER_PROCESSING_MIGRATION) {
+            return $result;
+        }
+
+        $definition = $this->LoadDeviceInfo();
+        if (!$matches() || $this->BUFFER_PROCESSING_MIGRATION) {
+            return $result;
+        }
+        if (!\is_array($definition['exposes'] ?? null)) {
+            $result['status'] = 'unavailable';
+            return $result;
+        }
+        if ($ieee !== '' && strcasecmp($ieee, trim((string) ($definition['ieeeAddr'] ?? ''))) !== 0) {
+            $result['status'] = 'address_mismatch';
+            return $result;
+        }
+
+        $before = IPS_GetChildrenIDs($this->InstanceID);
+        $this->preservedVariableIdents = [];
+        foreach ($before as $childID) {
+            $this->preservedVariableIdents[IPS_GetObject($childID)['ObjectIdent']] = true;
+        }
+        if (strtolower(explode('_', IPS_GetSystemLanguage())[0]) !== 'en') {
+            $this->refreshMissingTranslations = [];
+        }
+        $result['status'] = 'ok';
+        try {
+            $this->ApplyDeviceVariableDefinitions($definition, false);
+        } catch (\Throwable $error) {
+            $result['status'] = 'error';
+            $result['detail'] = $error->getMessage();
+        } finally {
+            $result['translations'] = array_values($this->refreshMissingTranslations ?? []);
+            $this->refreshMissingTranslations = null;
+            $this->preservedVariableIdents = null;
+        }
+        foreach (array_diff(IPS_GetChildrenIDs($this->InstanceID), $before) as $childID) {
+            if (IPS_VariableExists($childID)) {
+                $object = IPS_GetObject($childID);
+                $result['variables'][] = ['ident' => $object['ObjectIdent'], 'name' => $object['ObjectName']];
+            }
+        }
+        return $result;
+    }
+
+    /**
      * UpdateDeviceInfo
      *
      * Exposes von der Erweiterung in Z2M anfordern und verarbeiten.
@@ -378,25 +436,11 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
         }
 
         // Exposes enthalten?
-        if (!isset($Result['exposes'])) {
+        if (!\is_array($Result['exposes'] ?? null)) {
             return false;
         }
 
-        $deviceOptions = \is_array($Result['options'] ?? null) ? $Result['options'] : [];
-        $definitionOptions = \is_array($Result['definition_options'] ?? null) ? $Result['definition_options'] : [];
-        $filteredAttributes = \is_array($deviceOptions['filtered_attributes'] ?? null)
-            ? $deviceOptions['filtered_attributes']
-            : ($Result['filtered_attributes'] ?? []);
-
-        $this->WriteAttributeArray(parent::ATTRIBUTE_DEVICE_OPTIONS, $deviceOptions);
-        $this->WriteAttributeArray(parent::ATTRIBUTE_DEVICE_OPTION_DEFINITIONS, $definitionOptions);
-        $endpoints = \is_array($Result['endpoints'] ?? null) ? $Result['endpoints'] : [];
-        $this->WriteAttributeArray(parent::ATTRIBUTE_DEVICE_ENDPOINTS, $this->MergeBridgeCachedDeviceEndpoints($endpoints));
-        $this->WriteAttributeArray(parent::ATTRIBUTE_FILTERED, \is_array($filteredAttributes) ? $filteredAttributes : []);
-        $this->WriteAttributeBoolean(parent::ATTRIBUTE_DEVICE_SUPPORTS_OTA, (bool) ($Result['supports_ota'] ?? false));
-
-        $this->WriteAttributeArray(parent::ATTRIBUTE_EXPOSES, $Result['exposes']);
-        $this->mapExposesToVariables($Result['exposes']);
+        $this->ApplyDeviceVariableDefinitions($Result, true);
         return true;
     }
 
@@ -464,6 +508,27 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
     protected function RoutingTableRefreshFailed(string $message): void
     {
         $this->ShowDeviceMaintenanceMessage('Route refresh failed', $message);
+    }
+
+    private function ApplyDeviceVariableDefinitions(array $Result, bool $refreshEndpoints): void
+    {
+        $deviceOptions = \is_array($Result['options'] ?? null) ? $Result['options'] : [];
+        $definitionOptions = \is_array($Result['definition_options'] ?? null) ? $Result['definition_options'] : [];
+        $filteredAttributes = \is_array($deviceOptions['filtered_attributes'] ?? null)
+            ? $deviceOptions['filtered_attributes']
+            : ($Result['filtered_attributes'] ?? []);
+
+        $this->WriteAttributeArray(parent::ATTRIBUTE_DEVICE_OPTIONS, $deviceOptions);
+        $this->WriteAttributeArray(parent::ATTRIBUTE_DEVICE_OPTION_DEFINITIONS, $definitionOptions);
+        if ($refreshEndpoints) {
+            $endpoints = \is_array($Result['endpoints'] ?? null) ? $Result['endpoints'] : [];
+            $this->WriteAttributeArray(parent::ATTRIBUTE_DEVICE_ENDPOINTS, $this->MergeBridgeCachedDeviceEndpoints($endpoints));
+        }
+        $this->WriteAttributeArray(parent::ATTRIBUTE_FILTERED, \is_array($filteredAttributes) ? $filteredAttributes : []);
+        $this->WriteAttributeBoolean(parent::ATTRIBUTE_DEVICE_SUPPORTS_OTA, (bool) ($Result['supports_ota'] ?? false));
+
+        $this->WriteAttributeArray(parent::ATTRIBUTE_EXPOSES, $Result['exposes']);
+        $this->mapExposesToVariables($Result['exposes']);
     }
 
     /**

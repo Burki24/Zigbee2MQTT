@@ -201,6 +201,8 @@ Der unter **Erweiterte Administration** einsortierte Bereich **Zigbee2MQTT-Wartu
 
 Status, Version, Diagnose, Neustart und Datensicherung stehen über die vorhandene MQTT-Verbindung zur Verfügung. Unter **Auf neue Stable-Version prüfen** vergleicht Symcon die zuletzt gemeldete Version mit dem aktuellen Stable-Release von Zigbee2MQTT. Updates, Kanalwechsel und Wiederherstellungen erfolgen in der jeweiligen Installationsumgebung. [Zigbee2MQTT-Installations- und Updateanleitungen](https://www.zigbee2mqtt.io/guide/installation/)
 
+Nach einem Zigbee2MQTT-Update ruft **Instanzen aktualisieren** über die Symcon-Erweiterung die aktuellen Gerätemerkmale ab. Die Prüfung läuft im Hintergrund für alle Geräteinstanzen mit demselben MQTT-Gateway und Basistopic. Der Bericht listet angelegte Variablen, fehlende Übersetzungsschlüssel und fehlgeschlagene oder übersprungene Instanzen auf. Vorhandene Variablen und die Einstellungen zur Variablenanlage bleiben erhalten.
+
 Falls ein älterer Teststand einen separaten Wartungsdienst eingerichtet hat, bleibt dieser auf dem Zigbee2MQTT-Host bestehen. Die Bridge entfernt beim Übernehmen der Konfiguration die alten Kopplungsdaten aus der Instanz. Vorhandene ZIP-Sicherungen bleiben im privaten Symcon-Datenverzeichnis erhalten.
 
 #### 5.6.1 Backup

@@ -1167,6 +1167,54 @@
                             "onClick": "echo 'https://www.zigbee2mqtt.io/guide/installation/';"
                         },
                         {
+                            "type": "Button",
+                            "name": "UpdateDeviceInstances",
+                            "caption": "Update instances",
+                            "onClick": "IPS_RequestAction($id, 'UpdateDeviceInstances', true);"
+                        },
+                        {
+                            "type": "Label",
+                            "name": "InstanceRefreshStatus",
+                            "caption": "Device instances have not been checked."
+                        },
+                        {
+                            "type": "List",
+                            "name": "InstanceRefreshReport",
+                            "caption": "Instance update report",
+                            "visible": false,
+                            "add": false,
+                            "delete": false,
+                            "rowCount": 8,
+                            "loadValuesFromConfiguration": false,
+                            "columns": [
+                                {
+                                    "caption": "Instance",
+                                    "name": "device",
+                                    "width": "auto",
+                                    "quickFilter": true
+                                },
+                                {
+                                    "caption": "Result",
+                                    "name": "result",
+                                    "width": "180px",
+                                    "quickFilter": true
+                                },
+                                {
+                                    "caption": "Ident or translation key",
+                                    "name": "key",
+                                    "width": "auto",
+                                    "quickFilter": true
+                                },
+                                {
+                                    "caption": "Details",
+                                    "name": "detail",
+                                    "width": "auto",
+                                    "quickFilter": true
+                                }
+                            ],
+                            "values": []
+                        },
+                        {
                             "type": "Label",
                             "caption": "Send a Zigbee 3.0 install code once or store it locally for later reuse. Only the install code is sent to Zigbee2MQTT."
                         },

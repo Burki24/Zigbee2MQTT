@@ -9,11 +9,17 @@ namespace Zigbee2MQTT;
  */
 trait VariableRuntimeHelper
 {
+    /** @var array<string, true>|null Idents, die bei der Bridge-Aktualisierung erhalten bleiben. */
+    protected ?array $preservedVariableIdents = null;
+
     /**
      * Bereinigt bei Bedarf eine verwaiste Registrierung und registriert eine boolesche Variable.
      */
     protected function RegisterVariableBoolean(string $Ident, string $Name, string|array $ProfileOrPresentation = '', int $Position = 0): bool
     {
+        if (isset($this->preservedVariableIdents[$Ident])) {
+            return true;
+        }
         $this->PrepareVariableRegistration($Ident);
         return parent::RegisterVariableBoolean($Ident, $Name, $ProfileOrPresentation, $Position);
     }
@@ -23,6 +29,9 @@ trait VariableRuntimeHelper
      */
     protected function RegisterVariableInteger(string $Ident, string $Name, string|array $ProfileOrPresentation = '', int $Position = 0): bool
     {
+        if (isset($this->preservedVariableIdents[$Ident])) {
+            return true;
+        }
         $this->PrepareVariableRegistration($Ident);
         $ProfileOrPresentation = $this->NormalizeNumericPresentationParameters($ProfileOrPresentation, VARIABLETYPE_INTEGER);
         return parent::RegisterVariableInteger($Ident, $Name, $ProfileOrPresentation, $Position);
@@ -33,6 +42,9 @@ trait VariableRuntimeHelper
      */
     protected function RegisterVariableFloat(string $Ident, string $Name, string|array $ProfileOrPresentation = '', int $Position = 0): bool
     {
+        if (isset($this->preservedVariableIdents[$Ident])) {
+            return true;
+        }
         $this->PrepareVariableRegistration($Ident);
         $ProfileOrPresentation = $this->NormalizeNumericPresentationParameters($ProfileOrPresentation, VARIABLETYPE_FLOAT);
         return parent::RegisterVariableFloat($Ident, $Name, $ProfileOrPresentation, $Position);
@@ -43,6 +55,9 @@ trait VariableRuntimeHelper
      */
     protected function RegisterVariableString(string $Ident, string $Name, string|array $ProfileOrPresentation = '', int $Position = 0): bool
     {
+        if (isset($this->preservedVariableIdents[$Ident])) {
+            return true;
+        }
         $this->PrepareVariableRegistration($Ident);
         return parent::RegisterVariableString($Ident, $Name, $ProfileOrPresentation, $Position);
     }

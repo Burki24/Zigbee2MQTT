@@ -19,6 +19,7 @@ require_once __DIR__ . '/Helper/BridgeGroupSceneCommandHelper.php';
 require_once __DIR__ . '/Helper/BridgeOTACommandHelper.php';
 require_once __DIR__ . '/Helper/BridgeOTAFormHelper.php';
 require_once __DIR__ . '/Helper/BridgeDeviceCommandHelper.php';
+require_once __DIR__ . '/Helper/BridgeInstanceRefreshHelper.php';
 require_once __DIR__ . '/Helper/BridgeDiagnosticHelper.php';
 
 /**
@@ -65,6 +66,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
     use BridgeOTACommandHelper;
     use BridgeOTAFormHelper;
     use BridgeDeviceCommandHelper;
+    use BridgeInstanceRefreshHelper;
     use BridgeDiagnosticHelper;
     use \Zigbee2MQTT\BufferHelper;
     use \Zigbee2MQTT\InstanceConnectionHelper;
@@ -198,6 +200,8 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $this->RegisterAttributeArray(self::ATTRIBUTE_OTA_MONITORED_VARIABLES, []);
         $this->RegisterAttributeArray(self::ATTRIBUTE_INSTALL_CODE_CATALOG, []);
         $this->RegisterAttributeArray(self::ATTRIBUTE_PENDING_INSTALL_CODE_DELETE, []);
+        $this->RegisterAttributeArray(self::ATTRIBUTE_INSTANCE_REFRESH, []);
+        $this->RegisterInstanceRefreshTimer();
     }
 
     /**
@@ -285,6 +289,9 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $this->SendDebug('Online', $online ? 'true' : 'false', 0);
         $this->SynchronizeBridgeConnectionMessages();
         $this->RefreshExtensionVersionStatus();
+        if (!empty($this->ReadAttributeArray(self::ATTRIBUTE_INSTANCE_REFRESH)['pending'])) {
+            $this->SetTimerInterval(self::TIMER_INSTANCE_REFRESH, self::INSTANCE_REFRESH_DELAY);
+        }
         $this->TraceHelperCall(
             'BridgeOTAFormHelper',
             'SynchronizeOTAMessageSubscriptions',
@@ -401,6 +408,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
             'ClearBridgeDiagnostics', 'RunHealthCheck', 'RunCoordinatorCheck' => 'BridgeDiagnosticHelper',
             'RefreshMqtt5GatewayDiagnostics'                                  => 'BridgeDiagnosticHelper',
             'CreateBackupFile'                                                => 'BridgeBackupHelper',
+            'UpdateDeviceInstances', 'ProcessInstanceRefresh'                 => 'BridgeInstanceRefreshHelper',
             'SendInstallCode', 'SaveInstallCode', 'SelectStoredInstallCode', 'SendStoredInstallCode',
             'RequestDeleteStoredInstallCode', 'ConfirmDeleteStoredInstallCode'                     => 'BridgeInstallCodeHelper',
             'TouchlinkScan', 'SelectTouchlinkDevice', 'TouchlinkIdentify', 'TouchlinkFactoryReset' => 'BridgeTouchlinkHelper',
@@ -451,6 +459,12 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
                     break;
                 case 'CreateBackupFile':
                     $this->CreateBackupFileFromForm();
+                    break;
+                case 'UpdateDeviceInstances':
+                    $this->StartInstanceRefresh();
+                    break;
+                case 'ProcessInstanceRefresh':
+                    $this->ProcessInstanceRefresh();
                     break;
                 case 'SendInstallCode':
                     $this->SendInstallCodeFromForm($value);
@@ -1191,6 +1205,12 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
      */
     private function BuildBridgeConfigurationForm(array $form): array
     {
+        $refresh = $this->ReadAttributeArray(self::ATTRIBUTE_INSTANCE_REFRESH);
+        $refreshRows = $this->BuildInstanceRefreshRows($refresh);
+        $this->SetBridgeFormField($form, 'UpdateDeviceInstances', 'enabled', empty($refresh['pending']));
+        $this->SetBridgeFormField($form, 'InstanceRefreshStatus', 'caption', $this->BuildInstanceRefreshStatus($refresh));
+        $this->SetBridgeFormField($form, 'InstanceRefreshReport', 'values', $refreshRows);
+        $this->SetBridgeFormField($form, 'InstanceRefreshReport', 'visible', $refreshRows !== []);
         foreach ($this->BuildMqtt5GatewayFormFields() as [$name, $field, $value]) {
             $this->SetBridgeFormField($form, $name, $field, $value);
         }

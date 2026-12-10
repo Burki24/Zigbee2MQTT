@@ -670,6 +670,89 @@ class BridgeTest extends TestCase
         $this->assertSame([], $scan['reviewCandidates']);
     }
 
+    public function testInstanceRefreshUsesItsGatewayAndBaseTopicAndReportsNewVariables(): void
+    {
+        $gateway = IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID);
+        $otherGateway = IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID);
+        $bridgeID = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
+        IPS_ConnectInstance($bridgeID, $gateway);
+        $bridge = $this->createBridgeTestDouble(true, $bridgeID);
+        $bridge->setBaseTopicForTest('zigbee2mqtt');
+        $bridge->parentActive = true;
+
+        $owned = $this->createConfiguredVariableMaintenanceInstance(self::DEVICE_MODULE_ID, 'zigbee2mqtt', 'Radar', $gateway);
+        $otherBase = $this->createConfiguredVariableMaintenanceInstance(self::DEVICE_MODULE_ID, 'other_z2m', 'Radar', $gateway);
+        $otherConnection = $this->createConfiguredVariableMaintenanceInstance(self::DEVICE_MODULE_ID, 'zigbee2mqtt', 'Radar', $otherGateway);
+        $group = $this->createConfiguredVariableMaintenanceInstance(self::GROUP_MODULE_ID, 'zigbee2mqtt', 'Testgruppe', $gateway);
+        $skipped = $this->createConfiguredVariableMaintenanceInstance(self::DEVICE_MODULE_ID, 'zigbee2mqtt', '', $gateway);
+        $device = new class($owned) extends Zigbee2MQTTDevice {
+            public function disableVariableForTest(string $ident): void
+            {
+                $this->WriteAttributeArray(self::ATTRIBUTE_DISABLED_VARIABLES, [$ident]);
+            }
+
+            protected function LoadDeviceInfo(): array
+            {
+                return [
+                    'ieeeAddr' => '0x00124b0000000001',
+                    'exposes'  => [
+                        ['type' => 'numeric', 'property' => 'temperature', 'access' => 1, 'unit' => '°C'],
+                        ['type' => 'enum', 'property' => 'new_radar_probe', 'access' => 3, 'values' => ['new_radar_mode']],
+                        ['type' => 'numeric', 'property' => 'disabled_probe', 'access' => 1]
+                    ]
+                ];
+            }
+        };
+        $device->Create();
+        $device->SetConfiguration(json_encode(['MQTTBaseTopic' => 'zigbee2mqtt', 'MQTTTopic' => 'Radar']));
+        $device->ApplyChanges();
+        $device->disableVariableForTest('disabled_probe');
+        $stub = new ReflectionProperty(IPS\InstanceManager::class, 'interfaces');
+        $interfaces = $stub->getValue();
+        $interfaces[$owned] = $device;
+        $stub->setValue(null, $interfaces);
+
+        $existing = IPS_CreateVariable(VARIABLETYPE_INTEGER);
+        IPS_SetParent($existing, $owned);
+        IPS_SetIdent($existing, 'temperature');
+        IPS_SetName($existing, 'Mein Temperaturwert');
+        SetValue($existing, 23);
+
+        $bridge->RequestAction('UpdateDeviceInstances', true);
+        $bridge->RequestAction('UpdateDeviceInstances', true);
+        $this->assertSame(false, $bridge->updatedFields['UpdateDeviceInstances']['enabled']);
+        $bridge->RequestAction('ProcessInstanceRefresh', true);
+        $bridge->RequestAction('ProcessInstanceRefresh', true);
+
+        $form = json_decode($bridge->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
+        $report = $this->findFormField($form, 'InstanceRefreshReport')['values'];
+        $this->assertTrue($this->findFormField($form, 'UpdateDeviceInstances')['enabled']);
+        $this->assertContains('new_radar_probe', array_column($report, 'key'));
+        $this->assertContains('New Radar Probe', array_column($report, 'key'));
+        $this->assertContains('New Radar Mode', array_column($report, 'key'));
+        $skippedRows = array_values(array_filter($report, static fn (array $row): bool => str_ends_with($row['device'], '(' . $skipped . ')')));
+        $this->assertCount(1, $skippedRows);
+        $this->assertSame('', $skippedRows[0]['key']);
+        $this->assertNotContains('Temperature', array_column($report, 'key'));
+        $this->assertIsInt(IPS_GetObjectIDByIdent('new_radar_probe', $owned));
+        $this->assertFalse(@IPS_GetObjectIDByIdent('disabled_probe', $owned));
+        $this->assertSame($existing, IPS_GetObjectIDByIdent('temperature', $owned));
+        $this->assertSame('Mein Temperaturwert', IPS_GetName($existing));
+        $this->assertSame(23, GetValue($existing));
+        foreach ([$otherBase, $otherConnection, $group] as $foreign) {
+            $this->assertFalse(@IPS_GetObjectIDByIdent('new_radar_probe', $foreign));
+            $this->assertStringNotContainsString('(' . $foreign . ')', json_encode($report));
+        }
+
+        $bridge->RequestAction('UpdateDeviceInstances', true);
+        $bridge->RequestAction('ProcessInstanceRefresh', true);
+        $bridge->RequestAction('ProcessInstanceRefresh', true);
+        $form = json_decode($bridge->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
+        $report = $this->findFormField($form, 'InstanceRefreshReport')['values'];
+        $this->assertNotContains('new_radar_probe', array_column($report, 'key'));
+        $this->assertContains('New Radar Mode', array_column($report, 'key'));
+    }
+
     public function testConfigurationFormOffersCoordinatorAndKnownRoutersAsPairingTargets(): void
     {
         $bridge = $this->createBridgeTestDouble(true);

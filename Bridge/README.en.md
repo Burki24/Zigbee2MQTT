@@ -102,6 +102,8 @@ The Bridge never deletes another instance's variables. Deletion is local, requir
 
 Status, version, diagnostics, restart and data backup use the existing MQTT connection. **Check for a newer stable release** compares the last reported version with the latest stable Zigbee2MQTT release. Perform updates, channel switches and restores in the installation environment. [Zigbee2MQTT installation and update guides](https://www.zigbee2mqtt.io/guide/installation/)
 
+After updating Zigbee2MQTT, use **Update instances** to fetch current device features through the Symcon extension. The check runs in the background for all device instances with the same MQTT gateway and base topic. The report lists new variables, missing translation keys, and any failed or skipped instances. Existing variables and variable creation settings are preserved.
+
 If an earlier test build installed a separate maintenance service, that service remains on the Zigbee2MQTT host. Applying the Bridge configuration clears the old pairing data from the instance. Existing ZIP backups remain in the private Symcon data directory.
 
 ### Install codes
