@@ -28,7 +28,7 @@ Beim Ändern der Raummaße skaliert das Raster in der Vorschau sofort. Die Zelle
 
 Wähle eine vorhandene Zone oder eine freie Nummer. Ziehe ein Rechteck oder markiere einzelne Zellen. Beginnt das Ziehen auf einer markierten Zelle, entfernt das Werkzeug Zellen. Mit den Pfeiltasten und der Eingabetaste kannst du Zellen einzeln umschalten.
 
-Ein optionaler Zonenname wird nur in der Editor-Instanz gespeichert. **Auf Sensor übertragen** schreibt die Maske und den Aktivierungszustand. Beim Löschen fragt der Editor nach einer Bestätigung. Solange Zigbee2MQTT keinen passenden Zonenstand gemeldet hat, bleibt der Vorgang unbestätigt. Lies vor einem weiteren Schreibversuch die Zonen erneut ein.
+Ein optionaler Zonenname wird nur in der Editor-Instanz gespeichert. **Auf Sensor übertragen** schreibt die Maske und den Aktivierungszustand. Beim Löschen fragt der Editor nach einer Bestätigung. Bleibt die Bestätigung nach dem Speichern oder Löschen aus, fragt der Editor den Sensor einmal erneut nach der Zonenliste. Bei einer Zeitüberschreitung kannst du **Zonen einlesen** direkt in der geöffneten Kachel verwenden.
 
 ## Softwarezonen
 

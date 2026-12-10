@@ -57,6 +57,7 @@
     let removal = false;
     let waitingFor = '';
     let responseTimer = 0;
+    let nativeSyncRequired = false;
     let contextChanged = false;
 
     for (const control of document.querySelectorAll('[data-label]')) {
@@ -161,7 +162,7 @@
     }
 
     function renderZones(disabled) {
-        const known = Boolean(zoneState().revision);
+        const known = Boolean(zoneState().revision) && (softwareMode() || !nativeSyncRequired);
         const softwareCount = zoneState().zones?.length ?? 0;
         setZoneRows(softwareMode() ? softwareCount + 1 : 8);
         const states = {active: 'Active', inactive: 'Inactive', free: 'Free', unknown: 'Unknown'};
@@ -192,7 +193,8 @@
     function render() {
         const locked = !state.scope || contextChanged || state.pending || Boolean(waitingFor);
         const software = softwareMode();
-        const revision = zoneState().revision ?? null;
+        const needsNativeRead = !software && nativeSyncRequired;
+        const revision = needsNativeRead ? null : zoneState().revision ?? null;
         const editing = !locked && revision !== null && positioning === null && !removal;
         const edited = dirty();
         const zone = zoneByID(selected);
@@ -214,7 +216,7 @@
         element('deviceIdentity').textContent = state.deviceID > 0
             ? text('Instance ID {id}').replace('{id}', state.deviceID) : '';
         element('deviceContext').hidden = !state.devicePath && !(state.deviceID > 0);
-        element('read').disabled = locked || positioning !== null || edited;
+        element('read').disabled = locked || positioning !== null || (edited && !needsNativeRead);
         plan.disabled = positioning !== null ? locked : !editing || (software && !hasRoom);
 
         renderZones(!editing || edited);
@@ -751,25 +753,40 @@
     });
     plan.addEventListener('blur', redraw);
 
+    function handleResponseTimeout(action) {
+        waitingFor = '';
+        if (['ReadNativeZones', 'WriteNativeZone', 'RemoveNativeZone', 'GetZoneEditorState'].includes(action)) {
+            nativeSyncRequired = true;
+            state.pending = false;
+            state.status = 'unconfirmed';
+            state.statusMode = 'native';
+        } else {
+            state.status = 'unavailable';
+            state.statusMode = '';
+        }
+        removal = false;
+        render();
+    }
+
+    function waitForResponse(action) {
+        waitingFor = action;
+        window.clearTimeout(responseTimer);
+        responseTimer = window.setTimeout(() => handleResponseTimeout(action), 20000);
+    }
+
     function send(action, value) {
         if (typeof requestAction !== 'function') {
             state.status = 'unavailable';
             render();
             return;
         }
-        waitingFor = action;
-        window.clearTimeout(responseTimer);
-        responseTimer = window.setTimeout(() => {
-            waitingFor = '';
-            state.status = 'unavailable';
-            render();
-        }, 20000);
+        waitForResponse(action);
         try {
             requestAction(action, JSON.stringify({scope: state.scope, ...value}));
         } catch {
             window.clearTimeout(responseTimer);
-            waitingFor = '';
-            state.status = 'unavailable';
+            handleResponseTimeout(action);
+            return;
         }
         render();
     }
@@ -792,6 +809,7 @@
             }
             return;
         }
+        if (nativeSyncRequired && data.pending && !waitingFor) return;
 
         const hadDraft = dirty();
         const response = waitingFor;
@@ -800,11 +818,15 @@
             data.status = state.status;
             data.statusMode = state.statusMode;
         }
-        if (data.pending) {
-            waitingFor = '';
-        } else if (data.status || waitingFor === 'GetZoneEditorState') {
+        if (data.pending && !waitingFor) {
+            waitForResponse('GetZoneEditorState');
+        } else if (!data.pending && ((relevant && data.status) || waitingFor === 'GetZoneEditorState')) {
             waitingFor = '';
             window.clearTimeout(responseTimer);
+        }
+        if (!data.pending && !data.statusMode) {
+            if (data.status === 'unconfirmed' || data.status === 'refresh') nativeSyncRequired = true;
+            else if (data.status === 'reported' && data.revision) nativeSyncRequired = false;
         }
         state = data;
         if (softwareMode()) selected = Math.min(selected, (zoneState().zones?.length ?? 0) + 1);

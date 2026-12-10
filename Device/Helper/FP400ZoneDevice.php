@@ -11,6 +11,8 @@ trait FP400ZoneDevice
 {
     private const FP400_ZONE_BUFFER = 'FP400ZoneState';
     private const FP400_ZONE_TIMEOUT = 15;
+    private const FP400_ZONE_READ_BACK_DELAY = 5;
+    private const FP400_ZONE_READ_PAYLOAD = ['native_zones' => ''];
 
     public function GetFP400ZoneState(): array
     {
@@ -90,7 +92,7 @@ trait FP400ZoneDevice
         }
 
         [$topic, $payload] = match ($action) {
-            'read'   => ['get', ['native_zones' => '']],
+            'read'   => ['get', self::FP400_ZONE_READ_PAYLOAD],
             'write'  => ['set', ['native_zone' => $operation['zone']]],
             'remove' => ['set', ['native_zone_remove' => $operation['zone_id']]]
         };
@@ -110,6 +112,35 @@ trait FP400ZoneDevice
             }
         });
         return 'send_failed';
+    }
+
+    /**
+     * Requests one fresh zone list if a native write or removal has not been confirmed.
+     */
+    public function VerifyPendingFP400ZoneCommand(string $scope, string $commandID): bool
+    {
+        $read = $this->WithFP400ZoneLock(function () use ($scope, $commandID): bool
+        {
+            $state = $this->ReadFP400ZoneState();
+            $pending = $state['pending'] ?? null;
+            if (($state['scope'] ?? null) !== $scope || !($state['native'] ?? false)
+                || $pending === null || $pending['id'] !== $commandID || $pending['action'] === 'read'
+                || ($pending['readBackRequested'] ?? false)
+                || $pending['deadline'] - microtime(true) > self::FP400_ZONE_TIMEOUT - self::FP400_ZONE_READ_BACK_DELAY
+                || !$this->HasActiveParent()
+            ) {
+                return false;
+            }
+            $state['pending']['readBackRequested'] = true;
+            $this->StoreFP400ZoneState($state);
+            return true;
+        });
+        if ($read !== true) {
+            return false;
+        }
+        $context = $this->GetFP400ZoneContext();
+        return ($context['native'] ?? false) && ($context['scope'] ?? null) === $scope
+            && $this->Command('get', json_encode(self::FP400_ZONE_READ_PAYLOAD, JSON_THROW_ON_ERROR));
     }
 
     protected function HandleNativeZonesReport(mixed $report, bool $retained): void

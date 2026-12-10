@@ -94,6 +94,14 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
     {
         $device = $this->ReadDeviceZoneState();
         if ($action === self::TIMER) {
+            $pending = $device['pending'] ?? null;
+            if ($pending !== null && Z2M_VerifyPendingFP400ZoneCommand(
+                $this->ReadPropertyInteger('DeviceID'),
+                $device['scope'],
+                $pending['id']
+            )) {
+                $device = $this->ReadDeviceZoneState();
+            }
             $this->CheckCommand($device);
             return;
         }

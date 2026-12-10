@@ -193,6 +193,37 @@ class FP400ZoneEditorTest extends TestCase
         $this->assertNotNull($this->device->GetFP400ZoneState()['revision']);
     }
 
+    public function testUnconfirmedNativeDeactivationReadsBackOnce(): void
+    {
+        $zone = ['zone_id' => 1, 'mask_hex' => '80' . str_repeat('00', 39), 'enabled' => true];
+        $this->report([$zone]);
+        $state = $this->device->GetFP400ZoneState();
+        $zone['enabled'] = false;
+        $this->editor->RequestAction('WriteNativeZone', json_encode($zone + [
+            'scope' => $state['scope'], 'revision' => $state['revision']
+        ]));
+        $this->assertLastPublication('/set', ['native_zone' => $zone]);
+
+        $this->editor->RequestAction('CheckZoneCommand', true);
+        $this->assertCount(1, $this->gateway->publications);
+        $state = $this->device->GetFP400ZoneState();
+        $state['pending']['deadline'] = microtime(true) + 8;
+        (new ReflectionMethod($this->device, 'SetBuffer'))->invoke($this->device, 'FP400ZoneState', json_encode($state));
+
+        $this->editor->RequestAction('CheckZoneCommand', true);
+        $this->assertLastPublication('/get', ['native_zones' => '']);
+        $this->editor->RequestAction('CheckZoneCommand', true);
+        $this->assertCount(2, $this->gateway->publications);
+        $this->assertNotNull($this->device->GetFP400ZoneState()['pending']);
+
+        $this->report([$zone]);
+        $this->editor->RequestAction('CheckZoneCommand', true);
+        $state = $this->device->GetFP400ZoneState();
+        $this->assertNull($state['pending']);
+        $this->assertSame('reported', $state['result']['status']);
+        $this->assertSame([$zone], $state['zones']);
+    }
+
     public function testReadUsesTheLegacyMqttConnectionWhenSelectedOnTheDevice(): void
     {
         $parentID = $this->createGateway('{F7A0DD2E-7684-95C0-64C2-D2A9DC47577B}');

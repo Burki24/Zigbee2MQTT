@@ -28,7 +28,7 @@ Changing the room dimensions updates the grid preview immediately. Each cell rep
 
 Select an existing zone or a free slot. Drag a rectangle or mark individual cells. Starting a drag on a selected cell removes cells. Use the arrow keys and Enter to toggle individual cells with the keyboard.
 
-An optional zone name is stored in this editor instance. **Send to sensor** writes the zone mask and its enabled state. The editor asks for confirmation before removing a zone. The operation stays unconfirmed until Zigbee2MQTT reports a matching zone state. Read the zones again before retrying a write.
+An optional zone name is stored in this editor instance. **Send to sensor** writes the zone mask and its enabled state. The editor asks for confirmation before removing a zone. If the confirmation is delayed after saving or removing a zone, the editor requests the zone list once. If the command times out, select **Read zones** directly in the open tile.
 
 ## Software zones
 
