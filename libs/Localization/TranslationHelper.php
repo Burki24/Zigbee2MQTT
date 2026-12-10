@@ -17,6 +17,7 @@ trait TranslationHelper
      */
     public function Translate(string $Text): string
     {
+        [$key, $zone] = $this->GetNumberedTranslationKey($Text);
         $translation = array_replace_recursive(
             $this->readTranslationFile('locale.json'),
             $this->readTranslationFile('locale_z2m.json')
@@ -26,12 +27,12 @@ trait TranslationHelper
         $code = explode('_', $language)[0];
         if (isset($translation['translations'])) {
             if (isset($translation['translations'][$language])) {
-                if (isset($translation['translations'][$language][$Text])) {
-                    return $translation['translations'][$language][$Text];
+                if (isset($translation['translations'][$language][$key])) {
+                    return str_replace('{n}', $zone, $translation['translations'][$language][$key]);
                 }
             } elseif (isset($translation['translations'][$code])) {
-                if (isset($translation['translations'][$code][$Text])) {
-                    return $translation['translations'][$code][$Text];
+                if (isset($translation['translations'][$code][$key])) {
+                    return str_replace('{n}', $zone, $translation['translations'][$code][$key]);
                 }
             }
         }
@@ -68,15 +69,16 @@ trait TranslationHelper
         }
 
         $translation = $this->readTranslationFile('locale_z2m.json');
+        [$key] = $this->GetNumberedTranslationKey($Text);
         $language = IPS_GetSystemLanguage();
         $code = explode('_', $language)[0];
         if (isset($translation['translations'])) {
             if (isset($translation['translations'][$language])) {
-                if (isset($translation['translations'][$language][$Text])) {
+                if (isset($translation['translations'][$language][$key])) {
                     return true;
                 }
             } elseif (isset($translation['translations'][$code])) {
-                if (isset($translation['translations'][$code][$Text])) {
+                if (isset($translation['translations'][$code][$key])) {
                     return true;
                 }
             }
@@ -84,6 +86,14 @@ trait TranslationHelper
 
         $this->addValueToTranslationsBuffer($Text, $Type);
         return false;
+    }
+
+    private function GetNumberedTranslationKey(string $text): array
+    {
+        if (str_starts_with($text, 'Software Zone ') && preg_match('/\ASoftware Zone ([1-9]\d*) (Occupancy|Count)\z/', $text, $parts) === 1) {
+            return ['Software Zone {n} ' . $parts[2], $parts[1]];
+        }
+        return [$text, '{n}'];
     }
 
     /**

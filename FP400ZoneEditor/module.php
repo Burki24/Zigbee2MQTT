@@ -7,7 +7,7 @@ require_once dirname(__DIR__) . '/libs/ModuleConstants.php';
 require_once dirname(__DIR__) . '/libs/ModuleUpdateGuard.php';
 
 /**
- * Presents the FP400's native zones on an optional, calibrated floor plan.
+ * Presents the FP400's native and software zones on an optional, calibrated floor plan.
  */
 class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
 {
@@ -119,6 +119,21 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
             $this->PublishEditorState($device, $status);
             return;
         }
+        if ($action === 'GetSoftwareZoneStatus' && ($device['software'] ?? null) !== null) {
+            $this->PublishEditorState($device, '', 'software_poll');
+            return;
+        }
+        $softwareCommand = match ($action) {
+            'ReadSoftwareZones'  => 'read',
+            'WriteSoftwareZone'  => 'write',
+            'RemoveSoftwareZone' => 'remove',
+            default              => null
+        };
+        if ($softwareCommand !== null) {
+            $result = Z2M_RequestFP400SoftwareZoneCommand($this->ReadPropertyInteger('DeviceID'), $softwareCommand, $request);
+            $this->PublishEditorState($this->ReadDeviceZoneState(), $result, 'software');
+            return;
+        }
         $command = match ($action) {
             'ReadNativeZones'  => 'read',
             'WriteNativeZone'  => 'write',
@@ -203,9 +218,11 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
         return Z2M_GetFP400ZoneState($id);
     }
 
-    private function PublishEditorState(array $device, string $status = ''): void
+    private function PublishEditorState(array $device, string $status = '', string $statusMode = ''): void
     {
-        $this->UpdateVisualizationValue(json_encode($this->BuildEditorState($device, $status, false), self::JSON));
+        $state = $this->BuildEditorState($device, $status, false);
+        $state['statusMode'] = $statusMode;
+        $this->UpdateVisualizationValue(json_encode($state, self::JSON));
     }
 
     private function BuildEditorState(array $device, string $status, bool $includeImage): array
@@ -229,6 +246,8 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
             'scope'       => $scope,
             'zones'       => $device['zones'] ?? null,
             'revision'    => $device['revision'] ?? null,
+            'native'      => $device['native'] ?? false,
+            'software'    => $device['software'] ?? null,
             'pending'     => ($device['pending'] ?? null) !== null,
             'status'      => $status,
             'language'    => str_replace('_', '-', IPS_GetSystemLanguage()),

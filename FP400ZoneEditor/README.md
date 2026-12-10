@@ -30,6 +30,14 @@ Wähle eine vorhandene Zone oder eine freie Nummer. Ziehe ein Rechteck oder mark
 
 Ein optionaler Zonenname wird nur in der Editor-Instanz gespeichert. **Auf Sensor übertragen** schreibt die Maske und den Aktivierungszustand. Beim Löschen fragt der Editor nach einer Bestätigung. Solange Zigbee2MQTT keinen passenden Zonenstand gemeldet hat, bleibt der Vorgang unbestätigt. Lies vor einem weiteren Schreibversuch die Zonen erneut ein.
 
+## Softwarezonen
+
+Mit einem Converter, der die FP400-Geräteoption `software_zones` meldet, steht der zusätzliche Modus **Softwarezonen** zur Verfügung. Die Option ist ab Converter 26.141.0 verfügbar. Aktualisiere nach einem Zigbee2MQTT-Update bei Bedarf zuerst die Geräteinformationen, damit Symcon die neue Option erkennt.
+
+Wähle **Softwarezonen** und **Zonen einlesen**. Ziehe auf dem kalibrierten Grundriss oder der Raumskizze ein Rechteck entlang der Sensorachsen. Die vier Grenzen lassen sich auch direkt in Zentimetern eingeben. X ist seitlich, mit negativen Werten links vom Sensor. Y verläuft in Blickrichtung. **In Zigbee2MQTT speichern** schreibt die Liste über die passende Bridge. Die Belegung und die Anzahl erkannter Ziele stammen aus den Positionsmeldungen des FP400.
+
+Die Reihenfolge der Softwarezonen bestimmt ihre Nummern. Beim Entfernen einer Zone zeigt der Editor an, wenn nachfolgende Zonen aufrücken. Prüfe in diesem Fall Automationen, die diese Nummern verwenden. Auf betroffenen Ember-Koordinatoren kann die Erweiterung unten auch für vollständige Positionsmeldungen erforderlich sein.
+
 ## Workaround für Ember-Koordinatoren
 
 Bei betroffenen Ember-Koordinatoren kann die Antwort des FP400 bei zwei oder mehr Zonen unvollständig ankommen. Dadurch kann der Editor die Zonenliste nicht vollständig einlesen oder eine Änderung nicht bestätigen. Die externe Zigbee2MQTT-Erweiterung `ember_fragments.mjs` setzt eingehende Zigbee-APS-Fragmente wieder zusammen. [Fehlerbericht zu Ember](https://github.com/Koenkk/zigbee-herdsman/issues/1886)

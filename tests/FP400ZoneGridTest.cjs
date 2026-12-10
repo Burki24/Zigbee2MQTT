@@ -1,6 +1,19 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {encode, decode, cellsBetween, fitRoom, roomTransform, snapDirection} = require('../FP400ZoneEditor/grid.js');
+const {encode, decode, cellsBetween, fitRoom, roomTransform, snapDirection, rectangleBetween} = require('../FP400ZoneEditor/grid.js');
+
+test('software rectangles use centimetres on the rotated sensor axes', () => {
+    const room = fitRoom(824, 624, 800, 400);
+    const placement = {mode: 'wall', points: [[0.25, 0.75], [0.5, 0.75]],
+        scale: {points: [[0.1, 0.1], [0.1, 0.6]], distance: 4}};
+    const {toSensor, fromSensor} = roomTransform(placement, room, 30);
+    const nearLeft = toSensor(262, 362);
+    const farRight = toSensor(312, 437);
+    assert.deepEqual(nearLeft.map(Math.round), [-100, 100]);
+    assert.deepEqual(farRight.map(Math.round), [50, 200]);
+    assert.deepEqual(fromSensor(50, 200).map(Math.round), [312, 437]);
+    assert.deepEqual(rectangleBetween(farRight, nearLeft), {x_min: -100, x_max: 50, y_min: 100, y_max: 200});
+});
 
 test('mask coordinates follow the sensor frame in both axes', () => {
     const nearestRight = '80' + '00'.repeat(39);

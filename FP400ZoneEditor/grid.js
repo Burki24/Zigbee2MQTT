@@ -98,6 +98,15 @@ const FP400Grid = (() => {
             const dy = (y - sensor[1]) / scale;
             return [dx * cos + dy * sin + gridOrigin[0], -dx * sin + dy * cos + gridOrigin[1]];
         };
+        const toSensor = (x, y) => {
+            const [gx, gy] = toGrid(x, y);
+            return [(gx - gridOrigin[0]) * 50 / cellSize, (gridOrigin[1] - gy) * 50 / cellSize];
+        };
+        const fromSensor = (x, y) => {
+            const dx = x * cellSize * scale / 50;
+            const dy = -y * cellSize * scale / 50;
+            return [sensor[0] + dx * cos - dy * sin, sensor[1] + dx * sin + dy * cos];
+        };
 
         const halfWidth = room.width / 2;
         const halfHeight = room.height / 2;
@@ -121,10 +130,16 @@ const FP400Grid = (() => {
                 && overlaps(cx, roomCentre[0], halfWidth + cellHalfScreen)
                 && overlaps(cy, roomCentre[1], halfHeight + cellHalfScreen);
         };
-        return {scale, angle, sensor, toGrid, cellInRoom};
+        return {scale, angle, sensor, toGrid, cellInRoom, toSensor, fromSensor};
     }
 
-    return {columns, rows, encode, decode, cellsBetween, fitRoom, roomTransform, snapDirection};
+    function rectangleBetween(a, b) {
+        const x = [Math.round(a[0]), Math.round(b[0])].sort((first, second) => first - second);
+        const y = [Math.round(a[1]), Math.round(b[1])].sort((first, second) => first - second);
+        return {x_min: x[0], x_max: x[1], y_min: y[0], y_max: y[1]};
+    }
+
+    return {columns, rows, encode, decode, cellsBetween, fitRoom, roomTransform, snapDirection, rectangleBetween};
 })();
 
 if (typeof module !== 'undefined' && module.exports) {

@@ -27,6 +27,7 @@ trait FP400ZoneDevice
             'side'   => \in_array($side, ['wall', 'left_corner', 'right_corner'], true) ? $side : null,
             'height' => \is_int($height) && $height > 0 && $height <= 65535 ? $height : null
         ];
+        $state['software'] = $this->ReadFP400SoftwareZoneState($state['scope']);
         return $state;
     }
 
@@ -39,7 +40,7 @@ trait FP400ZoneDevice
         $operation = $this->WithFP400ZoneLock(function () use ($action, $request): array|string
         {
             $state = $this->ReadFP400ZoneState();
-            if ($state === [] || ($request['scope'] ?? null) !== $state['scope']) {
+            if ($state === [] || !$state['native'] || ($request['scope'] ?? null) !== $state['scope']) {
                 return 'unavailable';
             }
             if ($state['pending'] !== null) {
@@ -93,7 +94,8 @@ trait FP400ZoneDevice
             'write'  => ['set', ['native_zone' => $operation['zone']]],
             'remove' => ['set', ['native_zone_remove' => $operation['zone_id']]]
         };
-        if (($this->GetFP400ZoneContext()['scope'] ?? '') === ($request['scope'] ?? null)
+        $context = $this->GetFP400ZoneContext();
+        if (($context['native'] ?? false) && ($context['scope'] ?? '') === ($request['scope'] ?? null)
             && $this->Command($topic, json_encode($payload, JSON_THROW_ON_ERROR))) {
             return $operation['id'];
         }
@@ -129,7 +131,7 @@ trait FP400ZoneDevice
         $this->WithFP400ZoneLock(function () use ($zones): void
         {
             $state = $this->ReadFP400ZoneState();
-            if ($state === []) {
+            if ($state === [] || !$state['native']) {
                 return;
             }
 
@@ -165,14 +167,16 @@ trait FP400ZoneDevice
             return [];
         }
         $properties = array_column($this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES), 'access', 'property');
-        if ((($properties['native_zones'] ?? 0) & 4) === 0
-            || (($properties['native_zone'] ?? 0) & 2) === 0 || (($properties['native_zone_remove'] ?? 0) & 2) === 0) {
+        $native = (($properties['native_zones'] ?? 0) & 4) !== 0
+            && (($properties['native_zone'] ?? 0) & 2) !== 0 && (($properties['native_zone_remove'] ?? 0) & 2) !== 0;
+        if (!$native && !$this->SupportsFP400SoftwareZones($this->ReadAttributeArray(self::ATTRIBUTE_DEVICE_OPTION_DEFINITIONS))) {
             return [];
         }
         $ieee = $this->ReadPropertyString('IEEE') ?: $this->ReadAttributeString('IEEE');
         $identity = hash('sha256', json_encode([$this->InstanceID, $ieee ?: [$base, $topic]], JSON_THROW_ON_ERROR));
         return [
             'identity' => $identity,
+            'native'   => $native,
             'scope'    => hash('sha256', json_encode([$identity, IPS_GetInstance($this->InstanceID)['ConnectionID'], $base, $topic], JSON_THROW_ON_ERROR))
         ];
     }
@@ -193,6 +197,9 @@ trait FP400ZoneDevice
                 'result'   => ['id' => '', 'status' => '']
             ];
         }
+        if (!$context['native']) {
+            return $context + ['zones' => null, 'revision' => null, 'pending' => null, 'result' => []];
+        }
         $pending = $state['pending'];
         if ($pending !== null && $pending['deadline'] <= microtime(true)) {
             $state['revision'] = null;
@@ -200,7 +207,7 @@ trait FP400ZoneDevice
             $state['result'] = ['id' => $pending['id'], 'status' => 'unconfirmed'];
             $this->StoreFP400ZoneState($state);
         }
-        return $state;
+        return $context + $state;
     }
 
     private function StoreFP400ZoneState(array $state): void

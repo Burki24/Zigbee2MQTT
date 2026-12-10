@@ -5,6 +5,7 @@ declare(strict_types=1);
 include_once __DIR__ . '/stubs/autoload.php';
 include_once __DIR__ . '/fixtures/DiscoveryMqtt5Client/module.php';
 include_once __DIR__ . '/../FP400ZoneEditor/module.php';
+include_once __DIR__ . '/../Device/module.php';
 
 use PHPUnit\Framework\TestCase;
 
@@ -34,13 +35,40 @@ class FP400ZoneEditorWithClock extends Zigbee2MQTTFP400ZoneEditor
     }
 }
 
+class FP400SoftwareDevice extends Zigbee2MQTTDevice
+{
+    public const OPTION = ['property' => 'software_zones', 'type' => 'list'];
+    public array $softwareZones = [];
+    public array $softwareWrites = [];
+    public bool $acceptSoftwareWrite = true;
+
+    protected function LoadFP400SoftwareOptions(): array|bool
+    {
+        return [
+            'model'              => 'FP400',
+            'definition_options' => [self::OPTION],
+            'ieeeAddr'           => '0x00158d0000000012',
+            'options'            => ['software_zones' => $this->softwareZones]
+        ];
+    }
+
+    protected function WriteFP400SoftwareZones(int $bridge, string $device, array $zones): bool
+    {
+        $this->softwareWrites[] = [$bridge, $device, $zones];
+        if ($this->acceptSoftwareWrite) {
+            $this->softwareZones = $zones;
+        }
+        return true;
+    }
+}
+
 class FP400ZoneEditorTest extends TestCase
 {
     private const DEVICE_MODULE = '{E5BB36C6-A70B-EB23-3716-9151A09AC8A2}';
     private const EDITOR_MODULE = '{F341517B-5DB8-461F-8666-26B80633C396}';
     private const MQTT_CLIENT = '{7B0A22DD-3D1D-4812-A178-64F11B37A17D}';
     private const TOPIC = 'room/z2m/Hall/FP400';
-    private Zigbee2MQTTDevice $device;
+    private FP400SoftwareDevice $device;
     private Zigbee2MQTTFP400ZoneEditor $editor;
     private FP400MqttRecorder $gateway;
     private int $deviceID;
@@ -56,7 +84,11 @@ class FP400ZoneEditorTest extends TestCase
         IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/DiscoveryMqtt5Client', '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}');
         $gatewayID = $this->createGateway(self::MQTT_CLIENT);
         $this->gateway = IPS\InstanceManager::getInstanceInterface($gatewayID);
-        $this->deviceID = IPS_CreateInstance(self::DEVICE_MODULE);
+        $this->deviceID = IPS\ObjectManager::registerObject(1);
+        IPS\InstanceManager::createInstance($this->deviceID, array_replace(
+            IPS\ModuleLoader::getModule(self::DEVICE_MODULE),
+            ['Class' => FP400SoftwareDevice::class]
+        ));
         $this->device = IPS\InstanceManager::getInstanceInterface($this->deviceID);
         IPS_SetProperty($this->deviceID, 'IEEE', '0x00158d0000000012');
         IPS_SetProperty($this->deviceID, 'MQTTBaseTopic', 'room/z2m');
@@ -266,6 +298,63 @@ class FP400ZoneEditorTest extends TestCase
         $this->assertSame('', $state['device']);
         $this->assertSame('', $state['devicePath']);
         $this->assertSame(0, $state['deviceID']);
+    }
+
+    public function testSoftwareModeReadsAndSavesWithoutNativeZoneSupport(): void
+    {
+        $bridge = $this->enableSoftwareZones();
+        $rectangle = ['x_min' => -45.0, 'x_max' => 80.0, 'y_min' => 110.0, 'y_max' => 285.0];
+        $state = $this->tileState();
+        $this->assertFalse($state['native']);
+        $this->assertNull($state['software']['zones']);
+        $this->assertSame('Softwarezone 12: Zielanzahl', $this->device->Translate('Software Zone 12 Count'));
+        $this->editor->RequestAction('ReadSoftwareZones', json_encode(['scope' => $state['scope']], JSON_THROW_ON_ERROR));
+        $state = $this->tileState();
+        $this->assertSame([], $state['software']['zones']);
+        $this->editor->RequestAction('WriteSoftwareZone', json_encode([
+            'scope'     => $state['scope'],
+            'revision'  => $state['software']['revision'],
+            'zone_id'   => 1,
+            'rectangle' => $rectangle
+        ], JSON_THROW_ON_ERROR));
+        $this->assertSame([[$bridge, '0x00158d0000000012', [$rectangle]]], $this->device->softwareWrites);
+        $this->assertEquals($rectangle, $this->tileState()['software']['zones'][0]['rectangle']);
+        $this->assertSame([], $this->gateway->publications);
+    }
+
+    public function testSoftwareWritesRequireCurrentRevisionAndConfirmationForRenumbering(): void
+    {
+        $this->enableSoftwareZones();
+        $first = ['x_min' => -40.0, 'x_max' => 0.0, 'y_min' => 100.0, 'y_max' => 250.0];
+        $second = ['x_min' => 0.0, 'x_max' => 40.0, 'y_min' => 100.0, 'y_max' => 250.0];
+        $this->device->softwareZones = [$first, $second];
+        $scope = $this->tileState()['scope'];
+        $this->assertSame('reported', $this->device->RequestFP400SoftwareZoneCommand('read', ['scope' => $scope]));
+        $request = ['scope' => $scope, 'revision' => $this->tileState()['software']['revision'], 'zone_id' => 1];
+        $this->assertSame('invalid', $this->device->RequestFP400SoftwareZoneCommand('remove', $request));
+        $request['confirm_shift'] = true;
+        $this->device->softwareZones = [$second, $first];
+        $this->assertSame('refresh', $this->device->RequestFP400SoftwareZoneCommand('remove', $request));
+        $this->assertSame([], $this->device->softwareWrites);
+        $request['revision'] = $this->tileState()['software']['revision'];
+        $this->device->acceptSoftwareWrite = false;
+        $this->assertSame('unconfirmed', $this->device->RequestFP400SoftwareZoneCommand('remove', $request));
+        $this->assertCount(2, $this->tileState()['software']['zones']);
+        $this->device->acceptSoftwareWrite = true;
+        $this->assertSame('reported', $this->device->RequestFP400SoftwareZoneCommand('remove', $request));
+        $this->assertSame([$first], $this->device->softwareZones);
+    }
+
+    private function enableSoftwareZones(): int
+    {
+        $attribute = new ReflectionMethod($this->device, 'WriteAttributeArray');
+        $attribute->invoke($this->device, 'DeviceOptionDefinitions', [FP400SoftwareDevice::OPTION]);
+        $attribute->invoke($this->device, 'Exposes', []);
+        $bridge = IPS_CreateInstance('{00160D82-9E2F-D1BD-6D0B-952F945332C5}');
+        IPS_SetProperty($bridge, 'MQTTBaseTopic', 'room/z2m');
+        IPS_ApplyChanges($bridge);
+        IPS_ConnectInstance($bridge, IPS_GetInstance($this->deviceID)['ConnectionID']);
+        return $bridge;
     }
 
     private function tileState(): array

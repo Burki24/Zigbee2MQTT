@@ -30,6 +30,14 @@ Select an existing zone or a free slot. Drag a rectangle or mark individual cell
 
 An optional zone name is stored in this editor instance. **Send to sensor** writes the zone mask and its enabled state. The editor asks for confirmation before removing a zone. The operation stays unconfirmed until Zigbee2MQTT reports a matching zone state. Read the zones again before retrying a write.
 
+## Software zones
+
+The **Software zones** mode appears when the FP400 converter advertises the `software_zones` device option, available from converter 26.141.0. After updating Zigbee2MQTT, refresh the device information if Symcon has yet to discover the option.
+
+Select **Software zones** and **Read zones**. Draw a rectangle along the sensor axes on the calibrated floor plan or room sketch. You can also enter the four bounds directly in centimetres. X runs sideways with negative values on the sensor's left. Y runs forward. **Save in Zigbee2MQTT** writes the list through the matching Bridge. Occupancy and target counts come from the FP400's position reports.
+
+The order of the list determines the software zone numbers. The editor warns if removing a zone shifts subsequent numbers. Check automations that use those numbers. On affected Ember coordinators, the extension below can also be necessary to receive complete position reports.
+
 ## Workaround for Ember coordinators
 
 On affected Ember coordinators, the FP400 response can be incomplete when the sensor has two or more zones. This can prevent the editor from reading the full zone list or confirming a change. The external Zigbee2MQTT extension `ember_fragments.mjs` reassembles incoming Zigbee APS fragments. [Ember issue report](https://github.com/Koenkk/zigbee-herdsman/issues/1886)

@@ -61,6 +61,9 @@
         .zone-state { font-size: .82em; }
         #zoneDetails { gap: .55rem; }
         .field input, .field select { width: 100%; }
+        #zoneModeField { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+        .software-coordinates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
+        #softwareZoneStatus { margin: .55rem 0 0; min-height: 1.2em; }
         .check { display: flex; gap: .35rem; align-items: center; }
         .map { min-width: 0; margin: 0; }
         .map-toolbar { min-height: 2.9rem; padding: .4rem .6rem; border-bottom: 1px solid var(--line); }
@@ -167,6 +170,13 @@
         <div class="layout">
             <figure class="map">
                 <div class="map-toolbar">
+                    <label id="zoneModeField" class="field" hidden>
+                        <span data-label="Zone type"></span>
+                        <select id="zoneMode">
+                            <option value="native" data-label="Device zones"></option>
+                            <option value="software" data-label="Software zones"></option>
+                        </select>
+                    </label>
                     <button type="button" id="view" data-label="Room view" hidden></button>
                     <button type="button" id="position" data-label="Position sensor"></button>
                 </div>
@@ -222,12 +232,21 @@
                 </section>
                 <section id="zoneDetails" class="panel field" aria-labelledby="zoneHeading">
                     <h2 id="zoneHeading" data-label="Edit zone"></h2>
-                    <label class="field"><span data-label="Name"></span><input id="label" type="text" maxlength="40"></label>
+                    <label id="zoneNameField" class="field"><span data-label="Name"></span><input id="label" type="text" maxlength="40"></label>
                     <label class="field"><span data-label="Drawing tool"></span><select id="tool">
                         <option value="rectangle" data-label="Rectangle"></option>
                         <option value="cells" data-label="Individual cells"></option>
                     </select></label>
-                    <label class="check"><input id="enabled" type="checkbox" checked> <span data-label="Enabled"></span></label>
+                    <label id="zoneEnabledField" class="check"><input id="enabled" type="checkbox" checked> <span data-label="Enabled"></span></label>
+                    <div id="softwareRectangle" hidden>
+                        <div class="software-coordinates">
+                            <label class="field"><span data-label="X min (cm)"></span><input id="x_min" type="number" step="any"></label>
+                            <label class="field"><span data-label="X max (cm)"></span><input id="x_max" type="number" step="any"></label>
+                            <label class="field"><span data-label="Y min (cm)"></span><input id="y_min" type="number" step="any"></label>
+                            <label class="field"><span data-label="Y max (cm)"></span><input id="y_max" type="number" step="any"></label>
+                        </div>
+                        <p id="softwareZoneStatus"></p>
+                    </div>
                 </section>
             </aside>
         </div>

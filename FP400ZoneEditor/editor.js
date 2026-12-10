@@ -9,7 +9,7 @@
     const zoneCaption = element('zoneCaption');
     const canvas = plan.querySelector('canvas');
     const ctx = canvas.getContext('2d');
-    const {columns, rows, encode, decode, cellsBetween, fitRoom, roomTransform, snapDirection} = FP400Grid;
+    const {columns, rows, encode, decode, cellsBetween, fitRoom, roomTransform, snapDirection, rectangleBetween} = FP400Grid;
     const size = canvas.width / columns;
     const initial = JSON.parse(element('initialState').textContent);
     const statusMessages = {
@@ -23,7 +23,10 @@
         read_first: 'Read the zones to start editing.',
         refresh: 'The zones changed. Read the zones again.',
         reported: 'Zone state reported by Zigbee2MQTT.',
-        select_device: 'Select an FP400 with native zone support in the instance configuration.',
+        select_device: 'Select an FP400 with zone support in the instance configuration.',
+        software_bridge_required: 'Connect the device and its Zigbee2MQTT Bridge to the same MQTT gateway and base topic to save software zones.',
+        software_shift: 'Removing this zone shifts the numbers of all following zones. Check any automations that use those numbers.',
+        software_position: 'Position the sensor to draw software zones on the room view.',
         send_failed: 'The MQTT command could not be sent.',
         unavailable: 'The configured FP400 is unavailable.',
         unconfirmed: 'No matching zone state was reported. Read the zones again before editing.',
@@ -32,6 +35,13 @@
     };
     const mountingNames = {wall: 'Wall mounting', ceiling: 'Ceiling mounting', left_corner: 'Left corner', right_corner: 'Right corner'};
     let state = initial;
+    let zoneMode = !initial.native && initial.software ? 'software' : 'native';
+    const softwareMode = () => zoneMode === 'software';
+    const zoneState = () => softwareMode() ? state.software ?? {} : state;
+    const coordinateFields = ['x_min', 'x_max', 'y_min', 'y_max'];
+    const validRectangle = rectangle => rectangle && coordinateFields.every(key => Number.isFinite(rectangle[key]))
+        && rectangle.x_min < rectangle.x_max && rectangle.y_min < rectangle.y_max;
+    let rectangle = null;
     let floorPlan = null;
     let floorPlanLoading = Boolean(initial.floorPlan);
     let selected = 1;
@@ -61,11 +71,11 @@
         status.parentElement.append(probe);
     }
 
-    const zoneByID = id => state.zones?.find(zone => zone.zone_id === id);
+    const zoneByID = id => zoneState().zones?.find(zone => zone.zone_id === id);
     const defaultZoneLabel = id => text('Zone') + ' ' + id;
-    const zoneLabel = id => state.labels[id] || defaultZoneLabel(id);
-    const zoneRows = Array.from({length: 8}, (_, index) => {
-        const id = index + 1;
+    const zoneLabel = id => (!softwareMode() && state.labels[id]) || defaultZoneLabel(id);
+    const zoneRows = [];
+    function makeZoneRow(id) {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'zone-row';
@@ -81,8 +91,23 @@
             render();
         });
         return {id, button, name, status};
-    });
-    element('zones').append(...zoneRows.map(row => row.button));
+    }
+
+    function setZoneRows(count) {
+        while (zoneRows.length > count) zoneRows.pop().button.remove();
+        while (zoneRows.length < count) {
+            const row = makeZoneRow(zoneRows.length + 1);
+            zoneRows.push(row);
+            element('zones').append(row.button);
+        }
+    }
+
+    function setRectangle(value) {
+        rectangle = value;
+        for (const field of coordinateFields) {
+            element(field).value = Number.isFinite(value?.[field]) ? value[field] : '';
+        }
+    }
 
     function savedPlacement() {
         if (state.placement) return state.placement;
@@ -117,10 +142,11 @@
     function resetDraft() {
         const zone = zoneByID(selected);
         cells = decode(zone?.mask_hex);
+        setRectangle(zone?.rectangle ?? null);
         element('label').value = state.labels[selected] || '';
         element('label').placeholder = defaultZoneLabel(selected);
         element('enabled').checked = zone?.enabled ?? true;
-        draftRevision = state.revision;
+        draftRevision = zoneState().revision ?? null;
         gesture = null;
         removal = false;
         history = [];
@@ -128,13 +154,16 @@
 
     function dirty() {
         const zone = zoneByID(selected);
+        if (softwareMode()) return JSON.stringify(rectangle) !== JSON.stringify(zone?.rectangle ?? null);
         return encode(cells) !== (zone?.mask_hex || '0'.repeat(80))
             || element('enabled').checked !== (zone?.enabled ?? true)
             || element('label').value.trim() !== (state.labels[selected] || '');
     }
 
     function renderZones(disabled) {
-        const known = state.revision !== null;
+        const known = Boolean(zoneState().revision);
+        const softwareCount = zoneState().zones?.length ?? 0;
+        setZoneRows(softwareMode() ? softwareCount + 1 : 8);
         const states = {active: 'Active', inactive: 'Inactive', free: 'Free', unknown: 'Unknown'};
         let occupied = 0;
         for (const {id, button, name, status} of zoneRows) {
@@ -144,15 +173,17 @@
             const caption = zoneLabel(id);
             name.textContent = caption;
             name.title = caption;
-            status.textContent = text(states[availability]);
+            status.textContent = text(softwareMode() && zone
+                ? (zone.occupancy === true ? 'Occupied' : zone.occupancy === false ? 'Clear' : 'Unknown')
+                : states[availability]);
             button.dataset.state = availability;
             button.disabled = disabled;
             button.setAttribute('aria-pressed', String(id === selected));
         }
         const count = element('zoneCount');
         count.hidden = !known;
-        count.textContent = text('{count} of {total} occupied')
-            .replace('{count}', occupied).replace('{total}', zoneRows.length);
+        count.textContent = softwareMode() ? text('{count} configured').replace('{count}', occupied)
+            : text('{count} of {total} occupied').replace('{count}', occupied).replace('{total}', zoneRows.length);
         const title = !known || zoneByID(selected) ? text('Edit zone') : text('Set up {zone}')
             .replace('{zone}', defaultZoneLabel(selected));
         element('zoneHeading').textContent = title;
@@ -160,15 +191,21 @@
 
     function render() {
         const locked = !state.scope || contextChanged || state.pending || Boolean(waitingFor);
-        const editing = !locked && state.revision !== null && positioning === null && !removal;
+        const software = softwareMode();
+        const revision = zoneState().revision ?? null;
+        const editing = !locked && revision !== null && positioning === null && !removal;
         const edited = dirty();
         const zone = zoneByID(selected);
-        let message = statusMessages[state.status];
+        const saved = savedPlacement();
+        const hasRoom = saved && (!saved.scale || floorPlan);
+        let message = !state.statusMode || state.statusMode === zoneMode ? statusMessages[state.status] : null;
         if (contextChanged) message = statusMessages.context_changed;
         else if (!state.scope) message = statusMessages.select_device;
         else if (locked) message = statusMessages.waiting;
-        else if (!message && state.revision === null) message = statusMessages.read_first;
+        else if (software && removal && selected < (zoneState().zones?.length ?? 0)) message = statusMessages.software_shift;
+        else if (!message && revision === null) message = statusMessages.read_first;
         else if (!message && state.media && !floorPlan && !floorPlanLoading) message = statusMessages.floor_plan_unavailable;
+        else if (!message && software && !hasRoom && positioning === null) message = statusMessages.software_position;
         const notice = message ? text(message) : '';
         if (status.textContent !== notice) status.textContent = notice;
         element('device').textContent = state.device || text('FP400 zone editor');
@@ -178,33 +215,47 @@
             ? text('Instance ID {id}').replace('{id}', state.deviceID) : '';
         element('deviceContext').hidden = !state.devicePath && !(state.deviceID > 0);
         element('read').disabled = locked || positioning !== null || edited;
-        plan.disabled = !editing && (positioning === null || locked);
+        plan.disabled = positioning !== null ? locked : !editing || (software && !hasRoom);
 
         renderZones(!editing || edited);
+        element('zoneModeField').hidden = !state.native || !state.software;
+        element('zoneMode').value = zoneMode;
+        element('zoneMode').disabled = locked || edited || removal || positioning !== null;
+        element('zoneNameField').hidden = software;
+        element('tool').closest('label').hidden = software;
+        element('zoneEnabledField').hidden = software;
+        element('softwareRectangle').hidden = !software;
+        for (const field of coordinateFields) element(field).disabled = !editing;
+        const present = zone?.occupancy;
+        const count = zone?.count;
+        const targets = Number.isInteger(count) ? text('Targets: {count}').replace('{count}', count) : '';
+        element('softwareZoneStatus').textContent = zone ? [
+            text(present === true ? 'Occupied' : present === false ? 'Clear' : 'Unknown'), targets
+        ].filter(Boolean).join(' · ') : '';
         element('label').disabled = !editing;
         element('enabled').disabled = !editing;
         element('tool').disabled = !editing;
         element('undo').disabled = !editing || !history.length;
         element('discard').disabled = locked || (!edited && !removal);
-        element('write').disabled = !editing || !edited || !cells.size || draftRevision !== state.revision;
-        element('remove').disabled = locked || positioning !== null || edited || state.revision === null || !zone;
+        element('write').disabled = !editing || !edited || (software ? !validRectangle(rectangle) : !cells.size) || draftRevision !== revision;
+        element('write').textContent = text(software ? 'Save in Zigbee2MQTT' : 'Send to sensor');
+        element('remove').disabled = locked || positioning !== null || edited || revision === null || !zone;
         element('remove').textContent = text(removal ? 'Confirm removal' : 'Remove zone');
-        const saved = savedPlacement();
-        element('view').hidden = !saved || Boolean(saved.scale && !floorPlan) || positioning !== null;
+        element('view').hidden = software || !hasRoom || positioning !== null;
         element('view').textContent = text(roomView ? 'Sensor grid' : 'Room view');
         element('view').disabled = locked;
         element('position').disabled = locked || edited || removal || positioning !== null || floorPlanLoading;
         element('placementControls').hidden = positioning === null;
         element('zoneDetails').hidden = positioning !== null;
         element('zoneActions').hidden = positioning !== null;
-        const onRoom = positioning !== null || roomView && saved && (!saved.scale || floorPlan);
+        const onRoom = positioning !== null || (software || roomView) && hasRoom;
         const mode = positioning ? element('mount').value : saved?.mode;
-        element('mapCaption').textContent = onRoom
+        element('mapCaption').textContent = software ? text('Software zones · centimetres from the sensor') : onRoom
             ? text(mountingNames[mode]) + ' · ' + text('Native zone grid · 50 cm per cell')
             : text('FP400 ↑ · 8 m × 10 m · 50 cm per cell');
         plan.setAttribute('aria-label', text(positioning
             ? 'Position on the room view. Move with the arrow keys and select with Enter.'
-            : 'Zone grid. Use the arrow keys to select a cell and Enter to toggle it.'));
+            : software ? 'Draw a software zone or enter its coordinates.' : 'Zone grid. Use the arrow keys to select a cell and Enter to toggle it.'));
         if (positioning !== null) renderPositioning(locked);
         redraw();
     }
@@ -240,7 +291,7 @@
     }
 
     function roomScene() {
-        const placement = positioning ? placementInput() : roomView ? savedPlacement() : null;
+        const placement = positioning ? placementInput() : (softwareMode() || roomView ? savedPlacement() : null);
         if (!placement || (placement.scale && !floorPlan)) return null;
         const picture = placement.scale ? floorPlan : null;
         const dimensions = placement.room?.every(dimension => dimension >= 0.5 && dimension <= 50) ? placement.room : [8, 10];
@@ -275,7 +326,9 @@
         surface.style.setProperty('--plan-aspect', canvas.width / height);
         let captionPoint = null;
         if (scene) drawRoom(scene, ink);
-        if (!scene || scene.transform) {
+        if (softwareMode()) {
+            if (scene?.transform && positioning === null) captionPoint = drawSoftwareZones(scene);
+        } else if (!scene || scene.transform) {
             ctx.save();
             if (scene) {
                 const {left, top, width, height} = scene.room;
@@ -297,6 +350,37 @@
         }
         if (scene) drawRoomMarkers(scene);
         positionZoneCaption(captionPoint);
+    }
+
+    function drawSoftwareZones({room, transform}) {
+        const {left, top, width, height} = room;
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(left, top, width, height);
+        ctx.clip();
+        const draw = (zone, active, present) => {
+            if (!validRectangle(zone)) return null;
+            const {x_min, x_max, y_min, y_max} = zone;
+            const corners = [[x_min, y_min], [x_max, y_min], [x_max, y_max], [x_min, y_max]];
+            ctx.beginPath();
+            ctx.moveTo(...transform.fromSensor(...corners[0]));
+            for (const point of corners.slice(1)) ctx.lineTo(...transform.fromSensor(...point));
+            ctx.closePath();
+            ctx.strokeStyle = ctx.fillStyle = active ? '#147fc0' : '#8572bd';
+            ctx.globalAlpha = present === true ? 0.4 : 0.2;
+            ctx.fill();
+            ctx.globalAlpha = 1;
+            ctx.lineWidth = active ? 2 : 1;
+            ctx.stroke();
+            const [x, y] = transform.fromSensor((x_min + x_max) / 2, (y_min + y_max) / 2);
+            return x >= left && x <= left + width && y >= top && y <= top + height ? {x, y} : null;
+        };
+        for (const zone of zoneState().zones ?? []) {
+            if (zone.zone_id !== selected) draw(zone.rectangle, false, zone.occupancy);
+        }
+        const point = draw(gesture?.preview ?? rectangle, true, zoneByID(selected)?.occupancy);
+        ctx.restore();
+        return point;
     }
 
     function drawGrid(ink, drawSensor, activeCells) {
@@ -413,7 +497,7 @@
         const width = surface.clientWidth;
         zoneCaption.hidden = !point || !width;
         if (zoneCaption.hidden) return;
-        zoneCaption.textContent = element('label').value.trim() || zoneLabel(selected);
+        zoneCaption.textContent = (!softwareMode() && element('label').value.trim()) || zoneLabel(selected);
         const height = surface.clientHeight;
         const scale = width / canvas.width;
         const left = point.x * scale - zoneCaption.offsetWidth / 2;
@@ -537,12 +621,28 @@
         redraw();
     }
 
+    function softwarePoint(event, clamp = false) {
+        const scene = roomScene();
+        if (!scene?.transform) return null;
+        const {left, top, width, height} = scene.room;
+        const [x, y] = canvasPoint(event);
+        if (!clamp && (x < left || x > left + width || y < top || y > top + height)) return null;
+        return scene.transform.toSensor(Math.max(left, Math.min(left + width, x)), Math.max(top, Math.min(top + height, y)));
+    }
+
     plan.addEventListener('pointerdown', event => {
         if (!event.isPrimary || event.button !== 0 || plan.disabled) return;
         const {left, top, right, bottom} = surface.getBoundingClientRect();
         if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) return;
         if (positioning !== null) {
             startPositionPointer(event);
+            return;
+        }
+        if (softwareMode()) {
+            const start = softwarePoint(event);
+            if (start === null) return;
+            gesture = {start, preview: rectangle};
+            plan.setPointerCapture(event.pointerId);
             return;
         }
         const start = gridPoint(event);
@@ -556,7 +656,13 @@
     });
     plan.addEventListener('pointermove', event => {
         if (positionDrag && positionDrag.pointer === event.pointerId) updatePositionDrag(event);
-        else if (gesture && event.isPrimary) updateGesture(gridPoint(event, true));
+        else if (gesture && event.isPrimary) {
+            if (softwareMode()) {
+                const end = softwarePoint(event, true);
+                if (end) gesture.preview = rectangleBetween(gesture.start, end);
+                redraw();
+            } else updateGesture(gridPoint(event, true));
+        }
     });
     plan.addEventListener('pointerup', event => {
         if (positionDrag && positionDrag.pointer === event.pointerId) {
@@ -566,6 +672,17 @@
             return;
         }
         if (!gesture || !event.isPrimary) return;
+        if (softwareMode()) {
+            const end = softwarePoint(event, true);
+            const next = end ? rectangleBetween(gesture.start, end) : null;
+            gesture = null;
+            if (validRectangle(next) && JSON.stringify(next) !== JSON.stringify(rectangle)) {
+                history.push(rectangle);
+                setRectangle(next);
+            }
+            render();
+            return;
+        }
         updateGesture(gridPoint(event, true));
         const next = gesture.preview;
         gesture = null;
@@ -605,6 +722,7 @@
             redraw();
             return;
         }
+        if (softwareMode()) return;
         const cellInRoom = roomScene()?.transform?.cellInRoom;
         const point = firstKeyboardCell(cellInRoom);
         if (!point) return;
@@ -617,6 +735,10 @@
         if (event.detail !== 0) return;
         if (positioning !== null) {
             pickPlacementPoint(positionCursor ?? placementKeyboardAnchor(), roomScene().room);
+            return;
+        }
+        if (softwareMode()) {
+            element('x_min').focus();
             return;
         }
         keyboardCell = firstKeyboardCell(roomScene()?.transform?.cellInRoom);
@@ -663,8 +785,21 @@
             render();
             return;
         }
+        if (data.statusMode === 'software_poll') {
+            if (softwareMode() && !waitingFor && !positioning && !gesture) {
+                state.software = data.software;
+                render();
+            }
+            return;
+        }
 
         const hadDraft = dirty();
+        const response = waitingFor;
+        const relevant = !data.statusMode || data.statusMode === zoneMode;
+        if (!data.status && !waitingFor && softwareMode()) {
+            data.status = state.status;
+            data.statusMode = state.statusMode;
+        }
         if (data.pending) {
             waitingFor = '';
         } else if (data.status || waitingFor === 'GetZoneEditorState') {
@@ -672,35 +807,70 @@
             window.clearTimeout(responseTimer);
         }
         state = data;
-        if (!hadDraft || data.status === 'reported' || data.status === 'unchanged') resetDraft();
+        if (softwareMode()) selected = Math.min(selected, (zoneState().zones?.length ?? 0) + 1);
+        if ((!hadDraft && !gesture) || (relevant && (!softwareMode() || response)
+            && (data.status === 'reported' || data.status === 'unchanged'))) resetDraft();
         if (data.status === 'positioned') {
             positionDrag = null;
             positioning = null;
             roomView = true;
         }
-        if (data.status) removal = false;
+        if (data.status && relevant && (!softwareMode() || response)) removal = false;
         render();
     };
 
     element('label').addEventListener('input', render);
+    element('zoneMode').addEventListener('change', () => {
+        zoneMode = element('zoneMode').value;
+        state.status = '';
+        selected = 1;
+        resetDraft();
+        render();
+    });
+    for (const field of coordinateFields) {
+        element(field).addEventListener('input', () => {
+            const next = Object.fromEntries(coordinateFields.map(key => [key, element(key).valueAsNumber]));
+            history.push(rectangle);
+            rectangle = coordinateFields.every(key => Number.isNaN(next[key])) ? null : next;
+            render();
+        });
+    }
     element('enabled').addEventListener('change', render);
     element('undo').addEventListener('click', () => {
-        if (history.length) cells = history.pop();
+        if (history.length) {
+            if (softwareMode()) setRectangle(history.pop());
+            else cells = history.pop();
+        }
         render();
     });
     element('discard').addEventListener('click', () => {
         resetDraft();
         render();
     });
-    element('read').addEventListener('click', () => send('ReadNativeZones', {}));
-    element('write').addEventListener('click', () => send('WriteNativeZone', {
-        revision: draftRevision, zone_id: selected, mask_hex: encode(cells),
-        enabled: element('enabled').checked, label: element('label').value.trim()
-    }));
+    element('read').addEventListener('click', () => send(softwareMode() ? 'ReadSoftwareZones' : 'ReadNativeZones', {}));
+    element('write').addEventListener('click', () => {
+        const target = {revision: draftRevision, zone_id: selected};
+        if (softwareMode()) send('WriteSoftwareZone', {...target, rectangle});
+        else send('WriteNativeZone', {
+            ...target, mask_hex: encode(cells), enabled: element('enabled').checked, label: element('label').value.trim()
+        });
+    });
     element('remove').addEventListener('click', () => {
-        if (removal) send('RemoveNativeZone', {revision: draftRevision, zone_id: selected});
+        if (removal) send(softwareMode() ? 'RemoveSoftwareZone' : 'RemoveNativeZone', {
+            revision: draftRevision, zone_id: selected, confirm_shift: softwareMode()
+        });
         else { removal = true; render(); }
     });
+    window.setInterval(() => {
+        if (!softwareMode() || !state.scope || waitingFor || state.pending || contextChanged || positioning || removal || gesture || document.hidden
+            || typeof requestAction !== 'function') return;
+        if (coordinateFields.some(field => document.activeElement === element(field))) return;
+        try {
+            requestAction('GetSoftwareZoneStatus', JSON.stringify({scope: state.scope}));
+        } catch {
+            // A disconnected tile can request status again after reconnecting.
+        }
+    }, 3500);
     element('view').addEventListener('click', () => {
         roomView = !roomView;
         render();

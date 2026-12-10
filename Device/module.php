@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/libs/ModulBase.php';
 require_once dirname(__DIR__) . '/libs/RoutingTableRefresh.php';
 require_once __DIR__ . '/Helper/FP400ZoneDevice.php';
+require_once __DIR__ . '/Helper/FP400SoftwareZones.php';
 
 /**
  * Repräsentiert ein einzelnes Zigbee2MQTT-Gerät in Symcon.
@@ -13,6 +14,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
 {
     use \Zigbee2MQTT\RoutingTableRefresh;
     use \Zigbee2MQTT\FP400ZoneDevice;
+    use \Zigbee2MQTT\FP400SoftwareZones;
 
     private const DEVICE_ROUTING_TABLE = 'DeviceRoutingTable';
     private const DEVICE_OBSERVED_ROUTE = 'DeviceObservedRoute';
