@@ -29,7 +29,7 @@ trait PayloadVariableHelper
      * @see \IPSModule::GetIDForIdent()
      * @see debug_backtrace()
      */
-    private function getOrRegisterVariable(string $ident, ?array $variableProps = null, ?string $formattedLabel = null): ?int
+    protected function getOrRegisterVariable(string $ident, ?array $variableProps = null, ?string $formattedLabel = null): ?int
     {
         // Während Migration keine Variablen erstellen
         if ($this->BUFFER_PROCESSING_MIGRATION) {
@@ -55,6 +55,11 @@ trait PayloadVariableHelper
         }
         $this->SendDebug(__FUNCTION__, 'Variable gefunden: ' . $ident . ' (ID: ' . $variableID . ')', 0);
         return $variableID;
+    }
+
+    protected function GetDynamicPayloadFeature(string $ident): ?array
+    {
+        return null;
     }
 
     /**
@@ -100,15 +105,14 @@ trait PayloadVariableHelper
 
         // Bekannte Variablen laden und prüfen
         $lowerKey = strtolower($key);
-        $knownVariables = $this->getKnownVariables();
-        if (!isset($knownVariables[$lowerKey])) {
+        $variableProps = $this->getKnownVariables()[$lowerKey] ?? $this->GetDynamicPayloadFeature($ident);
+        if ($variableProps === null) {
             $this->RememberVariableDefinition($ident, ['property' => $ident, 'type' => $this->GetPayloadValueTypeName($value)], 'payload', $value);
             $this->CanCreateVariable($ident, ['property' => $ident, 'type' => $this->GetPayloadValueTypeName($value)], 'payload', $value);
             $this->SendDebug(__FUNCTION__, 'Variable nicht bekannt: ' . $key, 0);
             return;
         }
 
-        $variableProps = $knownVariables[$lowerKey];
         $this->RememberVariableDefinition($ident, $variableProps, 'payload', $value);
 
         // Array-Werte verarbeiten

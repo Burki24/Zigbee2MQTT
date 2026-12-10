@@ -39,6 +39,21 @@ trait FP400SoftwareZones
         );
     }
 
+    protected function GetDynamicPayloadFeature(string $ident): ?array
+    {
+        if (preg_match('/\Asoftware_zone_[1-9]\d*_(occupancy|count)\z/', $ident, $matches) !== 1
+            || $this->ReadAttributeString('Model') !== 'FP400') {
+            return null;
+        }
+        $feature = ['property' => $ident, 'name' => $ident, 'type' => 'numeric', 'access' => 1];
+        if ($matches[1] === 'occupancy') {
+            $feature['type'] = 'binary';
+            $feature['value_on'] = true;
+            $feature['value_off'] = false;
+        }
+        return $feature;
+    }
+
     private function ApplyFP400SoftwareZoneCommand(string $action, array $request): string
     {
         $scope = $this->GetFP400ZoneContext()['scope'] ?? null;
@@ -168,7 +183,31 @@ trait FP400SoftwareZones
             $options['software_zones'] = $zones;
             $this->WriteAttributeArray(self::ATTRIBUTE_DEVICE_OPTIONS, $options);
         }
+        $this->EnsureFP400SoftwareZoneVariables($zones, $since === 0);
         return $revision;
+    }
+
+    private function EnsureFP400SoftwareZoneVariables(array $zones, bool $useLastPayload): void
+    {
+        $lastPayload = $useLastPayload ? $this->lastPayload : [];
+        $this->BeginVariableCatalogBatch();
+        try {
+            foreach (array_keys($zones) as $index) {
+                foreach (['occupancy', 'count'] as $field) {
+                    $ident = 'software_zone_' . ($index + 1) . '_' . $field;
+                    if (@IPS_GetObjectIDByIdent($ident, $this->InstanceID) !== false) {
+                        continue;
+                    }
+                    $feature = $this->GetDynamicPayloadFeature($ident);
+                    $variable = $feature === null ? null : $this->getOrRegisterVariable($ident, $feature);
+                    if ($variable && isset($lastPayload[$ident])) {
+                        $this->SetValue($ident, $lastPayload[$ident]);
+                    }
+                }
+            }
+        } finally {
+            $this->EndVariableCatalogBatch();
+        }
     }
 
     private function ReadFP400SoftwareZoneState(string $scope): ?array

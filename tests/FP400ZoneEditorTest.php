@@ -376,6 +376,44 @@ class FP400ZoneEditorTest extends TestCase
         $this->assertSame([$first], $this->device->softwareZones);
     }
 
+    public function testSoftwareZoneVariablesAppearWithoutRefreshingDeviceExposes(): void
+    {
+        $this->enableSoftwareZones();
+        $this->device->softwareZones = [
+            ['x_min' => -40.0, 'x_max' => 0.0, 'y_min' => 100.0, 'y_max' => 250.0],
+            ['x_min' => 0.0, 'x_max' => 40.0, 'y_min' => 100.0, 'y_max' => 250.0]
+        ];
+        $publish = function (array $payload): void
+        {
+            $this->device->ReceiveData(json_encode([
+                'Topic'   => self::TOPIC,
+                'Payload' => bin2hex(json_encode($payload, JSON_THROW_ON_ERROR))
+            ], JSON_THROW_ON_ERROR));
+        };
+        $publish(['software_zone_1_occupancy' => true, 'software_zone_1_count' => 2]);
+        $occupancy = @IPS_GetObjectIDByIdent('software_zone_1_occupancy', $this->deviceID);
+        $count = @IPS_GetObjectIDByIdent('software_zone_1_count', $this->deviceID);
+        $this->assertIsInt($occupancy);
+        $this->assertIsInt($count);
+        $this->assertSame(VARIABLETYPE_BOOLEAN, IPS_GetVariable($occupancy)['VariableType']);
+        $this->assertSame(VARIABLETYPE_INTEGER, IPS_GetVariable($count)['VariableType']);
+        $this->assertTrue(GetValue($occupancy));
+        $this->assertSame(2, GetValue($count));
+
+        $scope = $this->tileState()['scope'];
+        $this->assertSame('reported', $this->device->RequestFP400SoftwareZoneCommand('read', ['scope' => $scope]));
+        $secondOccupancy = @IPS_GetObjectIDByIdent('software_zone_2_occupancy', $this->deviceID);
+        $secondCount = @IPS_GetObjectIDByIdent('software_zone_2_count', $this->deviceID);
+        $this->assertIsInt($secondOccupancy);
+        $this->assertIsInt($secondCount);
+
+        $publish(['software_zone_1_occupancy' => false, 'software_zone_1_count' => 0, 'software_zone_2_occupancy' => true, 'software_zone_2_count' => 1]);
+        $this->assertFalse(GetValue($occupancy));
+        $this->assertSame(0, GetValue($count));
+        $this->assertTrue(GetValue($secondOccupancy));
+        $this->assertSame(1, GetValue($secondCount));
+    }
+
     private function enableSoftwareZones(): int
     {
         $attribute = new ReflectionMethod($this->device, 'WriteAttributeArray');
