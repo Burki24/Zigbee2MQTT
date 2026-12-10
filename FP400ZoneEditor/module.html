@@ -127,12 +127,13 @@
             padding: 1rem;
             border: 1px solid var(--line);
             border-radius: 10px;
-            background: var(--bg-floating, Canvas);
-            color: inherit;
+            background: Canvas;
+            color: CanvasText;
             overflow: auto;
             overflow-wrap: anywhere;
         }
         #softwareRemoval::backdrop { background: rgb(0 0 0 / 45%); }
+        #softwareRemoval button { background: ButtonFace; color: ButtonText; }
         #softwareRemoval h2 { font-size: 1.15em; margin: 0; }
         #removalReferences { display: grid; gap: .55rem; margin: .55rem 0; padding-inline-start: 1.2rem; }
         #removalReferences span { display: block; font-size: .9em; }
