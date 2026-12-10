@@ -7,10 +7,10 @@ const {runInNewContext} = require('node:vm');
 const source = ['grid.js', 'editor.js'].map(file =>
     readFileSync(join(__dirname, '../FP400ZoneEditor', file), 'utf8')).join('\n');
 
-function openEditor() {
+function openEditor(software = null) {
     const zone = {zone_id: 1, mask_hex: '80' + '00'.repeat(39), enabled: true};
     const state = {
-        scope: 'device', media: 0, native: true, software: null, revision: 'r1',
+        scope: 'device', media: 0, native: software === null, software, revision: 'r1',
         pending: false, labels: {}, mounting: {}, zones: [zone]
     };
     const elements = new Map();
@@ -23,7 +23,11 @@ function openEditor() {
     const makeElement = () => ({
         handlers: {}, dataset: {}, style: {setProperty() {}}, value: '', textContent: '',
         disabled: false, checked: false, width: 480, height: 600, clientWidth: 480, clientHeight: 600,
-        append() {}, setAttribute() {}, closest() { return this; },
+        append(...children) { this.children = (this.children ?? []).concat(children); },
+        replaceChildren(...children) { this.children = children; },
+        setAttribute() {}, closest() { return this; },
+        showModal() { this.open = true; },
+        close() { this.open = false; this.handlers.close?.(); },
         querySelector() { return element('canvas'); },
         getContext() { return canvasContext; },
         addEventListener(name, callback) { this.handlers[name] = callback; },
@@ -117,4 +121,46 @@ test('rereading an old native zone after a timeout preserves the draft for a ret
     reply({status: 'reported', revision: 'r3', labels: {1: 'Dusche'},
         zones: [{...zone, mask_hex: originalWrite.mask_hex, enabled: false}]});
     assert.equal(element('discard').disabled, true);
+});
+
+test('software-zone removal lists references in the tile before confirmation', () => {
+    const software = {revision: 's1', zones: [1, 2].map(zone_id => ({
+        zone_id, rectangle: {x_min: 0, x_max: 50, y_min: 100, y_max: 150}
+    }))};
+    const {element, commands, reply} = openEditor(software);
+    const target = {scope: 'device', zone_id: 1, revision: 's1'};
+    const report = {statusMode: 'software_removal_preview', softwareRemoval: {zone: 1, last: 2, references: [
+        {zone: 2, field: 'count', id: 43210, path: 'Bathroom\\Light', type: 'flow', use: 'condition', line: null}
+    ]}};
+
+    element('remove').click();
+    assert.deepEqual(commands, [['PreviewSoftwareZoneRemoval', target]]);
+    assert.equal(element('remove').disabled, true);
+    reply(report);
+    assert.equal(element('softwareRemoval').open, true);
+    assert.equal(element('removalMove').textContent, 'Zone 2 becomes zone 1.');
+    assert.equal(element('removalSummary').textContent, 'One reference found.');
+    assert.equal(element('removalReferences').children[0].children[0].textContent, 'Bathroom\\Light');
+    assert.equal(element('removalReferences').children[0].children[1].textContent, 'Flow script · #43210 · Condition · Zone 2 · Target count');
+    element('cancelSoftwareRemoval').click();
+    assert.equal(element('softwareRemoval').open, false);
+    assert.equal(commands.length, 1);
+
+    element('remove').click();
+    reply(report);
+    element('confirmSoftwareRemoval').click();
+    assert.deepEqual(commands.slice(1), [
+        ['PreviewSoftwareZoneRemoval', target],
+        ['RemoveSoftwareZone', {...target, confirm_shift: true}]
+    ]);
+});
+
+test('preview of the last software zone shows an empty search without a renumbering notice', () => {
+    const software = {revision: 's1', zones: [{zone_id: 1, rectangle: {x_min: 0, x_max: 50, y_min: 100, y_max: 150}}]};
+    const {element, reply} = openEditor(software);
+    element('remove').click();
+    reply({statusMode: 'software_removal_preview', softwareRemoval: {zone: 1, last: 1, references: []}});
+    assert.equal(element('softwareRemoval').open, true);
+    assert.equal(element('removalMove').hidden, true);
+    assert.equal(element('removalSummary').textContent, 'No direct references found.');
 });

@@ -6,6 +6,7 @@
     const plan = element('plan');
     const surface = element('planSurface');
     const status = element('status');
+    const removalDialog = element('softwareRemoval');
     const zoneCaption = element('zoneCaption');
     const canvas = plan.querySelector('canvas');
     const ctx = canvas.getContext('2d');
@@ -14,6 +15,7 @@
     const initial = JSON.parse(element('initialState').textContent);
     const statusMessages = {
         busy: 'Another zone command is in progress.',
+        checking_references: 'Checking references in Symcon…',
         context_changed: 'The device or floor plan changed. Reopen this view.',
         floor_plan_unavailable: 'The selected floor plan could not be loaded.',
         invalid: 'The zone or command is invalid.',
@@ -21,11 +23,11 @@
         offline: 'The MQTT connection is offline.',
         positioned: 'Sensor position saved.',
         read_first: 'Read the zones to start editing.',
+        reference_check_failed: 'The reference check could not be completed. Try again.',
         refresh: 'The zones changed. Read the zones again.',
         reported: 'Zone state reported by Zigbee2MQTT.',
         select_device: 'Select an FP400 with zone support in the instance configuration.',
         software_bridge_required: 'Connect the device and its Zigbee2MQTT Bridge to the same MQTT gateway and base topic to save software zones.',
-        software_shift: 'Removing this zone shifts the numbers of all following zones. Check any automations that use those numbers.',
         software_position: 'Position the sensor to draw software zones on the room view.',
         send_failed: 'The MQTT command could not be sent.',
         unavailable: 'The configured FP400 is unavailable.',
@@ -55,6 +57,7 @@
     let positionCursor = null;
     let roomView = Boolean(savedPlacement());
     let removal = false;
+    let softwareRemoval = null;
     let waitingFor = '';
     let responseTimer = 0;
     let nativeSyncRequired = false;
@@ -203,8 +206,7 @@
         let message = !state.statusMode || state.statusMode === zoneMode ? statusMessages[state.status] : null;
         if (contextChanged) message = statusMessages.context_changed;
         else if (!state.scope) message = statusMessages.select_device;
-        else if (locked) message = statusMessages.waiting;
-        else if (software && removal && selected < (zoneState().zones?.length ?? 0)) message = statusMessages.software_shift;
+        else if (locked) message = waitingFor === 'PreviewSoftwareZoneRemoval' ? statusMessages.checking_references : statusMessages.waiting;
         else if (!message && revision === null) message = statusMessages.read_first;
         else if (!message && state.media && !floorPlan && !floorPlanLoading) message = statusMessages.floor_plan_unavailable;
         else if (!message && software && !hasRoom && positioning === null) message = statusMessages.software_position;
@@ -760,6 +762,9 @@
             state.pending = false;
             state.status = 'unconfirmed';
             state.statusMode = 'native';
+        } else if (action === 'PreviewSoftwareZoneRemoval') {
+            state.status = 'reference_check_failed';
+            state.statusMode = 'software';
         } else {
             state.status = 'unavailable';
             state.statusMode = '';
@@ -791,6 +796,39 @@
         render();
     }
 
+    function showSoftwareRemoval(report, revision) {
+        softwareRemoval = {zone_id: report.zone, revision};
+        element('removalTitle').textContent = text('Remove software zone {zone}?').replace('{zone}', report.zone);
+        let move = '';
+        if (report.last === report.zone + 1) {
+            move = text('Zone {from} becomes zone {to}.').replace('{from}', report.last).replace('{to}', report.zone);
+        } else if (report.last > report.zone) {
+            move = text('Zones {first}–{last} each move up one number.').replace('{first}', report.zone + 1).replace('{last}', report.last);
+        }
+        element('removalMove').textContent = move;
+        element('removalMove').hidden = !move;
+
+        const summary = report.references.length === 0 ? 'No direct references found.'
+            : report.references.length === 1 ? 'One reference found.' : '{count} references found.';
+        element('removalSummary').textContent = text(summary).replace('{count}', report.references.length);
+        const types = {event: 'Event', flow: 'Flow script', php: 'PHP script'};
+        const uses = {trigger: 'Trigger', condition: 'Condition', action: 'Action', php: 'Line {line}'};
+        const fields = {occupancy: 'Occupancy', count: 'Target count'};
+        const items = report.references.map(reference => {
+            const item = document.createElement('li');
+            const name = document.createElement('strong');
+            name.textContent = reference.path;
+            const detail = document.createElement('span');
+            detail.textContent = [text(types[reference.type]), '#' + reference.id,
+                text(uses[reference.use]).replace('{line}', reference.line),
+                defaultZoneLabel(reference.zone) + ' · ' + text(fields[reference.field])].join(' · ');
+            item.append(name, detail);
+            return item;
+        });
+        element('removalReferences').replaceChildren(...items);
+        removalDialog.showModal();
+    }
+
     window.handleMessage = data => {
         if (Array.isArray(data) && data.length === 1) data = data[0];
         if (typeof data === 'string') {
@@ -799,11 +837,22 @@
         if (!data || typeof data.scope !== 'string') return;
         if (data.scope !== initial.scope || data.media !== initial.media) {
             contextChanged = true;
+            if (removalDialog.open) removalDialog.close();
             render();
             return;
         }
+        if (data.statusMode === 'software_removal_preview') {
+            if (!softwareMode() || waitingFor !== 'PreviewSoftwareZoneRemoval' || data.softwareRemoval?.zone !== selected) return;
+            waitingFor = '';
+            window.clearTimeout(responseTimer);
+            state.software = data.software;
+            state.status = '';
+            render();
+            showSoftwareRemoval(data.softwareRemoval, data.software.revision);
+            return;
+        }
         if (data.statusMode === 'software_poll') {
-            if (softwareMode() && !waitingFor && !positioning && !gesture) {
+            if (softwareMode() && !waitingFor && !positioning && !gesture && !removalDialog.open) {
                 state.software = data.software;
                 render();
             }
@@ -882,13 +931,22 @@
         });
     });
     element('remove').addEventListener('click', () => {
-        if (removal) send(softwareMode() ? 'RemoveSoftwareZone' : 'RemoveNativeZone', {
-            revision: draftRevision, zone_id: selected, confirm_shift: softwareMode()
-        });
+        const target = {revision: draftRevision, zone_id: selected};
+        if (softwareMode()) send('PreviewSoftwareZoneRemoval', target);
+        else if (removal) send('RemoveNativeZone', target);
         else { removal = true; render(); }
     });
+    element('cancelSoftwareRemoval').addEventListener('click', () => removalDialog.close());
+    removalDialog.addEventListener('close', () => { softwareRemoval = null; });
+    element('confirmSoftwareRemoval').addEventListener('click', () => {
+        const target = softwareRemoval;
+        removalDialog.close();
+        if (target && !contextChanged && zoneState().revision === target.revision) {
+            send('RemoveSoftwareZone', {...target, confirm_shift: true});
+        }
+    });
     window.setInterval(() => {
-        if (!softwareMode() || !state.scope || waitingFor || state.pending || contextChanged || positioning || removal || gesture || document.hidden
+        if (!softwareMode() || !state.scope || waitingFor || state.pending || contextChanged || positioning || removal || removalDialog.open || gesture || document.hidden
             || typeof requestAction !== 'function') return;
         if (coordinateFields.some(field => document.activeElement === element(field))) return;
         try {

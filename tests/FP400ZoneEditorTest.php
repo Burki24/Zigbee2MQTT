@@ -23,6 +23,13 @@ class FP400MqttRecorder extends DiscoveryMqtt5Client
 class FP400ZoneEditorWithClock extends Zigbee2MQTTFP400ZoneEditor
 {
     public const PLAN = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a66QAAAAASUVORK5CYII=';
+    public array $lastVisualizationState = [];
+
+    protected function UpdateVisualizationValue(mixed $value): void
+    {
+        $this->lastVisualizationState = json_decode($value, true, flags: JSON_THROW_ON_ERROR);
+        parent::UpdateVisualizationValue($value);
+    }
 
     protected function getTime(): int
     {
@@ -412,6 +419,64 @@ class FP400ZoneEditorTest extends TestCase
         $this->assertSame(0, GetValue($count));
         $this->assertTrue(GetValue($secondOccupancy));
         $this->assertSame(1, GetValue($secondCount));
+    }
+
+    public function testSoftwareRemovalPreviewFindsReferencesWithoutChangingTheZones(): void
+    {
+        $this->enableSoftwareZones();
+        $zone = ['x_min' => -40.0, 'x_max' => 0.0, 'y_min' => 100.0, 'y_max' => 250.0];
+        $this->device->softwareZones = [$zone, $zone, $zone];
+        $scope = $this->tileState()['scope'];
+        $this->assertSame('reported', $this->device->RequestFP400SoftwareZoneCommand('read', ['scope' => $scope]));
+        $unaffected = IPS_GetObjectIDByIdent('software_zone_1_occupancy', $this->deviceID);
+        $removed = IPS_GetObjectIDByIdent('software_zone_2_occupancy', $this->deviceID);
+        $shifted = IPS_GetObjectIDByIdent('software_zone_3_count', $this->deviceID);
+        $php = IPS_CreateScript(SCRIPTTYPE_PHP);
+        IPS_SetName($php, 'Duschlicht');
+        IPS_SetScriptContent($php, "<?php\n// GetValue($shifted);\nGetValue($unaffected);\nGetValueBoolean($removed);\n"
+            . "IPS_GetObjectIDByIdent('software_zone_3_count', {$this->deviceID});\n");
+        $flow = IPS_CreateScript(1);
+        IPS_SetName($flow, 'Badewannenlicht');
+        IPS_SetScriptContent($flow, json_encode(['actions' => [['parameters' => [
+            'ACTIONS'   => [['targetID' => $unaffected]],
+            'CONDITION' => json_encode([['rules' => ['variable' => [
+                ['variableID' => $unaffected, 'type' => 1, 'value' => $shifted],
+                ['variableID' => $unaffected, 'type' => 0, 'value' => $removed]
+            ]]]], JSON_THROW_ON_ERROR)
+        ]]]], JSON_THROW_ON_ERROR));
+
+        $revision = $this->tileState()['software']['revision'];
+        $request = ['scope' => $scope, 'revision' => $revision, 'zone_id' => 2];
+        $this->editor->RequestAction('PreviewSoftwareZoneRemoval', json_encode($request, JSON_THROW_ON_ERROR));
+        $state = $this->editor->lastVisualizationState;
+        $this->assertSame('software_removal_preview', $state['statusMode']);
+        $this->assertSame(2, $state['softwareRemoval']['zone']);
+        $this->assertSame(3, $state['softwareRemoval']['last']);
+        $this->assertSame([
+            ['zone' => 2, 'field' => 'occupancy', 'id' => $php, 'path' => IPS_GetLocation($php), 'type' => 'php', 'use' => 'php', 'line' => 4],
+            ['zone' => 3, 'field' => 'count', 'id' => $flow, 'path' => IPS_GetLocation($flow), 'type' => 'flow', 'use' => 'condition', 'line' => null],
+            ['zone' => 3, 'field' => 'count', 'id' => $php, 'path' => IPS_GetLocation($php), 'type' => 'php', 'use' => 'php', 'line' => 5]
+        ], $state['softwareRemoval']['references']);
+        $this->assertSame([], $this->device->softwareWrites);
+        $this->assertSame($revision, $this->tileState()['software']['revision']);
+
+        $request['revision'] = 'stale';
+        $this->editor->RequestAction('PreviewSoftwareZoneRemoval', json_encode($request, JSON_THROW_ON_ERROR));
+        $this->assertSame('refresh', $this->editor->lastVisualizationState['status']);
+        $this->assertArrayNotHasKey('softwareRemoval', $this->editor->lastVisualizationState);
+    }
+
+    public function testSoftwareReferencesRecognizeEventTriggersConditionsAndActions(): void
+    {
+        $matchEvent = new ReflectionMethod(\Zigbee2MQTT\SoftwareZoneReferences::class, 'MatchEvent');
+        $this->assertSame([
+            [12345, 'trigger', null], [23456, 'condition', null], [34567, 'action', null], ['45678', 'php', 1]
+        ], $matchEvent->invoke(null, [
+            'TriggerVariableID' => 12345,
+            'EventConditions'   => [['rules' => ['variable' => [['variableID' => 23456, 'type' => 0, 'value' => true]]]]],
+            'ScheduleActions'   => [['ActionParameters' => ['TARGET' => 34567]]],
+            'EventScript'       => 'GetValue(45678);'
+        ], 56789, []));
     }
 
     private function enableSoftwareZones(): int

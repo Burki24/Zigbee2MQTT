@@ -36,7 +36,7 @@ Mit einem Converter, der die FP400-Geräteoption `software_zones` meldet, steht 
 
 Wähle **Softwarezonen** und **Zonen einlesen**. Ziehe auf dem kalibrierten Grundriss oder der Raumskizze ein Rechteck entlang der Sensorachsen. Die vier Grenzen lassen sich auch direkt in Zentimetern eingeben. X ist seitlich, mit negativen Werten links vom Sensor. Y verläuft in Blickrichtung. **In Zigbee2MQTT speichern** schreibt die Liste über die passende Bridge. Die Belegung und die Anzahl erkannter Ziele stammen aus den Positionsmeldungen des FP400.
 
-Die Reihenfolge der Softwarezonen bestimmt ihre Nummern. Beim Entfernen einer Zone zeigt der Editor an, wenn nachfolgende Zonen aufrücken. Prüfe in diesem Fall Automationen, die diese Nummern verwenden. Auf betroffenen Ember-Koordinatoren kann die Erweiterung unten auch für vollständige Positionsmeldungen erforderlich sein.
+Die Reihenfolge der Softwarezonen bestimmt ihre Nummern. Vor dem Entfernen zeigt die Kachel, welche Zonen aufrücken und welche direkten Verweise in Symcon-Ereignissen, Ablaufplänen und PHP-Skripten auf die betroffenen Variablen gefunden wurden. Prüfe die aufgeführten Verwendungen vor der Bestätigung. Auf betroffenen Ember-Koordinatoren kann die Erweiterung unten auch für vollständige Positionsmeldungen erforderlich sein.
 
 ## Workaround für Ember-Koordinatoren
 

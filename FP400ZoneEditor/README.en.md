@@ -36,7 +36,7 @@ The **Software zones** mode appears when the FP400 converter advertises the `sof
 
 Select **Software zones** and **Read zones**. Draw a rectangle along the sensor axes on the calibrated floor plan or room sketch. You can also enter the four bounds directly in centimetres. X runs sideways with negative values on the sensor's left. Y runs forward. **Save in Zigbee2MQTT** writes the list through the matching Bridge. Occupancy and target counts come from the FP400's position reports.
 
-The order of the list determines the software zone numbers. The editor warns if removing a zone shifts subsequent numbers. Check automations that use those numbers. On affected Ember coordinators, the extension below can also be necessary to receive complete position reports.
+The order of the list determines the software zone numbers. Before removing a zone, the tile shows which zones will move and any direct references to the affected variables in Symcon events, flow scripts and PHP scripts. Review the listed references before confirming the removal. On affected Ember coordinators, the extension below can also be necessary to receive complete position reports.
 
 ## Workaround for Ember coordinators
 

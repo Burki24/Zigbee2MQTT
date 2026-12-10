@@ -121,6 +121,22 @@
         button:disabled, select:disabled, input:disabled { opacity: .55; }
         [hidden] { display: none !important; }
         .actions { margin-top: .75rem; justify-content: end; }
+        #softwareRemoval {
+            width: min(36rem, calc(100% - 2rem));
+            max-height: calc(100dvh - 2rem);
+            padding: 1rem;
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            background: var(--bg-floating, Canvas);
+            color: inherit;
+            overflow: auto;
+            overflow-wrap: anywhere;
+        }
+        #softwareRemoval::backdrop { background: rgb(0 0 0 / 45%); }
+        #softwareRemoval h2 { font-size: 1.15em; margin: 0; }
+        #removalReferences { display: grid; gap: .55rem; margin: .55rem 0; padding-inline-start: 1.2rem; }
+        #removalReferences span { display: block; font-size: .9em; }
+        #removalCoverage { font-size: .9em; }
         #write, #savePlacement { font-weight: 500; border-color: var(--editor-accent); background: var(--editor-selection); }
         #placementHint, #reportedMounting { overflow-wrap: anywhere; }
         #placementControls, #roomDimensions, #referenceScale { display: grid; gap: .45rem; }
@@ -256,6 +272,17 @@
             <button type="button" id="discard" data-label="Discard draft"></button>
             <button type="button" id="write" data-label="Send to sensor"></button>
         </footer>
+        <dialog id="softwareRemoval" aria-labelledby="removalTitle" aria-describedby="removalMove removalSummary">
+            <h2 id="removalTitle"></h2>
+            <p id="removalMove"></p>
+            <p id="removalSummary" role="status"></p>
+            <ul id="removalReferences"></ul>
+            <p id="removalCoverage" data-label="The check covers direct references in Symcon."></p>
+            <div class="actions">
+                <button type="button" id="cancelSoftwareRemoval" data-label="Cancel" autofocus></button>
+                <button type="button" id="confirmSoftwareRemoval" data-label="Confirm removal"></button>
+            </div>
+        </dialog>
     </main>
     <script id="initialState" type="application/json">__FP400_STATE__</script>
     <script>__FP400_GRID__</script>

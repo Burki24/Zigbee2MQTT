@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/libs/AttributeArrayHelper.php';
 require_once dirname(__DIR__) . '/libs/ModuleConstants.php';
 require_once dirname(__DIR__) . '/libs/ModuleUpdateGuard.php';
+require_once __DIR__ . '/SoftwareZoneReferences.php';
 
 /**
  * Presents the FP400's native and software zones on an optional, calibrated floor plan.
@@ -131,6 +132,22 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
             $this->PublishEditorState($device, '', 'software_poll');
             return;
         }
+        if ($action === 'PreviewSoftwareZoneRemoval') {
+            $zone = $request['zone_id'] ?? null;
+            $revision = $device['software']['revision'] ?? null;
+            $last = \count($device['software']['zones'] ?? []);
+            if ($revision === null || ($request['revision'] ?? null) !== $revision
+                || !\is_int($zone) || $zone < 1 || $zone > $last) {
+                $this->PublishEditorState($device, 'refresh', 'software');
+                return;
+            }
+            $this->PublishEditorState($device, '', 'software_removal_preview', [
+                'zone'       => $zone,
+                'last'       => $last,
+                'references' => \Zigbee2MQTT\SoftwareZoneReferences::Find($this->ReadPropertyInteger('DeviceID'), $zone, $last)
+            ]);
+            return;
+        }
         $softwareCommand = match ($action) {
             'ReadSoftwareZones'  => 'read',
             'WriteSoftwareZone'  => 'write',
@@ -226,10 +243,13 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
         return Z2M_GetFP400ZoneState($id);
     }
 
-    private function PublishEditorState(array $device, string $status = '', string $statusMode = ''): void
+    private function PublishEditorState(array $device, string $status = '', string $statusMode = '', ?array $softwareRemoval = null): void
     {
         $state = $this->BuildEditorState($device, $status, false);
         $state['statusMode'] = $statusMode;
+        if ($softwareRemoval !== null) {
+            $state['softwareRemoval'] = $softwareRemoval;
+        }
         $this->UpdateVisualizationValue(json_encode($state, self::JSON));
     }
 
