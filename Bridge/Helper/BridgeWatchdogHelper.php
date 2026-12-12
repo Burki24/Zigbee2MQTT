@@ -8,6 +8,7 @@ trait BridgeWatchdogHelper
     private const WATCHDOG_TICK = 5000;
     private const WATCHDOG_TIMEOUT = 10;
     private const WATCHDOG_LOG_LENGTH = 50;
+    private const TILE_VISUALIZATION_MODULE = '{B5B875BB-9B76-45FD-4E67-2607E45B3AC4}';
     private const WATCHDOG_WAITING = 0;
     private const WATCHDOG_ONLINE = 1;
     private const WATCHDOG_MQTT_DOWN = 2;
@@ -35,6 +36,7 @@ trait BridgeWatchdogHelper
         $this->RegisterPropertyBoolean('WatchdogEnabled', false);
         $this->RegisterPropertyInteger('WatchdogInterval', 30);
         $this->RegisterPropertyInteger('WatchdogDelay', 30);
+        $this->RegisterPropertyInteger('WatchdogVisualization', 0);
         $this->RegisterAttributeArray(self::WATCHDOG, []);
         $this->RegisterTimer(self::WATCHDOG, 0, 'IPS_RequestAction($_IPS["TARGET"], "CheckWatchdog", true);');
     }
@@ -96,6 +98,7 @@ trait BridgeWatchdogHelper
         }
 
         $transaction = null;
+        $notification = null;
         try {
             $previous = $this->ReadAttributeArray(self::WATCHDOG);
             $state = $previous;
@@ -106,14 +109,14 @@ trait BridgeWatchdogHelper
             }
             if (!$this->HasActiveParent()) {
                 unset($state['transaction'], $state['deadline'], $state['nextProbe'], $state['reportedState']);
-                $this->ReportWatchdogFailure($state, self::WATCHDOG_MQTT_DOWN, $now);
+                $notification = $this->ReportWatchdogFailure($state, self::WATCHDOG_MQTT_DOWN, $now);
             } else {
                 if (($state['deadline'] ?? PHP_INT_MAX) <= $now) {
                     unset($state['transaction'], $state['deadline']);
                     $reason = ($state['reportedState'] ?? '') === 'offline' ? self::WATCHDOG_Z2M_OFFLINE : self::WATCHDOG_NO_RESPONSE;
-                    $this->ReportWatchdogFailure($state, $reason, $now);
+                    $notification = $this->ReportWatchdogFailure($state, $reason, $now);
                 } elseif (isset($state['failure'])) {
-                    $this->ReportWatchdogFailure($state, $state['failure'], $now);
+                    $notification = $this->ReportWatchdogFailure($state, $state['failure'], $now);
                 }
                 if (!isset($state['transaction']) && ($state['nextProbe'] ?? 0) <= $now) {
                     $transaction = 'symcon-watchdog-' . bin2hex(random_bytes(12));
@@ -129,6 +132,7 @@ trait BridgeWatchdogHelper
             $this->unlock(self::WATCHDOG);
         }
 
+        $this->NotifyWatchdog($notification);
         if ($transaction !== null && $state['scope'] === $this->GetWatchdogScope() && $this->ReadPropertyBoolean('WatchdogEnabled')) {
             $this->SendBridgeCommand('/bridge/request/health_check', ['transaction' => $transaction]);
         }
@@ -139,6 +143,7 @@ trait BridgeWatchdogHelper
         if (!$this->ReadPropertyBoolean('WatchdogEnabled') || !$this->lock(self::WATCHDOG)) {
             return;
         }
+        $notification = null;
         try {
             $state = $this->ReadAttributeArray(self::WATCHDOG);
             if (($state['scope'] ?? null) !== $this->GetWatchdogScope() || !$this->HasActiveParent()
@@ -148,12 +153,13 @@ trait BridgeWatchdogHelper
             $state['reportedState'] = $reported;
             unset($state['transaction'], $state['deadline'], $state['nextProbe']);
             if ($reported === 'offline') {
-                $this->ReportWatchdogFailure($state, self::WATCHDOG_Z2M_OFFLINE, $this->getTime());
+                $notification = $this->ReportWatchdogFailure($state, self::WATCHDOG_Z2M_OFFLINE, $this->getTime());
             }
             $this->WriteAttributeArray(self::WATCHDOG, $state);
         } finally {
             $this->unlock(self::WATCHDOG);
         }
+        $this->NotifyWatchdog($notification);
     }
 
     private function ReceiveWatchdogHealthResponse(array $payload): void
@@ -165,6 +171,7 @@ trait BridgeWatchdogHelper
             || !$this->ReadPropertyBoolean('WatchdogEnabled') || !$this->lock(self::WATCHDOG)) {
             return;
         }
+        $notification = null;
         try {
             $state = $this->ReadAttributeArray(self::WATCHDOG);
             $now = $this->getTime();
@@ -177,31 +184,62 @@ trait BridgeWatchdogHelper
             $this->SetValue('watchdog_last_contact', $now);
             if ($healthy) {
                 if (isset($state['outageSince'])) {
-                    $this->AppendWatchdogLog($now, sprintf($this->Translate('Zigbee2MQTT is back online after %d s.'), max(0, $now - $state['outageSince'])));
+                    $notification = sprintf($this->Translate('Zigbee2MQTT is back online after %d s.'), max(0, $now - $state['outageSince']));
+                    $this->AppendWatchdogLog($now, $notification);
                 }
                 unset($state['outageSince'], $state['pendingSince'], $state['failure']);
                 $this->SetWatchdogStatus(self::WATCHDOG_ONLINE);
             } else {
-                $this->ReportWatchdogFailure($state, self::WATCHDOG_UNHEALTHY, $now);
+                $notification = $this->ReportWatchdogFailure($state, self::WATCHDOG_UNHEALTHY, $now);
             }
             $this->WriteAttributeArray(self::WATCHDOG, $state);
         } finally {
             $this->unlock(self::WATCHDOG);
         }
+        $this->NotifyWatchdog($notification);
     }
 
-    private function ReportWatchdogFailure(array &$state, int $reason, int $now): void
+    private function ReportWatchdogFailure(array &$state, int $reason, int $now): ?string
     {
         $state['failure'] = $reason;
         $state['pendingSince'] ??= $now;
-        if (!isset($state['outageSince']) && $now - $state['pendingSince'] < max(0, min(900, $this->ReadPropertyInteger('WatchdogDelay')))) {
-            return;
+        $newOutage = !isset($state['outageSince']);
+        if ($newOutage && $now - $state['pendingSince'] < max(0, min(900, $this->ReadPropertyInteger('WatchdogDelay')))) {
+            return null;
         }
         $state['outageSince'] ??= $state['pendingSince'];
+        $message = $this->Translate(self::WATCHDOG_STATUS_LABELS[$reason]);
         if ($this->GetValue('watchdog_status') !== $reason) {
-            $this->AppendWatchdogLog($now, $this->Translate(self::WATCHDOG_STATUS_LABELS[$reason]));
+            $this->AppendWatchdogLog($now, $message);
         }
         $this->SetWatchdogStatus($reason);
+        return $newOutage ? $message : null;
+    }
+
+    private function NotifyWatchdog(?string $message): void
+    {
+        if ($message === null || !$this->ReadPropertyBoolean('WatchdogEnabled')) {
+            return;
+        }
+        $visualization = $this->ReadPropertyInteger('WatchdogVisualization');
+        if ($visualization <= 0) {
+            return;
+        }
+        try {
+            if (!\function_exists('VISU_PostNotificationEx') || !IPS_InstanceExists($visualization)
+                || IPS_GetInstance($visualization)['ModuleInfo']['ModuleID'] !== self::TILE_VISUALIZATION_MODULE) {
+                $this->LogMessage($this->Translate('The selected tile visualization for Watchdog push notifications is unavailable.'), KL_WARNING);
+                return;
+            }
+            $text = sprintf('%s · %s (%s)', $message, IPS_GetName($this->InstanceID), $this->ReadPropertyString(self::MQTT_BASE_TOPIC));
+            preg_match('/^.{0,256}/su', $text, $matches);
+            if (\VISU_PostNotificationEx($visualization, $this->Translate('Zigbee2MQTT Watchdog'), $matches[0] ?? $message, 'Warning', 'bell', 0) !== false) {
+                return;
+            }
+        } catch (\Throwable $error) {
+            $this->SendDebug(__FUNCTION__, $error->getMessage(), 0);
+        }
+        $this->LogMessage($this->Translate('The Watchdog push notification could not be sent.'), KL_WARNING);
     }
 
     private function SetWatchdogStatus(int $status): void

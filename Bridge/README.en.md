@@ -138,9 +138,11 @@ Send a Zigbee 3.0 install code once, or optionally save it with a label in the B
 Enable **Zigbee2MQTT Watchdog** in the Bridge configuration to monitor its MQTT gateway and base topic. The default check interval and alarm delay are both 30 seconds. When Zigbee2MQTT does not answer a [health check](https://www.zigbee2mqtt.io/guide/usage/mqtt_topics_and_messages.html#zigbee2mqttbridgerequesthealth_check) within 10 seconds, the alarm delay starts when the timeout is detected. For a reported offline state or an MQTT disconnect, the delay starts when the Bridge detects that condition.
 
 - **Watchdog status** shows the cause, such as a disconnected MQTT gateway, Zigbee2MQTT reporting offline, or a failed health check.
-- **Watchdog alarm** remains active throughout an outage, even if the cause changes. To notify users through Symcon, trigger an event when it changes to `true`. For recovery notifications when it changes to `false`, also check that the status is **Online**.
+- **Watchdog alarm** remains active throughout an outage, even if the cause changes. You can also use this variable in your own automations.
 - **Last confirmed contact** records the latest valid health check response.
 - **Watchdog log** retains up to 50 entries with timestamps, failure causes, and the outage duration on recovery.
+
+To receive push notifications, select your visualization under **Tile visualization for push notifications** and apply the configuration. The Bridge sends one notification when it confirms an outage and one when the connection recovers. Symcon delivers the messages to devices registered with the selected visualization.
 
 ### General status variables
 

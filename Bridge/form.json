@@ -59,6 +59,12 @@
                     "minimum": 0,
                     "maximum": 900,
                     "suffix": " s"
+                },
+                {
+                    "type": "SelectModule",
+                    "name": "WatchdogVisualization",
+                    "caption": "Tile visualization for push notifications",
+                    "moduleID": "{B5B875BB-9B76-45FD-4E67-2607E45B3AC4}"
                 }
             ]
         }

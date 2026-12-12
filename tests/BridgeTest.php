@@ -81,11 +81,16 @@ class BridgeTest extends TestCase
     public function testWatchdogReportsOneAlarmAcrossFailureCausesAndConfirmsRecovery(): void
     {
         $id = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
+        $visualization = IPS_CreateInstance('{B5B875BB-9B76-45FD-4E67-2607E45B3AC4}');
+        $visualizationModule = IPS\InstanceManager::getInstanceInterface($visualization);
+        $readNotificationID = new ReflectionMethod($visualizationModule, 'ReadAttributeInteger');
+        $notificationCount = static fn (): int => $readNotificationID->invoke($visualizationModule, 'LastNotificationsID');
         IPS_ConnectInstance($id, IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID));
         $bridge = $this->createBridgeTestDouble(true, $id);
         $bridge->setBaseTopicForTest('zigbee2mqtt');
         $bridge->SetProperty('WatchdogEnabled', true);
         $bridge->SetProperty('WatchdogDelay', 15);
+        $bridge->SetProperty('WatchdogVisualization', $visualization);
         $bridge->ApplyChanges();
         $value = static fn (string $ident): mixed => GetValue(IPS_GetObjectIDByIdent($ident, $id));
         $tick = static function (int $now) use ($bridge): void
@@ -115,12 +120,14 @@ class BridgeTest extends TestCase
         $reply['transaction'] = $bridge->lastPayload['transaction'];
         $receive('zigbee2mqtt/bridge/response/health_check', $reply);
         $this->assertSame('', $value('watchdog_log'));
+        $this->assertSame(0, $notificationCount());
 
         $bridge->parentActive = false;
         $tick(1020);
         $tick(1035);
         $this->assertTrue($value('watchdog_alarm'));
         $this->assertStringContainsString('MQTT connection disconnected', $value('watchdog_log'));
+        $this->assertSame(1, $notificationCount());
 
         $bridge->parentActive = true;
         $tick(1040);
@@ -132,6 +139,7 @@ class BridgeTest extends TestCase
         $receive('zigbee2mqtt/bridge/state', ['state' => 'offline']);
         $this->assertStringContainsString('Zigbee2MQTT reports offline', $value('watchdog_log'));
         $this->assertTrue($value('watchdog_alarm'));
+        $this->assertSame(1, $notificationCount());
         $tick(1070);
         $reply['transaction'] = $bridge->lastPayload['transaction'];
         $receive('zigbee2mqtt/bridge/response/health_check', $reply);
@@ -139,6 +147,7 @@ class BridgeTest extends TestCase
         $this->assertSame(1070, $value('watchdog_last_contact'));
         $this->assertStringContainsString('back online after 50 s', $value('watchdog_log'));
         $this->assertCount(4, explode("\n", $value('watchdog_log')));
+        $this->assertSame(2, $notificationCount());
     }
 
     public function testWatchdogRejectsLateAndOldScopeRepliesAndPreservesLogWhenDisabled(): void
