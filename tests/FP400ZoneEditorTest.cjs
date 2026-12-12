@@ -90,6 +90,44 @@ for (const missingReply of [true, false]) {
     });
 }
 
+test('a free native zone offers activation only after drawing an area', () => {
+    const {element, commands} = openEditor();
+    const zoneButtons = element('zones').children;
+    zoneButtons[1].click();
+    assert.equal(element('enabled').disabled, true);
+    assert.equal(element('zoneEnabledField').hidden, true);
+    assert.equal(element('discard').disabled, true);
+    assert.equal(zoneButtons[0].disabled, false);
+
+    element('plan').handlers.click({detail: 0});
+    assert.equal(element('zoneEnabledField').hidden, false);
+    assert.equal(element('enabled').disabled, false);
+    element('enabled').checked = false;
+    element('enabled').handlers.change();
+    element('undo').click();
+    assert.equal(element('enabled').checked, true);
+    assert.equal(element('discard').disabled, true);
+    assert.equal(zoneButtons[0].disabled, false);
+
+    element('plan').handlers.click({detail: 0});
+    element('label').value = 'Dusche';
+    element('label').handlers.input();
+    element('enabled').checked = false;
+    element('enabled').handlers.change();
+    element('undo').click();
+    assert.equal(element('label').value, 'Dusche');
+    assert.equal(element('write').disabled, true);
+
+    element('plan').handlers.click({detail: 0});
+    element('enabled').checked = false;
+    element('enabled').handlers.change();
+    element('write').click();
+    assert.equal(commands[0][0], 'WriteNativeZone');
+    assert.equal(commands[0][1].zone_id, 2);
+    assert.equal(commands[0][1].enabled, false);
+    assert.equal(commands[0][1].label, 'Dusche');
+});
+
 test('rereading an old native zone after a timeout preserves the draft for a retry', () => {
     const {element, commands, reply, zone} = openEditor();
     element('label').value = 'Dusche';

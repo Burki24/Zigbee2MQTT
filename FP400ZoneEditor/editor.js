@@ -199,8 +199,11 @@
         const needsNativeRead = !software && nativeSyncRequired;
         const revision = needsNativeRead ? null : zoneState().revision ?? null;
         const editing = !locked && revision !== null && positioning === null && !removal;
-        const edited = dirty();
         const zone = zoneByID(selected);
+        const hasCells = cells.size > 0;
+        const enabled = element('enabled');
+        if (!software && !zone && !hasCells) enabled.checked = true;
+        const edited = dirty();
         const saved = savedPlacement();
         const hasRoom = saved && (!saved.scale || floorPlan);
         let message = !state.statusMode || state.statusMode === zoneMode ? statusMessages[state.status] : null;
@@ -227,7 +230,7 @@
         element('zoneMode').disabled = locked || edited || removal || positioning !== null;
         element('zoneNameField').hidden = software;
         element('tool').closest('label').hidden = software;
-        element('zoneEnabledField').hidden = software;
+        element('zoneEnabledField').hidden = software || !hasCells;
         element('softwareRectangle').hidden = !software;
         for (const field of coordinateFields) element(field).disabled = !editing;
         const present = zone?.occupancy;
@@ -237,11 +240,11 @@
             text(present === true ? 'Occupied' : present === false ? 'Clear' : 'Unknown'), targets
         ].filter(Boolean).join(' · ') : '';
         element('label').disabled = !editing;
-        element('enabled').disabled = !editing;
+        enabled.disabled = !editing || !hasCells;
         element('tool').disabled = !editing;
         element('undo').disabled = !editing || !history.length;
         element('discard').disabled = locked || (!edited && !removal);
-        element('write').disabled = !editing || !edited || (software ? !validRectangle(rectangle) : !cells.size) || draftRevision !== revision;
+        element('write').disabled = !editing || !edited || (software ? !validRectangle(rectangle) : !hasCells) || draftRevision !== revision;
         element('write').textContent = text(software ? 'Save in Zigbee2MQTT' : 'Send to sensor');
         element('remove').disabled = locked || positioning !== null || edited || revision === null || !zone;
         element('remove').textContent = text(removal ? 'Confirm removal' : 'Remove zone');
