@@ -257,6 +257,17 @@ Beispiel für das Parameterfeld:
 
 ## 6. Statusvariablen
 
+### Zigbee2MQTT-Watchdog
+
+Unter **Zigbee2MQTT-Watchdog** in der Bridge-Konfiguration lässt sich die Überwachung für das jeweilige MQTT-Gateway und Basistopic aktivieren. Voreingestellt sind 30 Sekunden Prüfintervall und 30 Sekunden Alarmverzögerung. Antwortet Zigbee2MQTT auf einen [Health-Check](https://www.zigbee2mqtt.io/guide/usage/mqtt_topics_and_messages.html#zigbee2mqttbridgerequesthealth_check) innerhalb von 10 Sekunden nicht, beginnt die Alarmverzögerung mit dem erkannten Timeout. Bei einem gemeldeten Offline-Status oder einer getrennten MQTT-Verbindung beginnt sie mit der Erkennung dieser Störung.
+
+- **Watchdog-Status** zeigt die Ursache, etwa MQTT-Verbindungsabbruch, Offline-Meldung von Zigbee2MQTT oder einen fehlgeschlagenen Health-Check.
+- **Watchdog-Alarm** bleibt während eines Ausfalls aktiv, auch wenn sich die Ursache ändert. Für Symcon-Benachrichtigungen kann ein Ereignis beim Wechsel auf `true` verwendet werden. Für die Entwarnung beim Wechsel auf `false` zusätzlich auf den Status **Online** prüfen.
+- **Letzter bestätigter Kontakt** zeigt den Zeitpunkt der letzten gültigen Antwort auf den Health-Check.
+- **Watchdog-Protokoll** enthält bis zu 50 Einträge mit Uhrzeit, Störungsursache und Ausfalldauer bei Wiederverbindung.
+
+### Allgemeine Statusvariablen
+
 | Name                               | Typ     | Darstellung                 | Beschreibung                                 |
 | ---------------------------------- | ------- | --------------------------- | -------------------------------------------- |
 | Anlernmodus endet                  | integer | keine feste Darstellungsvorgabe | Zeitpunkt, zu dem der Netzwerkbeitritt endet |

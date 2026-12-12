@@ -33,6 +33,34 @@
             "maximum": 4294967295,
             "suffix": " s",
             "visible": false
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Zigbee2MQTT Watchdog",
+            "expanded": false,
+            "items": [
+                {
+                    "type": "CheckBox",
+                    "name": "WatchdogEnabled",
+                    "caption": "Enable Watchdog"
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "WatchdogInterval",
+                    "caption": "Health check interval",
+                    "minimum": 10,
+                    "maximum": 300,
+                    "suffix": " s"
+                },
+                {
+                    "type": "NumberSpinner",
+                    "name": "WatchdogDelay",
+                    "caption": "Alarm delay",
+                    "minimum": 0,
+                    "maximum": 900,
+                    "suffix": " s"
+                }
+            ]
         }
     ],
     "actions": [

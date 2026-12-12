@@ -21,6 +21,7 @@ require_once __DIR__ . '/Helper/BridgeOTAFormHelper.php';
 require_once __DIR__ . '/Helper/BridgeDeviceCommandHelper.php';
 require_once __DIR__ . '/Helper/BridgeInstanceRefreshHelper.php';
 require_once __DIR__ . '/Helper/BridgeDiagnosticHelper.php';
+require_once __DIR__ . '/Helper/BridgeWatchdogHelper.php';
 
 /**
  * Repräsentiert und verwaltet die zentrale Zigbee2MQTT-Bridge in Symcon.
@@ -68,6 +69,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
     use BridgeDeviceCommandHelper;
     use BridgeInstanceRefreshHelper;
     use BridgeDiagnosticHelper;
+    use BridgeWatchdogHelper;
     use \Zigbee2MQTT\BufferHelper;
     use \Zigbee2MQTT\InstanceConnectionHelper;
     use \Zigbee2MQTT\Semaphore;
@@ -202,6 +204,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $this->RegisterAttributeArray(self::ATTRIBUTE_PENDING_INSTALL_CODE_DELETE, []);
         $this->RegisterAttributeArray(self::ATTRIBUTE_INSTANCE_REFRESH, []);
         $this->RegisterInstanceRefreshTimer();
+        $this->RegisterWatchdog();
     }
 
     /**
@@ -288,6 +291,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         }
         $this->SendDebug('Online', $online ? 'true' : 'false', 0);
         $this->SynchronizeBridgeConnectionMessages();
+        $this->ApplyWatchdogSettings();
         $this->RefreshExtensionVersionStatus();
         if (!empty($this->ReadAttributeArray(self::ATTRIBUTE_INSTANCE_REFRESH)['pending'])) {
             $this->SetTimerInterval(self::TIMER_INSTANCE_REFRESH, self::INSTANCE_REFRESH_DELAY);
@@ -409,6 +413,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
             'RefreshMqtt5GatewayDiagnostics'                                  => 'BridgeDiagnosticHelper',
             'CreateBackupFile'                                                => 'BridgeBackupHelper',
             'UpdateDeviceInstances', 'ProcessInstanceRefresh'                 => 'BridgeInstanceRefreshHelper',
+            'CheckWatchdog'                                                   => 'BridgeWatchdogHelper',
             'SendInstallCode', 'SaveInstallCode', 'SelectStoredInstallCode', 'SendStoredInstallCode',
             'RequestDeleteStoredInstallCode', 'ConfirmDeleteStoredInstallCode'                     => 'BridgeInstallCodeHelper',
             'TouchlinkScan', 'SelectTouchlinkDevice', 'TouchlinkIdentify', 'TouchlinkFactoryReset' => 'BridgeTouchlinkHelper',
@@ -465,6 +470,9 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
                     break;
                 case 'ProcessInstanceRefresh':
                     $this->ProcessInstanceRefresh();
+                    break;
+                case 'CheckWatchdog':
+                    $this->CheckWatchdog();
                     break;
                 case 'SendInstallCode':
                     $this->SendInstallCodeFromForm($value);
@@ -770,6 +778,9 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
             case 'request': //nothing
                 break;
             case 'response': //response from request
+                if ($ReceiveTopic === $BaseTopic . '/bridge/response/health_check' && \is_array($Payload)) {
+                    $this->ReceiveWatchdogHealthResponse($Payload);
+                }
                 if (isset($Payload['transaction']) && $this->TraceHelperCall(
                     'MQTTHelper',
                     'UpdateTransaction',
@@ -801,8 +812,11 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
                 }
                 break;
             case 'state':
-                $this->SetValue('state', $Payload['state'] == 'online');
-                $this->UpdateBridgeVersionFormFields();
+                if ($ReceiveTopic === $BaseTopic . '/bridge/state' && \in_array($Payload['state'] ?? null, ['online', 'offline'], true)) {
+                    $this->SetValue('state', $Payload['state'] === 'online');
+                    $this->UpdateBridgeVersionFormFields();
+                    $this->ObserveWatchdogBridgeState($Payload['state']);
+                }
                 break;
             case 'info':
                 if ($ReceiveTopic !== $BaseTopic . '/bridge/info' || !\is_array($Payload)) {
