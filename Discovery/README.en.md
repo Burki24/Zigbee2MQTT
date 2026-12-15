@@ -21,6 +21,8 @@ The form immediately displays the most recently cached results. If the cache is 
 
 **Gateway** shows the associated Symcon instance and identifies **MQTT 3.1.1** and **MQTT 5** clients. Discovery recognizes the MQTT 5 Client from both MQTT5Klient and the original Mosquitto package. When the client provides online states, Discovery uses its existing connection. One of its subscriptions must cover `<base topic>/bridge/state`, for example `zigbee2mqtt/#` or `+/bridge/state`. Creating a Configurator from a discovered entry uses the gateway type shown in that row. Older gateways and direct broker searches still use MQTT 3.1.1.
 
+With a client that supports local message observation, Discovery evaluates `+/bridge/state` for each gateway, including online and offline states, empty payloads and expiry. It can still read earlier reports and use the existing interface on older clients. You can update the two modules in either order and keep your current connections and subscriptions.
+
 Select a result and choose **Create**. Symcon creates the matching Configurator and, when required for a manually entered external broker, an MQTT Client and Client Socket. Creation requires your use of the normal configurator controls. **Configure** opens the existing Configurator for the next setup steps.
 
 ## Setting up Zigbee2MQTT with Docker

@@ -64,6 +64,7 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
     {
         //Never delete this line!
         parent::ApplyChanges();
+        $this->ConfigureTopicObservers(true);
         // Buffer leeren
         $this->SelectedConfiguratorMove = '';
         $this->ManuelTopics = [];
@@ -73,6 +74,14 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
         if ($this->IsDiscoveryCacheStale($this->ReadDiscoveryCache())) {
             $this->ScheduleDiscoveryRefresh();
         }
+    }
+
+    public function Destroy(): void
+    {
+        if (!IPS_InstanceExists($this->InstanceID)) {
+            $this->ConfigureTopicObservers(false);
+        }
+        parent::Destroy();
     }
 
     /**
@@ -854,13 +863,9 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
                 continue;
             }
             if (self::HasMqtt5TopicDiscovery($moduleID)) {
-                try {
-                    $foundTopics = array_filter(MOSQ5_GetZigbeeBridgeTopics($SplitterId), static fn (mixed $topic): bool => is_string($topic) && preg_match('~^[^/+#\x00]+$~D', $topic) === 1);
-                    if ($foundTopics !== []) {
-                        $Topics[$SplitterId] = array_values(array_unique($foundTopics));
-                    }
-                } catch (\Exception) {
-                    $this->SendDebug('MQTT 5 Discovery', 'The gateway state is unavailable.', 0);
+                $foundTopics = $this->FindMqtt5BridgeTopics($SplitterId);
+                if ($foundTopics !== []) {
+                    $Topics[$SplitterId] = $foundTopics;
                 }
                 continue;
             }
@@ -959,7 +964,83 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
 
     private static function HasMqtt5TopicDiscovery(string $moduleID): bool
     {
-        return isset(self::MQTT5_SOCKET_BY_CLIENT[$moduleID]) && function_exists('MOSQ5_GetZigbeeBridgeTopics');
+        return isset(self::MQTT5_SOCKET_BY_CLIENT[$moduleID])
+            && (self::SupportsTopicObservers() || function_exists('MOSQ5_GetZigbeeBridgeTopics'));
+    }
+
+    private static function SupportsTopicObservers(): bool
+    {
+        return function_exists('MOSQ5_RegisterTopicObserver') && function_exists('MOSQ5_GetObservedMessages');
+    }
+
+    private function ConfigureTopicObservers(bool $register): void
+    {
+        if (!self::SupportsTopicObservers()) {
+            return;
+        }
+        foreach (array_keys(self::MQTT5_SOCKET_BY_CLIENT) as $moduleID) {
+            if (!IPS_ModuleExists($moduleID)) {
+                continue;
+            }
+            foreach (IPS_GetInstanceListByModuleID($moduleID) as $gateway) {
+                try {
+                    if ($register) {
+                        $this->ObserveBridgeTopics($gateway);
+                    } elseif (function_exists('MOSQ5_UnregisterTopicObserver')) {
+                        MOSQ5_UnregisterTopicObserver($gateway, $this->ObserverName());
+                    }
+                } catch (\Throwable) {
+                    // Beim Laden oder Entfernen einer Bibliothek kann der Client noch nicht bereit sein.
+                    $this->SendDebug('MQTT 5 Discovery', 'Topic observer unavailable.', 0);
+                }
+            }
+        }
+    }
+
+    private function ObserverName(): string
+    {
+        return 'Z2M.Discovery.' . $this->InstanceID;
+    }
+
+    private function ObserveBridgeTopics(int $gateway): bool
+    {
+        return MOSQ5_RegisterTopicObserver($gateway, $this->ObserverName(), '+/bridge/state');
+    }
+
+    /** Die alte Schnittstelle ergänzt nur Basistopics, die vor der Registrierung gemeldet wurden. */
+    private function FindMqtt5BridgeTopics(int $gateway): array
+    {
+        $states = [];
+        try {
+            if (self::SupportsTopicObservers() && $this->ObserveBridgeTopics($gateway)) {
+                foreach (MOSQ5_GetObservedMessages($gateway, $this->ObserverName()) as $message) {
+                    $topic = $message['Topic'] ?? null;
+                    $hex = $message['PayloadHex'] ?? null;
+                    if (!is_string($topic) || !preg_match('~^([^/+#\x00]+)/bridge/state$~D', $topic, $matches)
+                        || !is_string($hex) || strlen($hex) > 2048 || strlen($hex) % 2 !== 0 || ($hex !== '' && !ctype_xdigit($hex))) {
+                        continue;
+                    }
+                    $raw = hex2bin($hex);
+                    $state = json_decode($raw, true)['state'] ?? $raw;
+                    $states[$matches[1]] = $state === 'online'
+                        && (($message['ExpiresAt'] ?? 0) === 0 || $message['ExpiresAt'] > time());
+                }
+            }
+        } catch (\Throwable) {
+            $this->SendDebug('MQTT 5 Discovery', 'Topic observer unavailable.', 0);
+        }
+        if (function_exists('MOSQ5_GetZigbeeBridgeTopics')) {
+            try {
+                foreach (MOSQ5_GetZigbeeBridgeTopics($gateway) as $topic) {
+                    if (is_string($topic) && preg_match('~^[^/+#\x00]+$~D', $topic)) {
+                        $states[$topic] ??= true;
+                    }
+                }
+            } catch (\Throwable) {
+                $this->SendDebug('MQTT 5 Discovery', 'The gateway state is unavailable.', 0);
+            }
+        }
+        return array_map('strval', array_keys(array_filter($states)));
     }
 
     private function GetMqttClientBroker(int $splitterID): ?array

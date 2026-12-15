@@ -374,6 +374,42 @@ class DiscoveryTest extends DumpInclude
         $this->assertSame(array_reverse($configs), array_column($form['actions'][1]['values'], 'instanceID'));
     }
 
+    public function testMqtt5ObserversDiscoverIndependentGatewaysBeforeCreatingABridge(): void
+    {
+        IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/StandaloneMqtt5Client', '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}');
+        $first = IPS_CreateInstance('{716F9DC4-D5C0-4EA9-9160-48284EF1B719}');
+        $second = IPS_CreateInstance('{716F9DC4-D5C0-4EA9-9160-48284EF1B719}');
+        $a = IPS\InstanceManager::getInstanceInterface($first);
+        $b = IPS\InstanceManager::getInstanceInterface($second);
+        $a->zigbeeBridgeTopics = ['earlier', 'offline', 'removed', 'old', 'bad/base'];
+        $discovery = $this->createMoveDiscovery([]);
+        $configure = new ReflectionMethod($discovery, 'ConfigureTopicObservers');
+        $configure->invoke($discovery, true);
+        $this->assertSame(['Z2M.Discovery.990025' => '+/bridge/state'], $a->observers);
+        $this->assertSame($a->observers, $b->observers);
+        $scan = new ReflectionMethod($discovery, 'checkAllMqttServers');
+        $this->assertSame([$first => ['earlier', 'offline', 'removed', 'old']], $scan->invoke($discovery));
+        $frame = static fn (string $topic, string $value, int $expiry = 0): array => [
+            'Topic' => $topic . '/bridge/state', 'PayloadHex' => bin2hex($value), 'ExpiresAt' => $expiry
+        ];
+        $a->observations = [
+            $frame('shared', '{"state":"online"}'), $frame('offline', '{"state":"offline"}'),
+            $frame('removed', ''), $frame('old', 'online', time() - 1), $frame('bad/base', 'online'),
+            $frame('invalid', "\xff"), $frame('0', 'online'), ['Topic' => 'bad/bridge/state', 'PayloadHex' => 'zz']
+        ];
+        $b->observations = [$frame('shared', 'online'), $frame('other', 'online')];
+        $this->assertSame([$first => ['shared', '0', 'earlier'], $second => ['shared', 'other']], $scan->invoke($discovery));
+        $b->acceptObservers = false;
+        $b->zigbeeBridgeTopics = ['fallback'];
+        $this->assertSame(['fallback'], $scan->invoke($discovery)[$second]);
+        $this->assertSame([], $a->publications);
+        $this->assertSame([], $b->publications);
+        $configure->invoke($discovery, false);
+        $this->assertSame([], $a->observers);
+        $this->assertSame([], $b->observers);
+        $this->assertSame([], IPS_GetInstanceListByModuleID('{00160D82-9E2F-D1BD-6D0B-952F945332C5}'));
+    }
+
     public function testNativeGatewaysKeepTheirConnectionsWithoutMqtt5(): void
     {
         foreach (Mqtt5Gateways::pairs() as [, $clientModule, $socketModule]) {

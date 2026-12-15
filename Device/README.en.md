@@ -25,6 +25,8 @@ Represents one Zigbee2MQTT device in Symcon. The instance derives variables, act
 
 ## Configuration and first use
 
+When you create a device or change its gateway, base topic, device topic or IEEE address, the device checks its Bridge for a matching availability message. If the mapping is unambiguous, the device applies that state. If the state is unknown, the device waits for the next regular message. This check leaves deleted or disabled status variables untouched.
+
 ![Device configuration](imgs/config.png)
 
 | Setting or area | Meaning |

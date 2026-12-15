@@ -9,6 +9,56 @@ namespace Zigbee2MQTT;
  */
 trait PayloadProcessingHelper
 {
+    /** Nur Einzelgeräte besitzen eine eindeutige IEEE-Zuordnung. */
+    protected function AvailabilityScope(): array
+    {
+        return [];
+    }
+
+    protected function SynchronizeDeviceAvailability(): void
+    {
+        $scope = $this->AvailabilityScope();
+        [$gateway, $base, $topic, $ieee] = $scope;
+        if ($gateway <= 0 || $this->GetStatus() !== IS_ACTIVE || $ieee === '' || $base === '' || $topic === '') {
+            return;
+        }
+        $encoded = json_encode($scope, JSON_THROW_ON_ERROR);
+        $previous = $this->GetBuffer('AvailabilityScope');
+        if ($previous === $encoded || !$this->HasActiveParent()) {
+            return;
+        }
+        $variable = $this->GetObjectIDByIdent('device_status');
+        // Bestehende Geräte beim ersten Laden und bewusst unterdrückte Variablen unverändert lassen.
+        if (($variable !== false && ($previous === '' || IPS_GetObject($variable)['ObjectIsDisabled']))
+            || $this->IsVariableCreationSuppressed('device_status')) {
+            $this->SetBuffer('AvailabilityScope', $encoded);
+            return;
+        }
+        $bridge = $this->FindMatchingBridgeInstanceID();
+        $state = '';
+        if ($bridge !== false && \function_exists('Z2M_GetCachedAvailability')) {
+            try {
+                $state = \Z2M_GetCachedAvailability($bridge, $gateway, $base, $topic, $ieee);
+            } catch (\Throwable) {
+                // Während eines Modulupdates bleibt der nächste reguläre Empfang maßgeblich.
+                $this->SendDebug('Availability', 'Bridge cache unavailable.', 0);
+            }
+        }
+        if (!$this->lock('Availability')) {
+            return;
+        }
+        try {
+            if ($scope !== $this->AvailabilityScope() || $previous !== $this->GetBuffer('AvailabilityScope')) {
+                return;
+            }
+            $this->SetBuffer('AvailabilityScope', $encoded);
+            if (\in_array($state, ['online', 'offline'], true)) {
+                $this->WithVariableCatalogBatch(fn (): bool => $this->UpdateAvailability(['state' => $state]));
+            }
+        } finally {
+            $this->unlock('Availability');
+        }
+    }
     /**
      * Validiert eine von Symcon empfangene MQTT-Nachricht und dekodiert deren Payload.
      *
@@ -99,6 +149,19 @@ trait PayloadProcessingHelper
     {
         if (end($topics) !== self::AVAILABILITY_TOPIC) {
             return false;
+        }
+        $scope = $this->AvailabilityScope();
+        if ($scope !== []) {
+            // Ein laufender Cache-Abruf darf eine neuere MQTT-Meldung nicht überschreiben.
+            $locked = $this->lock('Availability');
+            try {
+                $this->SetBuffer('AvailabilityScope', json_encode($scope, JSON_THROW_ON_ERROR));
+                return $this->WithVariableCatalogBatch(fn (): bool => $this->UpdateAvailability($payload));
+            } finally {
+                if ($locked) {
+                    $this->unlock('Availability');
+                }
+            }
         }
         return $this->WithVariableCatalogBatch(fn (): bool => $this->UpdateAvailability($payload));
     }

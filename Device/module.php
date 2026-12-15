@@ -72,6 +72,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
 
         // Führe parent::ApplyChanges zuerst aus
         parent::ApplyChanges();
+        $this->SynchronizeDeviceAvailability();
         $this->WithRoutingTableLock(fn () => $this->ClearRoutingTableRefresh());
         $this->MigratePersistedDeviceIconToCache();
         if ($this->GetStatus() === IS_ACTIVE && ($this->GetVisualizationTileDefinition()['template'] ?? '') === 'room_climate_tile.html') {
@@ -95,6 +96,9 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
             return;
         }
         switch ($Message) {
+            case FM_CONNECT:
+                $this->SynchronizeDeviceAvailability();
+                return;
             case IM_CHANGEATTRIBUTE:
                 if (($Data[0] == 'IEEE') && (!empty($Data[1])) && ($this->GetStatus() == IS_CREATING)) {
                     $this->UpdateDeviceInfo();
@@ -376,6 +380,16 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
             }
         }
         return $result;
+    }
+
+    protected function AvailabilityScope(): array
+    {
+        return [
+            IPS_GetInstance($this->InstanceID)['ConnectionID'],
+            $this->ReadPropertyString(self::MQTT_BASE_TOPIC),
+            $this->ReadPropertyString(self::MQTT_TOPIC),
+            strtolower($this->ReadPropertyString('IEEE'))
+        ];
     }
 
     /**

@@ -49,6 +49,8 @@
 - Variablenverwaltung für automatisch erkannte, nachgelieferte, deaktivierte oder vom Anwender gelöschte Variablen
 - Erstellen von Variablen für reine Aktionen wie Voreinstellungen wählen, Effekte aufrufen oder Identifizieren starten
   
+Beim Anlegen eines Geräts oder beim Wechsel von Gateway, Basistopic, Gerätetopic oder IEEE-Adresse prüft das Modul die letzte Verfügbarkeitsmeldung der zugehörigen Bridge. Ist die Zuordnung eindeutig, übernimmt das Gerät den Zustand. Ein unbekannter Zustand löst keine Offline-Meldung aus. Liegt noch keine passende Meldung vor, wartet das Gerät auf die nächste reguläre Nachricht. Gelöschte oder deaktivierte Statusvariablen bleiben bei dieser Synchronisierung unangetastet.
+
 ## 2. Voraussetzungen
 
 - mindestens Symcon Version 9.1

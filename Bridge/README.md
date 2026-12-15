@@ -78,6 +78,10 @@ Legen Sie die **Zigbee2MQTT Bridge** als eigene Instanz im Symcon-Objektbaum an.
 
 Die Bridge erkennt den MQTT 5 Client aus MQTT5Klient und aus dem früheren Mosquitto-Paket. Bestehende Verbindungen bleiben erhalten. Bereits gespeicherte Einstellungen für QoS und Ablaufzeit gelten auch für den eigenständigen Client.
 
+Die Bridge merkt sich im Arbeitsspeicher bis zu 512 Gerätezuordnungen und deren Verfügbarkeit aus den bereits empfangenen MQTT-Meldungen. Die Funktion arbeitet auch über die nativen MQTT-Gateways. Sie benötigt kein zusätzliches Abonnement. Nach einer Trennung, einem Wechsel des Basistopics oder einem Neustart füllen neue Meldungen den Speicher wieder.
+
+`Z2M_GetCachedAvailability($bridgeID, $gatewayID, $baseTopic, $deviceTopic, $ieee)` liefert bei passender Zuordnung `online` oder `offline`. Bei fehlenden oder widersprüchlichen Daten liefert die Funktion eine leere Zeichenfolge.
+
 Bei einem verbundenen MQTT 5 Client können Sie in der Bridge **QoS für ausgehende MQTT-Befehle** auf 0, 1 oder 2 stellen und übernehmen. Die Einstellung gilt für die Bridge und alle zugehörigen Modulinstanzen mit demselben MQTT-Splitter und Basistopic. Der Standard ist QoS 0. Bei QoS 1 kann MQTT Nachrichten wiederholt zustellen. Die Broker-Bestätigung bei QoS 1 oder 2 betrifft die Veröffentlichung. Ob Zigbee2MQTT den Befehl ausgeführt hat, meldet Zigbee2MQTT über seine Antwort.
 
 Mit **Ablaufzeit für MQTT-Befehle (0 = aus)** können Sie für dieselben ausgehenden Befehle und Anfragen eine Gültigkeitsdauer in Sekunden einstellen. Der MQTT-5-Broker verwirft wartende Nachrichten, wenn er die Zustellung innerhalb der Frist noch nicht begonnen hat. Bereits zugestellte Befehle werden weiter ausgeführt. Die Voreinstellung `0` sendet ohne Ablaufzeit. Die Einstellung ist bei einem verbundenen MQTT 5 Client verfügbar.

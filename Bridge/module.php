@@ -19,6 +19,7 @@ require_once __DIR__ . '/Helper/BridgeGroupSceneCommandHelper.php';
 require_once __DIR__ . '/Helper/BridgeOTACommandHelper.php';
 require_once __DIR__ . '/Helper/BridgeOTAFormHelper.php';
 require_once __DIR__ . '/Helper/BridgeDeviceCommandHelper.php';
+require_once __DIR__ . '/Helper/BridgeAvailabilityHelper.php';
 require_once __DIR__ . '/Helper/BridgeInstanceRefreshHelper.php';
 require_once __DIR__ . '/Helper/BridgeDiagnosticHelper.php';
 require_once __DIR__ . '/Helper/BridgeWatchdogHelper.php';
@@ -67,6 +68,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
     use BridgeOTACommandHelper;
     use BridgeOTAFormHelper;
     use BridgeDeviceCommandHelper;
+    use BridgeAvailabilityHelper;
     use BridgeInstanceRefreshHelper;
     use BridgeDiagnosticHelper;
     use BridgeWatchdogHelper;
@@ -235,13 +237,18 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $this->MigrateLegacyBackupFiles();
 
         $BaseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
+        if ($this->GetBuffer('AvailabilityBase') !== $BaseTopic) {
+            $this->ClearAvailabilityCache();
+            $this->SetBuffer('AvailabilityBase', $BaseTopic);
+        }
         if (empty($BaseTopic)) {
             $this->SetStatus(IS_INACTIVE);
             $this->SetReceiveDataFilter('NOTHING_TO_RECEIVE'); //block all
         } else {
             $this->SetStatus(IS_ACTIVE);
             //Setze Filter für ReceiveData
-            $this->SetReceiveDataFilter('.*"Topic":"' . $BaseTopic . '/bridge/.*');
+            $prefix = preg_quote('"Topic":"' . $BaseTopic . '/');
+            $this->SetReceiveDataFilter('.*' . $prefix . '(bridge/|[^"]+/availability").*');
         }
 
         $this->SetSummary($BaseTopic);
@@ -324,6 +331,9 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         if (($SenderID === $this->InstanceID && \in_array($Message, [FM_CONNECT, FM_DISCONNECT], true))
             || ($SenderID === $this->ReadAttributeInteger('ConnectionStatusParentID') && $SenderID > 0 && $Message === IM_CHANGESTATUS)
         ) {
+            if ($Message === FM_DISCONNECT || ($Message === IM_CHANGESTATUS && ($Data[0] ?? null) !== IS_ACTIVE)) {
+                $this->ClearAvailabilityCache();
+            }
             $this->SynchronizeBridgeConnectionMessages();
             if (@IPS_GetObjectIDByIdent('state', $this->InstanceID) !== false) {
                 $this->UpdateBridgeVersionFormFields();
@@ -726,6 +736,13 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
             return '';
         }
         $ReceiveTopic = $Buffer['Topic'];
+        if (str_starts_with($ReceiveTopic, $BaseTopic . '/') && str_ends_with($ReceiveTopic, '/availability')) {
+            $this->RememberAvailability(substr($ReceiveTopic, strlen($BaseTopic) + 1, -strlen('/availability')), $Buffer);
+            return '';
+        }
+        if (!str_starts_with($ReceiveTopic, $BaseTopic . '/bridge/')) {
+            return '';
+        }
         $this->SendDebug('MQTT FullTopic', $ReceiveTopic, 0);
         $Topic = substr($ReceiveTopic, strlen($BaseTopic . '/bridge/'));
         $Topics = explode('/', $Topic);
@@ -819,6 +836,9 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
                 break;
             case 'state':
                 if ($ReceiveTopic === $BaseTopic . '/bridge/state' && \in_array($Payload['state'] ?? null, ['online', 'offline'], true)) {
+                    if ($Payload['state'] === 'offline') {
+                        $this->ClearAvailabilityCache();
+                    }
                     $this->SetValue('state', $Payload['state'] === 'online');
                     $this->UpdateBridgeVersionFormFields();
                     $this->ObserveWatchdogBridgeState($Payload['state']);
