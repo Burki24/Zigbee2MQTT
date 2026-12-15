@@ -18,6 +18,8 @@ trait VariableRuntimeHelper
     /** @var array<string, int|false>|null Auch fehlende Idents nur bis zur nächsten Registrierung merken. */
     private ?array $payloadVariableIDs = null;
     private ?array $payloadKnownVariables = null;
+    /** @var array|null Gilt nur für den nächsten SetValue-Aufruf derselben Variable. */
+    private ?array $payloadWriteVariable = null;
 
     /**
      * Bereinigt bei Bedarf eine verwaiste Registrierung und registriert eine boolesche Variable.
@@ -69,6 +71,37 @@ trait VariableRuntimeHelper
         return parent::RegisterVariableString($Ident, $Name, $ProfileOrPresentation, $Position);
     }
 
+    /** Beim initialen Kachelaufbau gelten Treffer und Fehltreffer nur für diesen Aufruf. */
+    protected function WithTileMetadata(\Closure $operation): mixed
+    {
+        $ownsCache = $this->payloadVariableIDs === null;
+        $this->payloadVariableIDs ??= [];
+        try {
+            return $this->WithVariableMetadata($operation);
+        } finally {
+            if ($ownsCache) {
+                $this->payloadVariableIDs = null;
+                $this->payloadKnownVariables = null;
+            }
+        }
+    }
+
+    /** Gemeinsame Priorität für HTML-Vorlage und laufende Aktualisierungen. */
+    protected function GetCustomTileType(): string
+    {
+        return match (true) {
+            $this->ShouldForceSensorTile()      => 'sensor',
+            $this->ShouldUseHeatingTile()       => 'heating',
+            $this->ShouldUseMeteredSwitchTile() => 'switch',
+            $this->ShouldUseWindowHandleTile()  => 'window',
+            $this->ShouldUseSecurityTile()      => 'security',
+            $this->ShouldUseActionTile()        => 'action',
+            $this->ShouldUseRoomClimateTile()   => 'climate',
+            $this->ShouldUseSensorTile()        => 'sensor',
+            default                             => ''
+        };
+    }
+
     /**
      * Symcon 9.1 validiert variableType-Parameter gegen den registrierten Typ.
      * Erst hier steht dieser auch fuer Spezialzuordnungen und Payloadwerte fest.
@@ -90,22 +123,6 @@ trait VariableRuntimeHelper
         }
 
         return $presentation;
-    }
-
-    /** Gemeinsame Priorität für HTML-Vorlage und laufende Aktualisierungen. */
-    protected function GetCustomTileType(): string
-    {
-        return match (true) {
-            $this->ShouldForceSensorTile()      => 'sensor',
-            $this->ShouldUseHeatingTile()       => 'heating',
-            $this->ShouldUseMeteredSwitchTile() => 'switch',
-            $this->ShouldUseWindowHandleTile()  => 'window',
-            $this->ShouldUseSecurityTile()      => 'security',
-            $this->ShouldUseActionTile()        => 'action',
-            $this->ShouldUseRoomClimateTile()   => 'climate',
-            $this->ShouldUseSensorTile()        => 'sensor',
-            default                             => ''
-        };
     }
 
     private function UpdateCustomTileValuesIfRelevant(string $ident): void
@@ -205,6 +222,7 @@ trait VariableRuntimeHelper
         if ($this->payloadTile !== null) {
             $this->payloadTile = [];
         }
+        $this->payloadWriteVariable = null;
         unset($this->payloadVariableIDs[$ident]);
         if (@IPS_GetObjectIDByIdent($ident, $this->InstanceID) !== false) {
             return;

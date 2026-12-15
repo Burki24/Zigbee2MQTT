@@ -243,16 +243,23 @@ trait PayloadVariableHelper
 
     /**
      * Aktualisiert eine bereits vorhandene Variable aus einem Payload-Wert.
+     * true bedeutet, dass der Eintrag behandelt wurde. Auch nach einem fehlgeschlagenen
+     * Schreibversuch darf die weitere Payload-Verarbeitung ihn nicht erneut schreiben.
      */
     private function updateExistingPayloadVariable(string $ident, mixed $value): bool
     {
-        if ($this->GetObjectIDByIdent($ident) === false) {
+        $variableID = $this->GetObjectIDByIdent($ident);
+        if ($variableID === false) {
             return false;
         }
 
         $this->SendDebug('processVariable', 'Existierende Variable gefunden: ' . $ident, 0);
-        $this->EnsureExistingPayloadVariablePresentation($ident);
-        $this->SetValue($ident, $value);
+        $this->payloadWriteVariable = $this->EnsureExistingPayloadVariablePresentation($ident, $variableID);
+        try {
+            $this->SetValue($ident, $value);
+        } finally {
+            $this->payloadWriteVariable = null;
+        }
         $this->updatePresetVariable($ident, $value);
         return true;
     }
@@ -264,20 +271,17 @@ trait PayloadVariableHelper
      * die Darstellungslogik bekannte Einheiten wie Temperatur anhand des Idents
      * ableiten. Benutzerdefinierte Darstellungen werden von RegisterVariable*
      * nicht veraendert.
+     *
+     * @return array|null Metadaten für den unmittelbar folgenden Schreibvorgang, nach Registrierung neu lesen.
      */
-    private function EnsureExistingPayloadVariablePresentation(string $ident): void
+    private function EnsureExistingPayloadVariablePresentation(string $ident, int $variableID): ?array
     {
-        $variableID = $this->GetObjectIDByIdent($ident);
-        if ($variableID === false) {
-            return;
-        }
-
         $variable = IPS_GetVariable($variableID);
         if (($variable['VariablePresentation'] ?? []) !== []) {
-            return;
+            return $variable;
         }
         if (!\in_array($variable['VariableType'] ?? null, [VARIABLETYPE_INTEGER, VARIABLETYPE_FLOAT], true)) {
-            return;
+            return $variable;
         }
 
         $catalog = $this->ReadVariableCatalog();
@@ -292,7 +296,7 @@ trait PayloadVariableHelper
 
         $presentation = $this->BuildStoredFeaturePresentation($feature);
         if ($presentation === null || (string) ($presentation['SUFFIX'] ?? '') === '') {
-            return;
+            return $variable;
         }
 
         $name = IPS_GetName($variableID);
@@ -301,6 +305,7 @@ trait PayloadVariableHelper
         } else {
             $this->RegisterVariableInteger($ident, $name, $presentation);
         }
+        return null;
     }
 
     /**

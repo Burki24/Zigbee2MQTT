@@ -9,6 +9,20 @@ namespace Zigbee2MQTT;
  */
 trait DeviceFormHelper
 {
+    /** @var array|null Nur während des Formularaufbaus, getrennt nach Bridge, Gateway und Basistopic. */
+    private ?array $formNetworkDevices = null;
+
+    protected function WithDeviceFormData(\Closure $operation): string
+    {
+        $outer = $this->formNetworkDevices;
+        $this->formNetworkDevices = [];
+        try {
+            return $this->WithVariableMetadata($operation);
+        } finally {
+            $this->formNetworkDevices = $outer;
+        }
+    }
+
     /**
      * Bereitet die statische Device-form.json passend zur aktuellen Instanz auf.
      */
@@ -421,18 +435,8 @@ trait DeviceFormHelper
      */
     protected function ReadBridgeCachedDeviceSupportsOTA(): ?bool
     {
-        $bridgeID = $this->FindMatchingBridgeInstanceID();
-        if ($bridgeID === false || !\function_exists('Z2M_GetCachedNetworkDevices')) {
-            return null;
-        }
-
-        $result = \Z2M_GetCachedNetworkDevices($bridgeID);
-        if (!\is_string($result) || $result === '') {
-            return null;
-        }
-
-        $devices = json_decode($result, true);
-        if (!\is_array($devices)) {
+        $devices = $this->ReadBridgeCachedNetworkDevices();
+        if ($devices === []) {
             return null;
         }
 
@@ -465,13 +469,13 @@ trait DeviceFormHelper
             return [];
         }
 
-        $result = \Z2M_GetCachedNetworkDevices($bridgeID);
-        if (!\is_string($result) || $result === '') {
-            return [];
+        if ($this->formNetworkDevices === null) {
+            return $this->FetchBridgeNetworkDevices($bridgeID);
         }
 
-        $decoded = json_decode($result, true);
-        return \is_array($decoded) ? $decoded : [];
+        $gatewayID = IPS_GetInstance($bridgeID)['ConnectionID'];
+        $baseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
+        return $this->formNetworkDevices[$bridgeID][$gatewayID][$baseTopic] ??= $this->FetchBridgeNetworkDevices($bridgeID);
     }
 
     /**
@@ -495,6 +499,17 @@ trait DeviceFormHelper
         }
 
         return false;
+    }
+
+    private function FetchBridgeNetworkDevices(int $bridgeID): array
+    {
+        $result = \Z2M_GetCachedNetworkDevices($bridgeID);
+        if (!\is_string($result) || $result === '') {
+            return [];
+        }
+
+        $decoded = json_decode($result, true);
+        return \is_array($decoded) ? $decoded : [];
     }
 
     /**

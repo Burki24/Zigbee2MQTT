@@ -86,6 +86,8 @@ trait VariableValueProcessingHelper
      */
     protected function SetValue(string $ident, mixed $value): bool
     {
+        $prepared = $this->payloadWriteVariable;
+        $this->payloadWriteVariable = null;
         $variableID = $this->GetObjectIDByIdent($ident);
         if (!$variableID) {
             $this->SendDebug(__FUNCTION__, 'Variable nicht gefunden: ' . $ident, 0);
@@ -104,9 +106,9 @@ trait VariableValueProcessingHelper
             $this->SendDebug(__FUNCTION__, 'Wert ist ein Array, übersprungen: ' . $ident, 0);
             return false;
         }
-        $var = IPS_GetVariable($variableID);
+        $var = ($prepared['VariableID'] ?? null) === $variableID ? $prepared : IPS_GetVariable($variableID);
         $varType = $var['VariableType'];
-        $adjustedValue = $this->adjustValueByType($var, $value);
+        $adjustedValue = $this->adjustValueByType($ident, $var, $value);
 
         // Legacy-Profilverarbeitung nur für nicht-boolesche Werte
         if ($varType !== 0) {
@@ -278,6 +280,7 @@ trait VariableValueProcessingHelper
      * - Bei child_lock: 'LOCK' wird zu true, 'UNLOCK' zu false konvertiert
      * - Boolesche Werte: 'ON' wird zu true, 'OFF' zu false konvertiert
      *
+     * @param string $ident Der bereits aufgelöste Variablenident
      * @param array $variableObject Ein Array von IPS_GetVariable() mit folgenden Schlüsseln:
      *                             - 'VariableType': int - Der Typ der Variable (0=Bool, 1=Int, 2=Float, 3=String)
      *                             - 'VariableID': int - Die ID der Variable
@@ -295,14 +298,12 @@ trait VariableValueProcessingHelper
      * @see is_bool()
      * @see is_string()
      * @see strtoupper()
-     * @see IPS_GetObject()
      * @see VARIABLETYPE_BOOLEAN
      */
-    private function adjustValueByType(array $variableObject, mixed $value): mixed
+    private function adjustValueByType(string $ident, array $variableObject, mixed $value): mixed
     {
         $varType = $variableObject['VariableType'];
         $varID = $variableObject['VariableID'];
-        $ident = IPS_GetObject($varID)['ObjectIdent'];
 
         $this->SendDebug(__FUNCTION__, 'Variable ID: ' . $varID . ', Typ: ' . $varType . ', Ursprünglicher Wert: ' . json_encode($value), 0);
 

@@ -84,17 +84,6 @@ trait MeteredSwitchTileHelper
     }
 
     /**
-     * Sendet den aktuellen Kachelzustand ohne erneute Capability-Pruefung.
-     */
-    private function UpdateMeteredSwitchTileVisualizationValue(?array $archiveData = null): void
-    {
-        $this->UpdateCustomTileVisualizationValue(json_encode(
-            $this->BuildMeteredSwitchTileData($archiveData),
-            JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT
-        ));
-    }
-
-    /**
      * Aktualisiert die Kachel nur, wenn ein relevanter Wert geaendert wurde.
      */
     protected function UpdateMeteredSwitchTileValueIfRelevant(string $ident): void
@@ -147,10 +136,10 @@ trait MeteredSwitchTileHelper
         }
 
         $data = [
-            'type'   => 'meteredSwitch',
-            'name'   => IPS_GetName($this->InstanceID),
+            'type'     => 'meteredSwitch',
+            'name'     => IPS_GetName($this->InstanceID),
             'switches' => $switches,
-            'values' => $values
+            'values'   => $values
         ];
 
         if ($archiveData !== null) {
@@ -170,6 +159,17 @@ trait MeteredSwitchTileHelper
             $this->GetMeteredSwitchTileSwitchIdents(),
             $this->GetMeteredSwitchTileMeasurementIdents()
         )));
+    }
+
+    /**
+     * Sendet den aktuellen Kachelzustand ohne erneute Capability-Pruefung.
+     */
+    private function UpdateMeteredSwitchTileVisualizationValue(?array $archiveData = null): void
+    {
+        $this->UpdateCustomTileVisualizationValue(json_encode(
+            $this->BuildMeteredSwitchTileData($archiveData),
+            JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT
+        ));
     }
 
     /**
@@ -197,9 +197,10 @@ trait MeteredSwitchTileHelper
             $candidates[] = 'state_right_l' . $index;
         }
 
+        $channels = $this->ResolveSwitchChannelIDs($candidates);
         foreach ($candidates as $ident) {
-            $variableID = $this->GetObjectIDByIdent($ident);
-            if ($variableID === false) {
+            $variableID = $channels[$ident];
+            if ($variableID === false || !IPS_VariableExists($variableID)) {
                 continue;
             }
             if (IPS_GetVariable($variableID)['VariableType'] === VARIABLETYPE_BOOLEAN) {
@@ -208,6 +209,47 @@ trait MeteredSwitchTileHelper
         }
 
         return $idents;
+    }
+
+    /**
+     * Löst nur noch offene Kandidaten auf. Die Reihenfolge gibt der Aufrufer vor.
+     *
+     * @return array<string, int|false>
+     */
+    private function ResolveSwitchChannelIDs(array $candidates): array
+    {
+        $known = $this->payloadVariableIDs ?? [];
+        $missing = array_diff_key(array_fill_keys($candidates, false), $known);
+        if ($missing === []) {
+            return $known;
+        }
+
+        // Im 9.1-Testkernel kostete ein Objektabruf etwa drei einzelne Ident-Suchen.
+        $children = IPS_GetChildrenIDs($this->InstanceID);
+        if (\count($children) * 3 <= \count($missing)) {
+            foreach ($children as $childID) {
+                $ident = @IPS_GetObject($childID)['ObjectIdent'] ?? '';
+                if (($missing[$ident] ?? null) === false) {
+                    $missing[$ident] = $childID;
+                }
+            }
+        } elseif (\function_exists('IPS_FindObjectIDByIdent')) {
+            foreach ($missing as $ident => $_) {
+                $id = IPS_FindObjectIDByIdent($ident, $this->InstanceID);
+                // IPS_FindObjectIDByIdent meldet einen Fehltreffer mit 1.
+                $missing[$ident] = $id === 1 ? false : $id;
+            }
+        } else {
+            foreach ($missing as $ident => $_) {
+                $missing[$ident] = $this->GetObjectIDByIdent($ident);
+            }
+        }
+
+        $known += $missing;
+        if ($this->payloadVariableIDs !== null) {
+            $this->payloadVariableIDs = $known;
+        }
+        return $known;
     }
 
     /**

@@ -111,7 +111,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
     public function GetConfigurationForm(): string
     {
         return \Zigbee2MQTT\ModuleUpdateGuard::Execute(
-            fn (): string => $this->WithVariableMetadata($this->GetConfigurationFormWithAvailableInstanceInterface(...)),
+            fn (): string => $this->WithDeviceFormData($this->GetConfigurationFormWithAvailableInstanceInterface(...)),
             '{}'
         );
     }
@@ -125,28 +125,9 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
      */
     public function GetVisualizationTile(): string
     {
-        $tile = $this->GetVisualizationTileDefinition();
-        if ($tile === null) {
-            return '';
-        }
-
-        $tilePath = dirname(__DIR__) . '/libs/Visualization/tiles/';
-        $html = file_get_contents($tilePath . $tile['template']);
-        $themeSupport = is_file($tilePath . 'theme_support.html') ? file_get_contents($tilePath . 'theme_support.html') : '';
-        if (!\is_string($themeSupport)) {
-            $themeSupport = '';
-        }
-        $data = $tile['data']();
-
-        return str_replace(
-            ['__THEME_SUPPORT__', '__INITIAL_DATA__'],
-            [
-                $themeSupport,
-                json_encode($data, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT)
-            ],
-            $html
-        );
+        return $this->WithTileMetadata($this->BuildVisualizationTile(...));
     }
+
     /**
      * RequestAction
      *
@@ -510,6 +491,31 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
     protected function RoutingTableRefreshFailed(string $message): void
     {
         $this->ShowDeviceMaintenanceMessage('Route refresh failed', $message);
+    }
+
+    private function BuildVisualizationTile(): string
+    {
+        $tile = $this->GetVisualizationTileDefinition();
+        if ($tile === null) {
+            return '';
+        }
+
+        $tilePath = dirname(__DIR__) . '/libs/Visualization/tiles/';
+        $html = file_get_contents($tilePath . $tile['template']);
+        $themeSupport = is_file($tilePath . 'theme_support.html') ? file_get_contents($tilePath . 'theme_support.html') : '';
+        if (!\is_string($themeSupport)) {
+            $themeSupport = '';
+        }
+        $data = $tile['data']();
+
+        return str_replace(
+            ['__THEME_SUPPORT__', '__INITIAL_DATA__'],
+            [
+                $themeSupport,
+                json_encode($data, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT)
+            ],
+            $html
+        );
     }
 
     private function ApplyDeviceVariableDefinitions(array $Result, bool $refreshEndpoints): void

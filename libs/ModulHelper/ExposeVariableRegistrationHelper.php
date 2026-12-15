@@ -33,12 +33,7 @@ trait ExposeVariableRegistrationHelper
      */
     protected function mapExposesToVariables(array $exposes): void
     {
-        $this->BeginVariableCatalogBatch();
-        try {
-            $this->mapExposesToVariablesBatch($exposes);
-        } finally {
-            $this->EndVariableCatalogBatch();
-        }
+        $this->WithVariableCatalogBatch(fn () => $this->mapExposesToVariablesBatch($exposes));
     }
 
     /**

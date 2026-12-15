@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/DumpInclude.php';
+require_once __DIR__ . '/../Bridge/module.php';
 require_once __DIR__ . '/../Device/module.php';
 require_once __DIR__ . '/../Group/module.php';
 
@@ -11,6 +12,7 @@ class PerformanceDevice extends Zigbee2MQTTDevice
     public array $reads = [];
     public array $tiles = [];
     public array $writes = [];
+    public bool $abortWrite = false;
 
     protected function ReadAttributeString(string $Name): string
     {
@@ -25,8 +27,23 @@ class PerformanceDevice extends Zigbee2MQTTDevice
 
     protected function SetValue(string $ident, mixed $value): bool
     {
+        if ($this->abortWrite) {
+            throw new RuntimeException('cancel');
+        }
         $this->writes[] = [$ident, $value];
         return parent::SetValue($ident, $value);
+    }
+}
+
+class PerformanceBridge extends Zigbee2MQTTBridge
+{
+    public int $requests = 0;
+    public string $network = '[]';
+
+    public function GetCachedNetworkDevices(): string
+    {
+        ++$this->requests;
+        return $this->network;
     }
 }
 
@@ -166,6 +183,211 @@ class PerformanceTest extends DumpInclude
             $instance->GetConfigurationForm();
             $this->assertNull($cache->getValue($instance));
         }
+    }
+
+    public function testDirectExposeMappingReusesMetadataAndReleasesIt(): void
+    {
+        $device = $this->createRecorder(self::DEVICE, PerformanceDevice::class);
+        $data = json_decode(file_get_contents(__DIR__ . '/TestDumps/PS-S04D.json'), true, flags: JSON_THROW_ON_ERROR);
+        $device->ReceiveData($this->frame(['exposes' => $data['Exposes']]));
+        $map = new ReflectionMethod($device, 'mapExposesToVariables');
+        $cache = new ReflectionProperty(\Zigbee2MQTT\ModulBase::class, 'attributeSnapshots');
+        for ($run = 0; $run < 2; ++$run) {
+            $device->reads = [];
+            $map->invoke($device, $data['Exposes']);
+            $this->assertSame(1, $device->reads['Exposes'] ?? 0);
+            $this->assertSame(1, $device->reads['VariableCatalog'] ?? 0);
+            $this->assertSame([], $cache->getValue($device));
+        }
+    }
+
+    public function testInitialTileReadsExposesOnceAndSeesTheNextReport(): void
+    {
+        $device = $this->createRecorder(self::DEVICE, PerformanceDevice::class);
+        $data = json_decode(file_get_contents(__DIR__ . '/TestDumps/RTCGQ01LM.json'), true, flags: JSON_THROW_ON_ERROR);
+        $device->ReceiveData($this->frame(['exposes' => $data['Exposes'], 'occupancy' => false]));
+        $device->reads = [];
+        $initial = $device->GetVisualizationTile();
+        $this->assertNotEmpty($initial);
+        $this->assertSame(1, $device->reads['Exposes'] ?? 0);
+        $device->ReceiveData($this->frame(['occupancy' => true]));
+        $this->assertNotSame($initial, $device->GetVisualizationTile());
+        $device->ReceiveData($this->frame(['occupancy' => false]));
+        $this->assertSame($initial, $device->GetVisualizationTile());
+    }
+
+    public function testTileLookupCacheIsScopedToTheRenderEvenOnFailure(): void
+    {
+        $device = $this->createRecorder(self::DEVICE, PerformanceDevice::class);
+        $scope = (new ReflectionMethod($device, 'WithTileMetadata'))->getClosure($device);
+        $lookup = (new ReflectionMethod($device, 'GetObjectIDByIdent'))->getClosure($device);
+        $cache = new ReflectionProperty(\Zigbee2MQTT\ModulBase::class, 'payloadVariableIDs');
+        try {
+            $scope(function () use ($device, $cache, $lookup, $scope): void
+            {
+                $this->assertFalse($lookup('occupancy'));
+                $scope(fn () => $device->GetVisualizationTile());
+                $this->assertFalse($cache->getValue($device)['occupancy']);
+                throw new RuntimeException('cancel');
+            });
+            $this->fail('Exception swallowed');
+        } catch (RuntimeException $error) {
+            $this->assertSame('cancel', $error->getMessage());
+        }
+        $this->assertNull($cache->getValue($device));
+        $device->ReceiveData($this->frame(['exposes' => [['type' => 'binary', 'property' => 'occupancy', 'name' => 'occupancy', 'access' => 1]], 'occupancy' => true]));
+        $this->assertIsInt($scope(fn () => $lookup('occupancy')));
+        $this->assertNull($cache->getValue($device));
+    }
+
+    public function testPresentationMetadataIsConsumedOnceEvenOnFailure(): void
+    {
+        $device = $this->createRecorder(self::DEVICE, PerformanceDevice::class);
+        $device->ReceiveData($this->frame(['exposes' => [['type' => 'binary', 'property' => 'occupancy', 'name' => 'occupancy', 'access' => 1]], 'occupancy' => false]));
+        $update = new ReflectionMethod($device, 'updateExistingPayloadVariable');
+        $pending = new ReflectionProperty(\Zigbee2MQTT\ModulBase::class, 'payloadWriteVariable');
+        $device->abortWrite = true;
+        try {
+            $update->invoke($device, 'occupancy', true);
+            $this->fail('Exception swallowed');
+        } catch (RuntimeException $error) {
+            $this->assertSame('cancel', $error->getMessage());
+        }
+        $this->assertNull($pending->getValue($device));
+        $device->abortWrite = false;
+        $device->writes = [];
+        $this->assertFalse($update->invoke($device, 'unknown', true));
+        $this->assertTrue($update->invoke($device, 'occupancy', true));
+        $this->assertTrue($update->invoke($device, 'occupancy', true));
+        $this->assertSame([['occupancy', true], ['occupancy', true]], $device->writes);
+        $this->assertNull($pending->getValue($device));
+    }
+
+    public function testSwitchChannelsUseOnlyLocalBooleanVariablesInCandidateOrder(): void
+    {
+        $device = $this->createRecorder(self::DEVICE, PerformanceDevice::class);
+        $id = (new ReflectionProperty($device, 'InstanceID'))->getValue($device);
+        $lookup = (new ReflectionMethod($device, 'GetMeteredSwitchTileSwitchIdents'))->getClosure($device);
+        $scope = (new ReflectionMethod($device, 'WithTileMetadata'))->getClosure($device);
+        $register = (new ReflectionMethod($device, 'RegisterVariableBoolean'))->getClosure($device);
+        $category = IPS_CreateCategory();
+        IPS_SetParent($category, $id);
+        IPS_SetIdent($category, 'state_left');
+        $create = static function (int $parent, string $ident, int $type): int
+        {
+            $variable = IPS_CreateVariable($type);
+            IPS_SetParent($variable, $parent);
+            IPS_SetName($variable, 'Switch');
+            if ($ident !== '') {
+                IPS_SetIdent($variable, $ident);
+            }
+            return $variable;
+        };
+        $create($category, 'state_right', VARIABLETYPE_BOOLEAN);
+        $create($id, '', VARIABLETYPE_BOOLEAN);
+        $create($id, 'state_l2', VARIABLETYPE_STRING);
+        $create($id, 'state_right_l16', VARIABLETYPE_BOOLEAN);
+        $first = $create($id, 'state_1', VARIABLETYPE_BOOLEAN);
+        $scope(function () use ($lookup, $register): void
+        {
+            $this->assertSame(['state_1', 'state_right_l16'], $lookup());
+            $register('state', 'Switch');
+            $this->assertSame(['state', 'state_1', 'state_right_l16'], $lookup());
+        });
+        IPS_DeleteVariable($first);
+        $this->assertSame(['state', 'state_right_l16'], $scope($lookup));
+        for ($i = 0; $i < 110; ++$i) {
+            $create($id, 'unused_' . $i, VARIABLETYPE_BOOLEAN);
+        }
+        $this->assertSame(['state', 'state_right_l16'], $scope($lookup));
+    }
+
+    public function testDeviceFormSharesOneBridgeResponseAndRefreshesItNextTime(): void
+    {
+        $device = $this->createRecorder(self::DEVICE, PerformanceDevice::class);
+        $id = (new ReflectionProperty($device, 'InstanceID'))->getValue($device);
+        IPS_SetProperty($id, 'IEEE', '0x00124b0000000999');
+        IPS_ApplyChanges($id);
+        $other = $this->createBridge('other');
+        $bridge = $this->createBridge('lab');
+        $bridge->network = '[{"friendly_name":"demo","ieee_address":"0x00124b0000000999","supports_ota":true}]';
+        $device->GetConfigurationForm();
+        $this->assertSame(1, $bridge->requests);
+        $bridge->network = 'invalid';
+        $device->GetConfigurationForm();
+        $this->assertSame(2, $bridge->requests);
+        $this->assertSame(0, $other->requests);
+        $ota = (new ReflectionMethod($device, 'ReadBridgeCachedDeviceSupportsOTA'))->getClosure($device);
+        $this->assertNull($ota());
+        $bridge->network = '[{"friendly_name":"renamed","ieee_address":"0x00124B0000000999","supports_ota":false}]';
+        $this->assertFalse($ota());
+        $bridge->network = '[{"friendly_name":"demo","supports_ota":true}]';
+        $this->assertTrue($ota());
+        $this->assertSame(5, $bridge->requests);
+    }
+
+    public function testFormSeparatesGatewaysAndReleasesNetworkDataAfterFailure(): void
+    {
+        $device = $this->createRecorder(self::DEVICE, PerformanceDevice::class);
+        $id = (new ReflectionProperty($device, 'InstanceID'))->getValue($device);
+        $scope = (new ReflectionMethod($device, 'WithDeviceFormData'))->getClosure($device);
+        $ota = (new ReflectionMethod($device, 'ReadBridgeCachedDeviceSupportsOTA'))->getClosure($device);
+        $this->assertNull($ota());
+        IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/DiscoveryMqtt5Client', '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}');
+        $gateway = IPS_CreateInstance('{7B0A22DD-3D1D-4812-A178-64F11B37A17D}');
+        $other = $this->createBridge('lab');
+        $other->network = '[{"friendly_name":"demo","supports_ota":false}]';
+        $bridge = $this->createBridge('lab');
+        $bridge->network = '[{"friendly_name":"demo","supports_ota":true}]';
+        IPS_ConnectInstance((new ReflectionProperty($bridge, 'InstanceID'))->getValue($bridge), $gateway);
+        try {
+            $scope(function () use ($id, $gateway, $ota, $scope): string
+            {
+                $this->assertFalse($ota());
+                IPS_ConnectInstance($id, $gateway);
+                $this->assertTrue($ota());
+                $scope(fn (): string => json_encode($ota()));
+                $this->assertTrue($ota());
+                throw new RuntimeException('cancel');
+            });
+            $this->fail('Exception swallowed');
+        } catch (RuntimeException $error) {
+            $this->assertSame('cancel', $error->getMessage());
+        }
+        $this->assertSame(1, $other->requests);
+        $this->assertSame(2, $bridge->requests);
+        $bridge->network = '[]';
+        $this->assertNull($ota());
+        $this->assertSame(3, $bridge->requests);
+    }
+
+    public function testExistingSpecialVariableStillReportsMissingTranslations(): void
+    {
+        $device = $this->createRecorder(self::DEVICE, PerformanceDevice::class);
+        $device->ReceiveData($this->frame(['last_seen' => 1750000000000]));
+        $scope = (new ReflectionMethod($device, 'WithTranslationCache'))->getClosure($device);
+        $cache = new ReflectionProperty(\Zigbee2MQTT\ModulBase::class, 'translationCache');
+        $device->missingTranslations = [];
+        $scope(function () use ($device, $cache): void
+        {
+            $cache->setValue($device, ['locale_z2m.json' => []]);
+            $device->ReceiveData($this->frame(['last_seen' => 1750000000000]));
+            $this->assertContains(['label' => 'Last Seen'], $device->missingTranslations);
+        });
+        $this->assertNull($cache->getValue($device));
+        $device->missingTranslations = [];
+        $device->ReceiveData($this->frame(['last_seen' => 1750000000000]));
+        $this->assertNotContains(['label' => 'Last Seen'], $device->missingTranslations);
+    }
+
+    private function createBridge(string $base): PerformanceBridge
+    {
+        $id = IPS\ObjectManager::registerObject(1);
+        $module = IPS\ModuleLoader::getModule('{00160D82-9E2F-D1BD-6D0B-952F945332C5}');
+        IPS\InstanceManager::createInstance($id, array_replace($module, ['Class' => PerformanceBridge::class]));
+        IPS_SetProperty($id, 'MQTTBaseTopic', $base);
+        IPS_ApplyChanges($id);
+        return IPS\InstanceManager::getInstanceInterface($id);
     }
 
     private function frame(array $payload, string $suffix = ''): string
