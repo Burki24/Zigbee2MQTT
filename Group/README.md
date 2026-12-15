@@ -109,6 +109,8 @@ Beim Entfernen kann **Reporting beim Entfernen behalten** aktiviert bleiben. Dan
 
 Antwortet ein Gerät bei einem Gruppenbefehl nicht, zeigt die Gruppeninstanz eine verständliche Meldung **Gerät offline** im Formular. Die technische Zigbee2MQTT-Fehlermeldung wird weiter im Debug protokolliert.
 
+Bei eingehenden Gruppenmeldungen markieren `HelperTrace`-Einträge mit `processPayload` den Beginn und das Ende der Verarbeitung. Wiederholte Schreibversuche bleiben einzeln sichtbar. Bei einem Schreibfehler nach **Schreiben fehlgeschlagen** und der Variablen-ID suchen.
+
 **Variablen-Wartung**
 
 Unter **Expertenwerkzeuge → Variablen-Wartung** prüft die Gruppeninstanz ausschließlich ihre eigenen direkten Variablen. Klare Löschkandidaten werden von Review-Kandidaten und Suchlauf-Hinweisen getrennt. Archivierte oder referenzierte Variablen bleiben geschützt; eine klare Kandidatenvariable wird erst nach erneuter Prüfung und ausdrücklicher Bestätigung gelöscht. Die Bridge zeigt ergänzend eine kompakte Übersicht betroffener Geräte- und Gruppeninstanzen und kann die zuständige Instanz direkt öffnen. Das Testcenter ist unabhängig davon als eigener Bereich auf der obersten Formularebene erreichbar.

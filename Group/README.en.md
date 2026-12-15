@@ -35,6 +35,8 @@ With extension **6.09**, dynamic group exposes are evaluated using current membe
 
 Changes go through the Bridge to Zigbee2MQTT. An offline member produces a readable form message; the detailed Zigbee2MQTT response is available in debug output. Group membership changes affect actual Zigbee devices.
 
+For incoming group reports, `HelperTrace` entries for `processPayload` mark the start and end of processing. Each repeated write attempt remains visible. For write failures, search for **Schreiben fehlgeschlagen** and the variable ID.
+
 ## Group options
 
 | Option | Type | Meaning |

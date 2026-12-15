@@ -252,6 +252,104 @@ class PerformanceTest extends DumpInclude
         $this->assertNull($cache->getValue($device));
     }
 
+    public function testPayloadTraceKeepsReportBoundariesAndIdentifiesFailedEntries(): void
+    {
+        $device = $this->createRecorder(self::DEVICE, PerformanceDevice::class);
+        $id = (new ReflectionProperty($device, 'InstanceID'))->getValue($device);
+        $trace = static fn (): array => array_column(array_filter(
+            IPS\DebugServer::getDebugMessages($id),
+            static fn (array $row): bool => $row['Message'] === 'HelperTrace'
+        ), 'Data');
+        $device->ReceiveData($this->frame(['exposes' => [
+            ['type' => 'binary', 'property' => 'occupancy', 'name' => 'occupancy', 'access' => 1]
+        ], 'occupancy' => false]));
+        $offset = \count($trace());
+        $device->ReceiveData($this->frame(['occupancy' => true, 'linkquality' => 70]));
+        $entries = array_slice($trace(), $offset);
+        $this->assertCount(1, preg_grep('/::processPayload \[START\]/', $entries));
+        $this->assertCount(1, preg_grep('/::processPayload \[END\]/', $entries));
+        $this->assertSame([], preg_grep('/::process(Special)?Variable \[(START|END)\]/', $entries));
+
+        $device->abortWrite = true;
+        try {
+            $device->ReceiveData($this->frame(['occupancy' => false]));
+            $this->fail('Exception swallowed');
+        } catch (RuntimeException $error) {
+            $this->assertSame('cancel', $error->getMessage());
+        }
+        $errors = preg_grep('/PayloadVariableHelper::processVariable \[ERROR\]/', $trace());
+        $this->assertCount(1, $errors);
+        $failure = reset($errors);
+        $this->assertStringContainsString('Ident=occupancy', $failure);
+        $this->assertStringContainsString('RuntimeException', $failure);
+        $this->assertStringNotContainsString('cancel', $failure);
+        $this->assertCount(1, preg_grep('/::processPayload \[END\].*Abbruch/', $trace()));
+
+        $device->abortWrite = false;
+        try {
+            $device->ReceiveData($this->frame(['last_seen' => 'invalid']));
+            $this->fail('Invalid timestamp accepted');
+        } catch (TypeError) {
+            $errors = preg_grep('/VariableValueProcessingHelper::processSpecialVariable \[ERROR\].*Ident=last_seen/', $trace());
+            $this->assertCount(1, $errors);
+        }
+        $device->ReceiveData($this->frame(['last_seen' => 1750000000000]));
+        $this->assertSame(1750000000, GetValue(IPS_GetObjectIDByIdent('last_seen', $id)));
+    }
+
+    public function testRepeatedPayloadDebugKeepsInputTargetConversionAndEveryWrite(): void
+    {
+        $device = $this->createRecorder(self::DEVICE, PerformanceDevice::class);
+        $id = (new ReflectionProperty($device, 'InstanceID'))->getValue($device);
+        $register = new ReflectionMethod($device, 'RegisterVariableBoolean');
+        $register->invoke($device, 'occupancy', 'Occupancy');
+        $variableID = IPS_GetObjectIDByIdent('occupancy', $id);
+        $offset = \count(IPS\DebugServer::getDebugMessages($id));
+        foreach (['ON', 'ON', 'invalid'] as $value) {
+            $device->ReceiveData($this->frame(['occupancy' => $value]));
+        }
+        $data = array_column(array_slice(IPS\DebugServer::getDebugMessages($id), $offset), 'Data');
+        $counts = array_count_values($data);
+        $this->assertSame(2, $counts['Verarbeite: Key=occupancy, Value=ON']);
+        $this->assertSame(2, $counts['Variable ID: ' . $variableID . ', Ident: occupancy, Typ: 0, Ursprünglicher Wert: "ON"']);
+        $this->assertSame(2, $counts['Setze Variable: occupancy auf Wert: true']);
+        $this->assertSame(1, $counts['Unbekannter boolescher Stringwert für occupancy: "invalid" -> false']);
+        $this->assertSame(1, $counts['Setze Variable: occupancy auf Wert: false']);
+        $this->assertFalse(GetValue($variableID));
+        $this->assertSame([], preg_grep('/^(Existierende Variable gefunden|Verarbeite Variable):/', $data));
+    }
+
+    public function testFailedDebugChannelCannotInterruptWritesOrHideProcessingErrors(): void
+    {
+        $device = $this->createRecorder(self::DEVICE, PerformanceDevice::class);
+        $id = (new ReflectionProperty($device, 'InstanceID'))->getValue($device);
+        (new ReflectionMethod($device, 'RegisterVariableBoolean'))->invoke($device, 'occupancy', 'Occupancy');
+        $variableID = IPS_GetObjectIDByIdent('occupancy', $id);
+        $messages = new ReflectionProperty(IPS\DebugServer::class, 'messages');
+        $original = $messages->getValue();
+        // Der Stub kann an diesen Eintrag keine Meldungen anhängen.
+        $messages->setValue(null, [$id => 1] + $original);
+        try {
+            $device->ReceiveData($this->frame(['occupancy' => true]));
+            $device->ReceiveData($this->frame(['occupancy' => true]));
+            $this->assertSame([['occupancy', true], ['occupancy', true]], $device->writes);
+            $this->assertTrue(GetValue($variableID));
+            $device->abortWrite = true;
+            try {
+                $device->ReceiveData($this->frame(['occupancy' => false]));
+                $this->fail('Exception swallowed');
+            } catch (RuntimeException $error) {
+                $this->assertSame('cancel', $error->getMessage());
+            }
+        } finally {
+            $messages->setValue(null, $original);
+        }
+        $device->abortWrite = false;
+        $device->ReceiveData($this->frame(['occupancy' => false]));
+        $this->assertFalse(GetValue($variableID));
+        $this->assertContains('Setze Variable: occupancy auf Wert: false', array_column(IPS\DebugServer::getDebugMessages($id), 'Data'));
+    }
+
     public function testPresentationMetadataIsConsumedOnceEvenOnFailure(): void
     {
         $device = $this->createRecorder(self::DEVICE, PerformanceDevice::class);

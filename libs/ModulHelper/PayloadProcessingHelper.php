@@ -310,18 +310,16 @@ trait PayloadProcessingHelper
         }
 
         $this->SendDebug('processPayload', \sprintf('Verarbeite: Key=%s, Value=%s', $key, $this->formatPayloadDebugValue($value)), 0);
-        if (!$this->TraceHelperCall(
-            'VariableValueProcessingHelper',
-            'processSpecialVariable',
-            fn (): mixed => $this->processSpecialVariable($key, $value),
-            'Ident=' . $key
-        )) {
-            $this->TraceHelperCall(
-                'PayloadVariableHelper',
-                'processVariable',
-                fn (): mixed => $this->processVariable($key, $value),
-                'Ident=' . $key
-            );
+        // processPayload protokolliert den gesamten Aufruf. Nur Fehler benötigen zusätzlich den Einzelpfad.
+        $call = 'VariableValueProcessingHelper::processSpecialVariable';
+        try {
+            if (!$this->processSpecialVariable($key, $value)) {
+                $call = 'PayloadVariableHelper::processVariable';
+                $this->processVariable($key, $value);
+            }
+        } catch (\Throwable $exception) {
+            $this->TraceHelperFailure($call, $exception, 'Ident=' . $key);
+            throw $exception;
         }
     }
 

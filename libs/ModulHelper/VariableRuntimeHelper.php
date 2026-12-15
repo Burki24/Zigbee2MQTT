@@ -190,12 +190,20 @@ trait VariableRuntimeHelper
             return true;
         });
         try {
-            return parent::SetValue($ident, $value);
-        } catch (\Throwable) {
-            return false;
+            $written = parent::SetValue($ident, $value);
+        } catch (\Throwable $exception) {
+            $written = false;
         } finally {
             restore_error_handler();
         }
+        if (!$written) {
+            $this->SendDebug(
+                __FUNCTION__,
+                'Schreiben fehlgeschlagen: ' . $ident . ' (ID: ' . $variableID . ')' . (isset($exception) ? ' | ' . $exception::class : ''),
+                0
+            );
+        }
+        return $written;
     }
 
     /**

@@ -933,6 +933,16 @@ abstract class ModulBase extends \IPSModuleStrict
         return 'data:application/json;base64,' . base64_encode(json_encode($DebugData, JSON_PRETTY_PRINT));
     }
 
+    /** Ein Ausfall des Debug-Kanals darf die Verarbeitung der Gerätemeldung nicht abbrechen. */
+    protected function SendDebug(string $Message, string $Data, int $Format): bool
+    {
+        try {
+            return parent::SendDebug($Message, $Data, $Format);
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
     /** Keeps the legacy source available until the migrated attributes have been persisted. */
     protected function GetLegacyExposeFilePath(): string
     {
@@ -1185,21 +1195,14 @@ abstract class ModulBase extends \IPSModuleStrict
     private function TraceHelperCall(string $helper, string $operation, \Closure $callback, string $context = ''): mixed
     {
         $call = $helper . '::' . $operation;
-        $context = trim((string) preg_replace('/[\r\n]+/', ' ', $context));
-        if (strlen($context) > 160) {
-            $context = substr($context, 0, 157) . '...';
-        }
-        $suffix = $context === '' ? '' : ' | ' . $context;
+        $suffix = $this->HelperTraceSuffix($context);
         $this->SendDebug('HelperTrace', $call . ' [START]' . $suffix, 0);
 
         try {
             $result = $callback();
         } catch (\Throwable $exception) {
-            $this->SendDebug(
-                'HelperTrace',
-                $call . ' [ERROR] | Exception=' . $exception::class . ' | Code=' . $exception->getCode() . $suffix,
-                0
-            );
+            $this->TraceHelperFailure($call, $exception, $context);
+            $this->SendDebug('HelperTrace', $call . ' [END] | Abbruch' . $suffix, 0);
             throw $exception;
         }
 
@@ -1210,6 +1213,24 @@ abstract class ModulBase extends \IPSModuleStrict
         };
         $this->SendDebug('HelperTrace', $call . ' [END] | Result=' . $resultDescription . $suffix, 0);
         return $result;
+    }
+
+    private function TraceHelperFailure(string $call, \Throwable $exception, string $context): void
+    {
+        $this->SendDebug(
+            'HelperTrace',
+            $call . ' [ERROR] | Exception=' . $exception::class . ' | Code=' . $exception->getCode() . $this->HelperTraceSuffix($context),
+            0
+        );
+    }
+
+    private function HelperTraceSuffix(string $context): string
+    {
+        $context = trim((string) preg_replace('/[\r\n]+/', ' ', $context));
+        if (strlen($context) > 160) {
+            $context = substr($context, 0, 157) . '...';
+        }
+        return $context === '' ? '' : ' | ' . $context;
     }
 
     /**

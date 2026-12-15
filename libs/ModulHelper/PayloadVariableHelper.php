@@ -253,7 +253,6 @@ trait PayloadVariableHelper
             return false;
         }
 
-        $this->SendDebug('processVariable', 'Existierende Variable gefunden: ' . $ident, 0);
         $this->payloadWriteVariable = $this->EnsureExistingPayloadVariablePresentation($ident, $variableID);
         try {
             $this->SetValue($ident, $value);

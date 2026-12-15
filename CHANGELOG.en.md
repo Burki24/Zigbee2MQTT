@@ -11,6 +11,7 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## 7.0 compared with dev_V6
 
+- Devices and groups produce fewer debug entries for large MQTT reports. Received values and repeated write attempts remain visible. Failed writes identify the variable and its ID.
 - The Bridge scans for stale variables faster on larger networks. It checks the device list once per scan for unambiguous matches and queries only instances for references.
 - Mapping device variables and building HTML tiles take less time. Opening a device form now fetches the device list from the matching Bridge only once.
 - Repeated device reports still refresh the last update time and fire update events. If the value stays the same, the last change time remains unchanged. This also applies to the Aqara FP400 occupancy zones.

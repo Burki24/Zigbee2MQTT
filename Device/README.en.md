@@ -167,6 +167,7 @@ Manual deletion is respected and does not lead to immediate automatic recreation
 - Enum state commands preserve Zigbee2MQTT values. Covers may require `OPEN`, `CLOSE`, `STOP`, not Boolean or `ON`/`OFF`.
 - Classic WebFront may show raw values/input fields for newly created native presentations until the browser page is reloaded. Reproduced independently of the module under Symcon 9.1 and reported under 9.0; tile visualization is unaffected.
 - For support, use the instance's debug output or **Download debug data** and review exports before sharing them.
+- In the debug window, `HelperTrace` entries for `processPayload` mark the start and end of MQTT report processing. Use `processPayload`, `SetValue` and `SetValueDirect` to follow received values and individual write attempts, including repeated values. For write failures, search for **Schreiben fehlgeschlagen** and the variable ID.
 
 ## PHP functions
 

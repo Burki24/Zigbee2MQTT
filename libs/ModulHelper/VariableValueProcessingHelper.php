@@ -94,10 +94,8 @@ trait VariableValueProcessingHelper
             return false;
         }
 
-        $this->SendDebug(__FUNCTION__, 'Verarbeite Variable: ' . $ident . ' mit Wert: ' . json_encode($value), 0);
-
-        // Array Spezialbehandlung für
         if (\is_array($value)) {
+            $this->SendDebug(__FUNCTION__, 'Verarbeite Variable: ' . $ident . ' mit Wert: ' . $this->formatPayloadDebugValue($value), 0);
             // Color-Arrays
             if (strtolower($ident) === 'color') {
                 $this->handleColorVariable($ident, $value);
@@ -108,6 +106,12 @@ trait VariableValueProcessingHelper
         }
         $var = ($prepared['VariableID'] ?? null) === $variableID ? $prepared : IPS_GetVariable($variableID);
         $varType = $var['VariableType'];
+        $input = json_encode($value);
+        $this->SendDebug(
+            __FUNCTION__,
+            'Variable ID: ' . $variableID . ', Ident: ' . $ident . ', Typ: ' . $varType . ', Ursprünglicher Wert: ' . $input,
+            0
+        );
         $adjustedValue = $this->adjustValueByType($ident, $var, $value);
 
         // Legacy-Profilverarbeitung nur für nicht-boolesche Werte
@@ -127,7 +131,8 @@ trait VariableValueProcessingHelper
             }
         }
 
-        $this->SendDebug(__FUNCTION__, 'Setze Variable: ' . $ident . ' auf Wert: ' . json_encode($adjustedValue), 0);
+        $output = $adjustedValue === $value ? $input : json_encode($adjustedValue);
+        $this->SendDebug(__FUNCTION__, 'Setze Variable: ' . $ident . ' auf Wert: ' . $output, 0);
         $result = $this->SetModuleValue($ident, $variableID, $adjustedValue);
 
         // Spezialbehandlung für ColorTemp
@@ -305,19 +310,14 @@ trait VariableValueProcessingHelper
         $varType = $variableObject['VariableType'];
         $varID = $variableObject['VariableID'];
 
-        $this->SendDebug(__FUNCTION__, 'Variable ID: ' . $varID . ', Typ: ' . $varType . ', Ursprünglicher Wert: ' . json_encode($value), 0);
-
         switch ($varType) {
             case VARIABLETYPE_BOOLEAN:
                 return $this->adjustBooleanValueByType($ident, $value);
             case VARIABLETYPE_INTEGER:
-                $this->SendDebug(__FUNCTION__, 'Konvertiere zu int: ' . (int) $value, 0);
                 return (int) $value;
             case VARIABLETYPE_FLOAT:
-                $this->SendDebug(__FUNCTION__, 'Konvertiere zu float: ' . (float) $value, 0);
                 return (float) $value;
             case VARIABLETYPE_STRING:
-                $this->SendDebug(__FUNCTION__, 'Konvertiere zu string: ' . (string) $value, 0);
                 return (string) $value;
             default:
                 $this->SendDebug(__FUNCTION__, 'Unbekannter Variablentyp für ID ' . $varID . ', Wert: ' . json_encode($value), 0);
@@ -331,7 +331,6 @@ trait VariableValueProcessingHelper
     private function adjustBooleanValueByType(string $ident, mixed $value): bool
     {
         if (\is_bool($value)) {
-            $this->SendDebug('adjustValueByType', 'Wert ist bereits bool: ' . json_encode($value), 0);
             return $value;
         }
 
@@ -466,15 +465,7 @@ trait VariableValueProcessingHelper
      */
     private function storeSpecialVariableValue(string $ident, mixed $adjustedValue): void
     {
-        $debugValue = $this->formatPayloadDebugValue($adjustedValue);
-        $this->SendDebug('processSpecialVariable' . ' :: ' . __LINE__ . ' :: ', $ident . ' verarbeitet: ' . $ident . ' => ' . $debugValue, 0);
-
         $this->SetValueDirect($ident, $adjustedValue);
-        $this->SendDebug(
-            'processSpecialVariable',
-            \sprintf('SetValueDirect aufgerufen für %s mit Wert: %s (Typ: %s)', $ident, $debugValue, gettype($adjustedValue)),
-            0
-        );
         $this->updatePresetVariable($ident, $adjustedValue);
     }
 
