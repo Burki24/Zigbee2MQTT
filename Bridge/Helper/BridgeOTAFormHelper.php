@@ -118,10 +118,10 @@ trait BridgeOTAFormHelper
     /**
      * Baut eine nach Friendly Name und IEEE-Adresse indizierte OTA-Geraeteliste.
      */
-    private function BuildOTANetworkDeviceMap(): array
+    private function BuildOTANetworkDeviceMap(?array $networkDevices = null): array
     {
         $devices = [];
-        foreach ($this->ReadAttributeArray(self::ATTRIBUTE_NETWORK_DEVICES) as $device) {
+        foreach ($networkDevices ?? $this->ReadAttributeArray(self::ATTRIBUTE_NETWORK_DEVICES) as $device) {
             if (!\is_array($device)) {
                 continue;
             }
@@ -368,17 +368,24 @@ trait BridgeOTAFormHelper
     /**
      * Beobachtet OTA-Variablen und neue Kinder der zugehörigen Device-Instanzen.
      */
-    private function SynchronizeOTAMessageSubscriptions(): void
+    private function SynchronizeOTAMessageSubscriptions(?array $devices = null): void
     {
         $baseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
         $deviceIDs = [];
         $variableIDs = [];
         if ($baseTopic !== '') {
-            $networkDevices = $this->BuildOTANetworkDeviceMap();
+            $networkDevices = $this->BuildOTANetworkDeviceMap($devices);
             foreach (IPS_GetInstanceListByModuleID(self::GUID_MODULE_DEVICE) as $instanceID) {
                 if (@IPS_GetProperty($instanceID, self::MQTT_BASE_TOPIC) !== $baseTopic
                     || !$this->IsInstanceConnectedToSameSplitter($instanceID)
                 ) {
+                    continue;
+                }
+
+                $deviceName = trim((string) @IPS_GetProperty($instanceID, self::MQTT_TOPIC), '/');
+                $ieeeAddress = strtolower((string) @IPS_GetProperty($instanceID, 'IEEE'));
+                $networkDevice = $networkDevices[$deviceName] ?? $networkDevices[$ieeeAddress] ?? [];
+                if (!(bool) ($networkDevice['supports_ota'] ?? false)) {
                     continue;
                 }
 
@@ -392,13 +399,6 @@ trait BridgeOTAFormHelper
                     if ($object['ObjectType'] === OBJECTTYPE_VARIABLE && str_starts_with((string) $object['ObjectIdent'], 'update__')) {
                         $otaVariableIDs[] = $childID;
                     }
-                }
-
-                $deviceName = trim((string) @IPS_GetProperty($instanceID, self::MQTT_TOPIC), '/');
-                $ieeeAddress = strtolower((string) @IPS_GetProperty($instanceID, 'IEEE'));
-                $networkDevice = $networkDevices[$deviceName] ?? $networkDevices[$ieeeAddress] ?? [];
-                if (!(bool) ($networkDevice['supports_ota'] ?? false)) {
-                    continue;
                 }
 
                 $deviceIDs[] = $instanceID;

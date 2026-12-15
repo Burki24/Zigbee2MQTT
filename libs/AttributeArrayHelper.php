@@ -23,6 +23,22 @@ require_once __DIR__ . '/DataCompressionHelper.php';
  */
 trait AttributeArrayHelper
 {
+    /** @var array<string, array|null> Nur ausdrücklich für den laufenden Aufruf freigegebene Attribute. */
+    private array $attributeSnapshots = [];
+
+    protected function WithCachedAttributes(array $names, \Closure $operation): mixed
+    {
+        $added = array_diff_key(array_fill_keys($names, null), $this->attributeSnapshots);
+        $this->attributeSnapshots += $added;
+        try {
+            return $operation();
+        } finally {
+            foreach ($added as $name => $_) {
+                unset($this->attributeSnapshots[$name]);
+            }
+        }
+    }
+
     /**
      * Registriert ein Array Attribute.
      *
@@ -43,6 +59,9 @@ trait AttributeArrayHelper
      */
     protected function ReadAttributeArray(string $name): array
     {
+        if (isset($this->attributeSnapshots[$name])) {
+            return $this->attributeSnapshots[$name];
+        }
         set_error_handler(static function (): bool
         {
             return true;
@@ -72,7 +91,13 @@ trait AttributeArrayHelper
                 $this->WriteAttributeArrayData($name, $compressedData);
             }
         }
-        return \is_array($decoded) ? $decoded : [];
+        if (!\is_array($decoded)) {
+            return [];
+        }
+        if (array_key_exists($name, $this->attributeSnapshots)) {
+            $this->attributeSnapshots[$name] = $decoded;
+        }
+        return $decoded;
     }
 
     /**
@@ -82,6 +107,9 @@ trait AttributeArrayHelper
      */
     protected function WriteAttributeArray(string $name, array $value): void
     {
+        if (isset($this->attributeSnapshots[$name])) {
+            $this->attributeSnapshots[$name] = null;
+        }
         $Data = json_encode($value);
         $this->WriteAttributeArrayData(
             $name,

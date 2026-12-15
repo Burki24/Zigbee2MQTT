@@ -370,6 +370,9 @@ trait ExposeVariableRegistrationHelper
      */
     private function getKnownVariables(): array
     {
+        if ($this->payloadKnownVariables !== null) {
+            return $this->payloadKnownVariables;
+        }
         $data = array_values($this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES));
         if (!\count($data)) {
             $this->SendDebug(__FUNCTION__, 'Fehlende exposes oder features.', 0);
@@ -394,8 +397,11 @@ trait ExposeVariableRegistrationHelper
             }
         }
 
-        $this->SendDebug(__FUNCTION__ . ' Known Variables Array:', json_encode($knownVariables), 0);
+        $this->SendDebug(__FUNCTION__, 'Known variables: ' . \count($knownVariables), 0);
 
+        if ($this->payloadVariableIDs !== null) {
+            $this->payloadKnownVariables = $knownVariables;
+        }
         return $knownVariables;
     }
 
@@ -688,6 +694,7 @@ trait ExposeVariableRegistrationHelper
                         throw new \RuntimeException('Identify migration alias collision.');
                     }
                     IPS_SetIdent($legacy, $entry['alias']);
+                    unset($this->payloadVariableIDs[$ident], $this->payloadVariableIDs[$entry['alias']]);
                     // Keep the retained variable's presentation and user-owned settings unchanged.
                     // Only the obsolete module action is disabled; custom actions remain usable.
                     $this->DisableAction($entry['alias']);

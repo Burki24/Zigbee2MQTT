@@ -580,21 +580,24 @@ abstract class ModulBase extends \IPSModuleStrict
         $this->SendDebug('Filter', $filter, 0);
         $this->SetReceiveDataFilter($filter);
         $this->SetStatus(IS_ACTIVE);
-        $this->TraceHelperCall(
-            'VariableCatalogHelper',
-            'RefreshExposeVariableCatalog',
-            fn (): mixed => $this->RefreshExposeVariableCatalog()
-        );
-        $this->TraceHelperCall(
-            'VariableCatalogHelper',
-            'RefreshExistingExposeVariableRegistrations',
-            fn (): mixed => $this->RefreshExistingExposeVariableRegistrations()
-        );
-        $this->TraceHelperCall(
-            'TileHelpers',
-            'UpdateCustomTileVisualizationType',
-            fn (): mixed => $this->UpdateCustomTileVisualizationType()
-        );
+        $this->WithVariableCatalogBatch(function (): void
+        {
+            $this->TraceHelperCall(
+                'VariableCatalogHelper',
+                'RefreshExposeVariableCatalog',
+                fn (): mixed => $this->RefreshExposeVariableCatalog()
+            );
+            $this->TraceHelperCall(
+                'VariableCatalogHelper',
+                'RefreshExistingExposeVariableRegistrations',
+                fn (): mixed => $this->RefreshExistingExposeVariableRegistrations()
+            );
+            $this->TraceHelperCall(
+                'TileHelpers',
+                'UpdateCustomTileVisualizationType',
+                fn (): mixed => $this->UpdateCustomTileVisualizationType()
+            );
+        });
     }
 
     /**
@@ -861,6 +864,21 @@ abstract class ModulBase extends \IPSModuleStrict
         }
     }
 
+    /** Daten für die Variablenprüfung ohne Profile, Kinder und Base64-Export. */
+    public function GetVariableMaintenanceData(): array
+    {
+        return [
+            'Exposes'       => $this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES),
+            'LastPayload'   => $this->lastPayload,
+            'LatestPayload' => $this->latestPayload,
+            'SupportsOTA'   => $this->TraceHelperCall(
+                'VariableCatalogHelper',
+                'IsDeviceOTACapable',
+                fn (): mixed => $this->IsDeviceOTACapable()
+            )
+        ];
+    }
+
     /**
      * Erstellt einen herunterladbaren Diagnoseexport der aktuellen Instanz.
      *
@@ -885,14 +903,7 @@ abstract class ModulBase extends \IPSModuleStrict
             $DebugData['ModelUrl'] = 'https://www.zigbee2mqtt.io/devices/' . rawurlencode($ModelUrl) . '.html';
         }
         $DebugData['Config'] = json_decode(IPS_GetConfiguration($this->InstanceID), true);
-        $DebugData['Exposes'] = $this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES);
-        $DebugData['LastPayload'] = $this->lastPayload;
-        $DebugData['LatestPayload'] = $this->latestPayload;
-        $DebugData['SupportsOTA'] = $this->TraceHelperCall(
-            'VariableCatalogHelper',
-            'IsDeviceOTACapable',
-            fn (): mixed => $this->IsDeviceOTACapable()
-        );
+        $DebugData += $this->GetVariableMaintenanceData();
         $DebugData['Childs'] = [];
         $DebugData['Profile'] = [];
         foreach (IPS_GetChildrenIDs($this->InstanceID) as $childID) {
@@ -1094,10 +1105,14 @@ abstract class ModulBase extends \IPSModuleStrict
             return '';
         }
         // JSON-Nachricht dekodieren
+        $retained = false;
         [$topics, $payload] = $this->TraceHelperCall(
             'PayloadProcessingHelper',
             'validateAndParseMessage',
-            fn (): mixed => $this->validateAndParseMessage($JSONString)
+            function () use ($JSONString, &$retained): array
+            {
+                return $this->validateAndParseMessage($JSONString, $retained);
+            }
         );
         if (!$topics) {
             return '';
@@ -1131,8 +1146,7 @@ abstract class ModulBase extends \IPSModuleStrict
             return '';
         }
         if (isset($payload['native_zones'])) {
-            $frame = json_decode($JSONString, true);
-            $this->HandleNativeZonesReport($payload['native_zones'], (bool) ($frame['Retain'] ?? false));
+            $this->HandleNativeZonesReport($payload['native_zones'], $retained);
         }
 
         // Verarbeitet Payload

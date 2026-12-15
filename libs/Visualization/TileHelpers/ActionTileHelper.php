@@ -92,6 +92,12 @@ trait ActionTileHelper
 
         $values = [];
         foreach ($this->GetActionTileIdents() as $ident) {
+            if (isset($triggers[$ident])) {
+                $values[$ident] = $triggers[$ident];
+                unset($values[$ident]['options']);
+                $values[$ident]['kind'] = $this->GetActionTileKind($ident);
+                continue;
+            }
             $variableID = $this->GetObjectIDByIdent($ident);
             if ($variableID === false) {
                 continue;
@@ -142,6 +148,9 @@ trait ActionTileHelper
      */
     private function GetActionTileTriggerIdents(): array
     {
+        if (isset($this->payloadTile['triggerIdents'])) {
+            return $this->payloadTile['triggerIdents'];
+        }
         $idents = [];
         foreach (IPS_GetChildrenIDs($this->InstanceID) as $childID) {
             $object = IPS_GetObject((int) $childID);
@@ -158,7 +167,11 @@ trait ActionTileHelper
             $idents[] = $ident;
         }
 
-        return $this->SortActionTileTriggerIdents(array_values(array_unique($idents)));
+        $idents = $this->SortActionTileTriggerIdents(array_values(array_unique($idents)));
+        if ($this->payloadTile !== null) {
+            $this->payloadTile['triggerIdents'] = $idents;
+        }
+        return $idents;
     }
 
     /**

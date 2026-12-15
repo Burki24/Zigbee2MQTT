@@ -174,7 +174,7 @@ trait HeatingTileHelper
             return;
         }
 
-        $this->UpdateHeatingTileValue();
+        $this->ScheduleStateTileUpdate($this->UpdateHeatingTileValue(...));
     }
 
     /**

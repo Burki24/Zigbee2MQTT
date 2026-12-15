@@ -855,7 +855,8 @@
             return;
         }
         if (data.statusMode === 'software_poll') {
-            if (softwareMode() && !waitingFor && !positioning && !gesture && !removalDialog.open) {
+            if (softwareMode() && !waitingFor && !positioning && !gesture && !removalDialog.open
+                && data.software && JSON.stringify(state.software) !== JSON.stringify(data.software)) {
                 state.software = data.software;
                 render();
             }

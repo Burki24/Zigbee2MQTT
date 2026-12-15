@@ -92,7 +92,7 @@ trait RoomClimateTileHelper
     protected function UpdateRoomClimateTileValueIfRelevant(string $ident): void
     {
         if (isset(self::ROOM_CLIMATE_LABELS[$ident])) {
-            $this->UpdateRoomClimateTileValue();
+            $this->ScheduleStateTileUpdate($this->UpdateRoomClimateTileValue(...));
         }
     }
 

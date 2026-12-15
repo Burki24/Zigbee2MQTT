@@ -111,7 +111,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
     public function GetConfigurationForm(): string
     {
         return \Zigbee2MQTT\ModuleUpdateGuard::Execute(
-            fn (): string => $this->GetConfigurationFormWithAvailableInstanceInterface(),
+            fn (): string => $this->WithVariableMetadata($this->GetConfigurationFormWithAvailableInstanceInterface(...)),
             '{}'
         );
     }
@@ -793,56 +793,16 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
      */
     private function GetVisualizationTileDefinition(): ?array
     {
-        if ($this->ShouldForceSensorTile()) {
-            return [
-                'template' => 'sensor_tile.html',
-                'data'     => fn (): array => $this->BuildSensorTileData()
-            ];
-        }
-        if ($this->ShouldUseHeatingTile()) {
-            return [
-                'template' => 'heating_tile.html',
-                'data'     => fn (): array => $this->BuildHeatingTileData()
-            ];
-        }
-        if ($this->ShouldUseMeteredSwitchTile()) {
-            return [
-                'template' => 'metered_switch_tile.html',
-                'data'     => fn (): array => $this->BuildMeteredSwitchTileData()
-            ];
-        }
-        if ($this->ShouldUseWindowHandleTile()) {
-            return [
-                'template' => 'window_handle_tile.html',
-                'data'     => fn (): array => $this->BuildWindowHandleTileData()
-            ];
-        }
-        if ($this->ShouldUseSecurityTile()) {
-            return [
-                'template' => 'security_tile.html',
-                'data'     => fn (): array => $this->BuildSecurityTileData()
-            ];
-        }
-        if ($this->ShouldUseActionTile()) {
-            return [
-                'template' => 'action_tile.html',
-                'data'     => fn (): array => $this->BuildActionTileData()
-            ];
-        }
-        if ($this->ShouldUseRoomClimateTile()) {
-            return [
-                'template' => 'room_climate_tile.html',
-                'data'     => fn (): array => $this->BuildRoomClimateTileData()
-            ];
-        }
-        if ($this->ShouldUseSensorTile()) {
-            return [
-                'template' => 'sensor_tile.html',
-                'data'     => fn (): array => $this->BuildSensorTileData()
-            ];
-        }
-
-        return null;
+        return match ($this->GetCustomTileType()) {
+            'sensor'   => ['template' => 'sensor_tile.html', 'data' => $this->BuildSensorTileData(...)],
+            'heating'  => ['template' => 'heating_tile.html', 'data' => $this->BuildHeatingTileData(...)],
+            'switch'   => ['template' => 'metered_switch_tile.html', 'data' => $this->BuildMeteredSwitchTileData(...)],
+            'window'   => ['template' => 'window_handle_tile.html', 'data' => $this->BuildWindowHandleTileData(...)],
+            'security' => ['template' => 'security_tile.html', 'data' => $this->BuildSecurityTileData(...)],
+            'action'   => ['template' => 'action_tile.html', 'data' => $this->BuildActionTileData(...)],
+            'climate'  => ['template' => 'room_climate_tile.html', 'data' => $this->BuildRoomClimateTileData(...)],
+            default    => null
+        };
     }
 
     /**

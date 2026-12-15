@@ -15,7 +15,7 @@ trait PayloadProcessingHelper
      * @return array{0:array<int,string>|false,1:array|null|false} Topic-Bestandteile und Payload
      *         oder zweimal `false`, wenn die Nachricht nicht verarbeitet werden darf.
      */
-    private function validateAndParseMessage(string $JSONString): array
+    private function validateAndParseMessage(string $JSONString, bool &$retained = false): array
     {
         $baseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
         $mqttTopic = $this->ReadPropertyString(self::MQTT_TOPIC);
@@ -40,6 +40,7 @@ trait PayloadProcessingHelper
             return [false, false];
         }
 
+        $retained = (bool) ($messageData['Retain'] ?? false);
         $receivedTopic = (string) $messageData['Topic'];
         if (!$this->IsExpectedReceiveTopic($receivedTopic, $baseTopic, $mqttTopic)) {
             $this->SendDebug(__FUNCTION__, 'Ignoriere fremdes MQTT-Topic: ' . $receivedTopic, 0);
@@ -99,6 +100,11 @@ trait PayloadProcessingHelper
         if (end($topics) !== self::AVAILABILITY_TOPIC) {
             return false;
         }
+        return $this->WithVariableCatalogBatch(fn (): bool => $this->UpdateAvailability($payload));
+    }
+
+    private function UpdateAvailability(?array $payload): bool
+    {
         $this->RememberVariableDefinition('device_status', ['property' => 'device_status', 'type' => 'binary', 'label' => 'Availability'], 'system');
         if (!$this->CanCreateVariable('device_status', ['property' => 'device_status', 'type' => 'binary', 'label' => 'Availability'], 'system')) {
             return true;
@@ -160,15 +166,32 @@ trait PayloadProcessingHelper
             'Source=Payload'
         );
         // Nur Metadaten wiederverwenden. Jede Meldung durchläuft alle regulären Schreibpfade.
-        $previousTranslations = $this->payloadTranslationFiles;
-        $previousTile = $this->payloadTile;
-        $this->payloadTranslationFiles = [];
+        $nested = $this->payloadTile !== null;
+        $outerTileUpdates = $this->pendingTileUpdates;
+        $this->pendingTileUpdates = [];
         $this->payloadTile = [];
+        $this->payloadVariableIDs = [];
+        $this->payloadKnownVariables = null;
         try {
-            $this->processPayloadBatch($payload);
+            $this->WithCachedAttributes(
+                [self::ATTRIBUTE_EXPOSES],
+                fn (): mixed => $this->WithTranslationCache(function () use ($payload): void
+                {
+                    $this->processPayloadBatch($payload);
+                    if ($this->pendingTileUpdates !== []) {
+                        $type = $this->payloadTile['type'] ?? $this->GetCustomTileType();
+                        if (isset($this->pendingTileUpdates[$type])) {
+                            ($this->pendingTileUpdates[$type])();
+                        }
+                    }
+                })
+            );
         } finally {
-            $this->payloadTranslationFiles = $previousTranslations;
-            $this->payloadTile = $previousTile;
+            // Ein verschachtelter Report kann Exposes und Variablen verändert haben.
+            $this->payloadTile = $nested ? [] : null;
+            $this->pendingTileUpdates = $outerTileUpdates;
+            $this->payloadVariableIDs = $nested ? [] : null;
+            $this->payloadKnownVariables = null;
             $this->TraceHelperCall(
                 'VariableCatalogHelper',
                 'EndVariableCatalogBatch',
@@ -308,7 +331,7 @@ trait PayloadProcessingHelper
     private function formatPayloadDebugValue(mixed $value): string
     {
         if (\is_array($value)) {
-            return (string) json_encode($value);
+            return \count($value) > 32 ? 'Array (' . \count($value) . ')' : (string) json_encode($value);
         }
         if (\is_bool($value)) {
             return $value ? 'TRUE' : 'FALSE';

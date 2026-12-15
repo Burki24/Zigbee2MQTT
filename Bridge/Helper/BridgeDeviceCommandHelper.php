@@ -7,6 +7,30 @@ declare(strict_types=1);
  */
 trait BridgeDeviceCommandHelper
 {
+    /** Liefert nur Listen, die von der aktuellen Verbindung und dem aktuellen Basistopic stammen. */
+    public function GetConfiguratorSnapshot(): string
+    {
+        $current = $this->NetworkSource();
+        $result = [];
+        foreach (['devices' => self::ATTRIBUTE_NETWORK_SOURCE, 'groups' => self::ATTRIBUTE_NETWORK_GROUPS] as $key => $attribute) {
+            $source = $this->ReadAttributeArray($attribute);
+            if (($source['base_topic'] ?? null) !== $current['base_topic'] || ($source['connection'] ?? null) !== $current['connection']) {
+                continue;
+            }
+            $list = $key === 'devices' ? $this->ReadAttributeArray(self::ATTRIBUTE_NETWORK_DEVICES) : $source['groups'];
+            foreach ($list as $index => $entry) {
+                if (!\is_array($entry)) {
+                    unset($list[$index]);
+                    continue;
+                }
+                // Keine Cluster- und Endpoint-Definitionen an das Listenformular übertragen.
+                unset($list[$index]['endpoints']);
+            }
+            $result[$key] = ['received' => $source['received'], 'list' => $list];
+        }
+        return json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '[]';
+    }
+
     /**
      * Liefert die aus bridge/devices bekannten Endpoint-Daten eines Geraets.
      *
@@ -196,6 +220,14 @@ trait BridgeDeviceCommandHelper
         }
 
         return true;
+    }
+    private function NetworkSource(): array
+    {
+        return [
+            'base_topic' => $this->ReadPropertyString(self::MQTT_BASE_TOPIC),
+            'connection' => IPS_InstanceExists($this->InstanceID) ? IPS_GetInstance($this->InstanceID)['ConnectionID'] : 0,
+            'received'   => time()
+        ];
     }
 
     /**

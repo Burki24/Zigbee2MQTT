@@ -63,9 +63,9 @@ Weitere allgemeine Hinweise zu Konfiguratoren sind der [Symcon Dokumentation](ht
 
 ### Aktualisieren der Listen
 
-Die Listen werden beim Öffnen des Formulars aus den zuletzt verfügbaren Bridge- und Zigbee2MQTT-Daten aufgebaut. Bei großen Zigbee-Netzen oder kurz nach einer Neuinstallation kann die erste Antwort einige Sekunden dauern.
+Das Formular zeigt sofort die zuletzt verfügbaren Daten der passenden Bridge und die lokalen Instanzen. Es prüft die Verbindung im Hintergrund und lädt fehlende oder mehr als 60 Sekunden alte Listen über die Extension nach. Die Statuszeile zeigt, ob die Aktualisierung noch läuft oder eine Antwort fehlt.
 
-Über **Aktualisieren** wird die jeweilige Liste erneut aufgebaut. Das ist sinnvoll, wenn Geräte in Zigbee2MQTT umbenannt, neue Gruppen angelegt, die Bridge-Erweiterung aktualisiert oder gerade erst neue Geräte angelernt wurden.
+Mit **Listen aktualisieren** fordern Sie beide Listen erneut an, etwa nach dem Umbenennen eines Geräts. Bei einer fehlgeschlagenen Verbindung oder einer veralteten Liste bleiben vorhandene Zuordnungen sichtbar. Die Neuanlage aus betroffenen Einträgen ist erst mit aktuellen Daten möglich.
 
 ### Trennung mehrerer Zigbee2MQTT-Installationen
 

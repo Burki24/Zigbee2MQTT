@@ -41,7 +41,9 @@ Friendly names such as `Floor/Room/Lighting/Lamp` appear as a hierarchy. The con
 
 ### Refreshing lists
 
-The form builds its lists from the most recently available Bridge and Zigbee2MQTT data. The first response may take several seconds in a large network or after initial installation. Use **Refresh** after renaming devices, adding groups, pairing devices or updating the extension.
+The form immediately shows local instances and the latest data from the matching Bridge. It checks connectivity in the background and requests missing lists or lists older than 60 seconds from the extension. The status line indicates pending updates and missing responses.
+
+Choose **Refresh lists** to request both lists again, for example after renaming a device. Existing assignments remain visible if the installation is offline or data is stale. Creating instances from affected entries requires current data.
 
 ### Multiple Zigbee2MQTT installations
 

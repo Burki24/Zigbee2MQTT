@@ -189,7 +189,7 @@ Bei älteren Migrationen bleiben vorhandene Exposes-Dateien als Wiederherstellun
 
 #### III. Symcon-Extension prüfen <!-- omit in toc -->
 
-Nach dem Update ist die Bridge-Konfiguration zu öffnen und der Extension-Stand zu prüfen. Die Modulbibliothek enthält die Symcon-Extension **6.11 für Zigbee2MQTT 2.x** und **6.09 für Zigbee2MQTT 1.x**. Beide Extension-Varianten behandeln ungültige JSON-Anfragen kontrolliert und unterstützen mehrstufige MQTT-Basistopics. Dynamische Gerätefunktionen werden auch in Gruppen berücksichtigt. Die OTA-Unterstützung wird anhand aktueller sowie älterer Zigbee2MQTT-Gerätedefinitionen erkannt. Ab Version 6.09 berücksichtigt die Gruppenabfrage die verfügbaren Mitglieder auch dann, wenn einzelne Gerätedefinitionen oder Exposes fehlen. Die Anzeige des beobachteten Pfads zum Koordinator ist für Z-Stack ab 6.10 und für Ember ab 6.11 verfügbar.
+Nach dem Update ist die Bridge-Konfiguration zu öffnen und der Extension-Stand zu prüfen. Die Modulbibliothek enthält die Symcon-Extension **6.12 für Zigbee2MQTT 2.x** und **6.10 für Zigbee2MQTT 1.x**. Beide Extension-Varianten behandeln ungültige JSON-Anfragen kontrolliert und unterstützen mehrstufige MQTT-Basistopics. Dynamische Gerätefunktionen werden auch in Gruppen berücksichtigt. Die OTA-Unterstützung wird anhand aktueller sowie älterer Zigbee2MQTT-Gerätedefinitionen erkannt. Ab Version 6.09 berücksichtigt die Gruppenabfrage die verfügbaren Mitglieder auch dann, wenn einzelne Gerätedefinitionen oder Exposes fehlen. Die Anzeige des beobachteten Pfads zum Koordinator ist für Z-Stack ab 6.10 und für Ember ab 6.11 verfügbar.
 
 Die Bridge zeigt die Zigbee2MQTT-Version sowie die installierte und die mitgelieferte Extension-Version an. Eine separate Online-/Offline-Statuszeile weist bei Offline-Status auf den zuletzt gemeldeten Versionsstand hin; die Versionszeile bleibt bei Verbindungswechseln unverändert. Installation und Update starten ausschließlich durch den Anwender über **Symcon Erweiterung installieren oder updaten** oder anhand der [manuellen Anleitung](#34-installation-der-ip-symcon-extension-in-zigbee2mqtt). Ein Modulupdate installiert die Extension nicht automatisch.
 
@@ -275,7 +275,7 @@ Extension-Dateien und Pfade innerhalb Z2M:
 1. Ein vollständiges Backup der Symcon-9.0-Installation erstellen.
 2. Symcon auf 9.1 aktualisieren und prüfen, ob die bestehenden Instanzen geladen sind.
 3. In der vorhandenen Modulbibliothek den Zweig von `dev_V6` auf `Symcon-9.1_MQTT5` umstellen und die Bibliothek aktualisieren.
-4. In der Bridge den Extension-Stand prüfen. Die Aktualisierung auf 6.11 für Zigbee2MQTT 2.x oder 6.09 für 1.x bei Bedarf manuell bestätigen. Danach die Bridge sowie bestehende Geräte und Gruppen kontrollieren.
+4. In der Bridge den Extension-Stand prüfen. Die Aktualisierung auf 6.12 für Zigbee2MQTT 2.x oder 6.10 für 1.x bei Bedarf manuell bestätigen. Danach die Bridge sowie bestehende Geräte und Gruppen kontrollieren.
 
 Die [Versionshinweise für 7.0](docs/BETA_RELEASE_NOTES.md) fassen die Änderungen zusammen. Für einen Rückwechsel zu Symcon 9.0 das vor dem Upgrade erstellte Backup wiederherstellen.
 

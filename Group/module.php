@@ -133,7 +133,7 @@ class Zigbee2MQTTGroup extends \Zigbee2MQTT\ModulBase
     public function GetConfigurationForm(): string
     {
         return \Zigbee2MQTT\ModuleUpdateGuard::Execute(
-            fn (): string => $this->GetConfigurationFormWithAvailableInstanceInterface(),
+            fn (): string => $this->WithVariableMetadata($this->GetConfigurationFormWithAvailableInstanceInterface(...)),
             '{}'
         );
     }

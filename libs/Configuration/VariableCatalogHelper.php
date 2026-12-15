@@ -24,6 +24,27 @@ trait VariableCatalogHelper
     /** Merkt, ob der Katalog innerhalb des laufenden Batches veraendert wurde. */
     private bool $variableCatalogBatchDirty = false;
 
+    /** Begrenzter Lesekontext für Formular, Registrierung oder Verfügbarkeit. */
+    protected function WithVariableMetadata(\Closure $operation): mixed
+    {
+        return $this->WithCachedAttributes([
+            self::ATTRIBUTE_EXPOSES, self::ATTRIBUTE_FILTERED, self::ATTRIBUTE_DISABLED_VARIABLES,
+            self::ATTRIBUTE_DELETED_VARIABLES, self::ATTRIBUTE_DEVICE_ENDPOINTS,
+            self::ATTRIBUTE_DEVICE_OPTION_DEFINITIONS, self::ATTRIBUTE_DEVICE_OPTIONS,
+            self::ATTRIBUTE_GROUP_MEMBERS, 'IdentifyEnumMigrations'
+        ], fn (): mixed => $this->WithTranslationCache($operation));
+    }
+
+    private function WithVariableCatalogBatch(\Closure $operation): mixed
+    {
+        $this->BeginVariableCatalogBatch();
+        try {
+            return $this->WithVariableMetadata($operation);
+        } finally {
+            $this->EndVariableCatalogBatch();
+        }
+    }
+
     /**
      * Startet eine verschachtelbare Katalogverarbeitung.
      *
@@ -153,6 +174,14 @@ trait VariableCatalogHelper
         $catalog = $this->ReadVariableCatalog();
         $presentationMigrationByIdent = $this->ReadPresentationMigrationLogByIdent();
         ksort($catalog);
+        $flags = [];
+        foreach ([self::ATTRIBUTE_FILTERED, self::ATTRIBUTE_DISABLED_VARIABLES, self::ATTRIBUTE_DELETED_VARIABLES] as $attribute) {
+            foreach ($this->ReadAttributeArray($attribute) as $ident) {
+                if (\is_string($ident)) {
+                    $flags[$ident][$attribute] = true;
+                }
+            }
+        }
 
         $rows = [];
         foreach ($catalog as $ident => $entry) {
@@ -161,7 +190,7 @@ trait VariableCatalogHelper
             }
 
             $ident = (string) $ident;
-            $rows[] = $this->BuildVariableSelectionFormRow($ident, $entry, $presentationMigrationByIdent[$ident] ?? null);
+            $rows[] = $this->BuildVariableSelectionFormRow($ident, $entry, $presentationMigrationByIdent[$ident] ?? null, $flags[$ident] ?? []);
         }
 
         return $rows;
@@ -784,7 +813,7 @@ trait VariableCatalogHelper
                 continue;
             }
 
-            $validExposeIdents = array_merge($validExposeIdents, $this->RememberExposeFeatureRecursive($expose));
+            array_push($validExposeIdents, ...$this->RememberExposeFeatureRecursive($expose));
         }
         $this->RemoveStaleExposeCatalogEntries($validExposeIdents);
     }
@@ -989,7 +1018,7 @@ trait VariableCatalogHelper
      */
     private function RemoveStaleExposeCatalogEntries(array $validExposeIdents): void
     {
-        $validExposeIdents = array_unique($validExposeIdents);
+        $validExposeIdents = array_fill_keys($validExposeIdents, true);
         $catalog = $this->ReadVariableCatalog();
         $changed = false;
         $removedIdents = [];
@@ -999,7 +1028,7 @@ trait VariableCatalogHelper
                 continue;
             }
 
-            if (\in_array((string) $ident, $validExposeIdents, true) || $this->GetObjectIDByIdent((string) $ident) !== false) {
+            if (isset($validExposeIdents[$ident]) || $this->GetObjectIDByIdent((string) $ident) !== false) {
                 continue;
             }
 
@@ -1024,12 +1053,12 @@ trait VariableCatalogHelper
     /**
      * Baut eine einzelne Zeile fuer die Variablenverwaltung.
      */
-    private function BuildVariableSelectionFormRow(string $ident, array $entry, ?array $presentationMigration): array
+    private function BuildVariableSelectionFormRow(string $ident, array $entry, ?array $presentationMigration, array $flags): array
     {
         $exists = $this->GetObjectIDByIdent($ident) !== false;
-        $filtered = \in_array($ident, $this->ReadAttributeArray(self::ATTRIBUTE_FILTERED), true);
-        $disabled = \in_array($ident, $this->ReadAttributeArray(self::ATTRIBUTE_DISABLED_VARIABLES), true);
-        $deleted = \in_array($ident, $this->ReadAttributeArray(self::ATTRIBUTE_DELETED_VARIABLES), true);
+        $filtered = isset($flags[self::ATTRIBUTE_FILTERED]);
+        $disabled = isset($flags[self::ATTRIBUTE_DISABLED_VARIABLES]);
+        $deleted = isset($flags[self::ATTRIBUTE_DELETED_VARIABLES]);
 
         $state = $exists ? 'Created' : 'Not created';
         $action = $exists ? 'Disable' : 'Create';

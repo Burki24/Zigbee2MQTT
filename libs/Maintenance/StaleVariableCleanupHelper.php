@@ -133,33 +133,27 @@ final class StaleVariableCleanupHelper
                         && !($capabilities['color_temp'] ?? false)
                         && !$inPayload;
 
+                    $review = (bool) $options['showPayloadOnlyReview'] && !$inExpose && $inPayload
+                        && !$isUnsupportedColorTemperatureDerived && !$isUnsupportedDerivedWhiteColor;
+                    $reason = match (true) {
+                        $isUnsupportedColorTemperatureDerived => 'Abgeleitete Farbtemperaturvariable ohne aktuelles color_temp-Expose',
+                        $isUnsupportedDerivedWhiteColor => 'Abgeleitete Weiss-Farbvariable ohne aktuelles Farb- oder Farbtemperatur-Expose',
+                        !$inExpose && !$inPayload => 'Nicht in aktuellen Exposes und nicht im letzten Payload',
+                        $review => 'Nur im letzten Payload vorhanden, nicht in aktuellen Exposes',
+                        default => null
+                    };
+                    if ($reason === null) {
+                        ++$keptCount;
+                        continue;
+                    }
+
                     $row = self::BuildCandidateRow((int) $instanceID, (int) $childID, $moduleType, $ident, $sources, $archiveID);
-
-                    if ($isUnsupportedColorTemperatureDerived) {
-                        $row['reason'] = 'Abgeleitete Farbtemperaturvariable ohne aktuelles color_temp-Expose';
-                        $clearCandidates[] = $row;
-                        continue;
-                    }
-
-                    if ($isUnsupportedDerivedWhiteColor) {
-                        $row['reason'] = 'Abgeleitete Weiss-Farbvariable ohne aktuelles Farb- oder Farbtemperatur-Expose';
-                        $clearCandidates[] = $row;
-                        continue;
-                    }
-
-                    if (!$inExpose && !$inPayload) {
-                        $row['reason'] = 'Nicht in aktuellen Exposes und nicht im letzten Payload';
-                        $clearCandidates[] = $row;
-                        continue;
-                    }
-
-                    if ((bool) $options['showPayloadOnlyReview'] && !$inExpose && $inPayload) {
-                        $row['reason'] = 'Nur im letzten Payload vorhanden, nicht in aktuellen Exposes';
+                    $row['reason'] = $reason;
+                    if ($review) {
                         $reviewCandidates[] = $row;
-                        continue;
+                    } else {
+                        $clearCandidates[] = $row;
                     }
-
-                    ++$keptCount;
                 }
             }
         }
@@ -314,6 +308,13 @@ final class StaleVariableCleanupHelper
     private static function DecodeExportData(int $instanceID): array
     {
         try {
+            if (\function_exists('Z2M_GetVariableMaintenanceData')) {
+                $data = Z2M_GetVariableMaintenanceData($instanceID);
+                if (\is_array($data) && isset($data['Exposes'])) {
+                    return $data;
+                }
+            }
+            // Abwärtskompatibel bei noch nicht aktualisierten Instanzen.
             $raw = Z2M_UIExportDebugData($instanceID);
         } catch (\Throwable $exception) {
             return ['error' => $exception->getMessage()];

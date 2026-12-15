@@ -430,7 +430,14 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
                 $this->WriteAttributeArray(self::ATTRIBUTE_SCAN, $scan);
             }
         }
-        $this->UpdateVisibleData();
+        if (!($scan['running'] ?? false)) {
+            return;
+        }
+
+        // Der Statustakt ändert weder die gespeicherte Topologie noch die Listen im Formular.
+        $status = $this->BuildScanStatus($scan, []);
+        $this->UpdateFormField('ScanStatus', 'caption', $status);
+        $this->PublishVisualization(['statusOnly' => true, 'scan' => ['running' => true, 'status' => $status]]);
     }
 
     /**
@@ -539,7 +546,10 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
      */
     private function UpdateVisibleData(): void
     {
-        $data = $this->BuildFormData();
+        [$data, $visualization] = $this->WithCachedAttributes(
+            [self::ATTRIBUTE_SCAN, self::ATTRIBUTE_TOPOLOGY],
+            fn (): array => [$this->BuildFormData(), $this->BuildVisualizationData()]
+        );
         $this->UpdateFormField('ScanStatus', 'caption', $data['status']);
         $this->UpdateFormField('ResetScanStatus', 'visible', $data['running']);
         $this->RoutingTableRefreshStateChanged($this->HasRoutingTableRefresh());
@@ -547,7 +557,12 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
             $this->UpdateFormField($field, 'values', json_encode($data[$key]));
             $this->UpdateFormField($field, 'rowCount', min(12, max(3, \count($data[$key]) + 1)));
         }
-        $visualizationData = json_encode($this->BuildVisualizationData(), JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT);
+        $this->PublishVisualization($visualization);
+    }
+
+    private function PublishVisualization(array $data): void
+    {
+        $visualizationData = json_encode($data, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT);
         if (\is_string($visualizationData)) {
             $this->UpdateVisualizationValue($visualizationData);
         }

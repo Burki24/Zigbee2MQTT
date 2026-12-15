@@ -129,7 +129,12 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
             return;
         }
         if ($action === 'GetSoftwareZoneStatus' && ($device['software'] ?? null) !== null) {
-            $this->PublishEditorState($device, '', 'software_poll');
+            $this->UpdateVisualizationValue(json_encode([
+                'scope'      => $device['scope'],
+                'media'      => $this->ReadPropertyInteger('FloorPlanID'),
+                'software'   => $device['software'],
+                'statusMode' => 'software_poll'
+            ], self::JSON));
             return;
         }
         if ($action === 'PreviewSoftwareZoneRemoval') {

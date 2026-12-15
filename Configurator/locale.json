@@ -1,6 +1,10 @@
 {
     "translations": {
         "de": {
+            "Showing local data. Updating in the background.": "Lokale Daten werden angezeigt und im Hintergrund aktualisiert.",
+            "Some lists are unavailable or outdated.": "Einige Listen fehlen oder sind veraltet.",
+            "Lists are up to date.": "Listen sind aktuell.",
+            "Refresh lists": "Listen aktualisieren",
             "Instance has no active parent.": "Instanz hat keinen aktiven Parent.",
             "Zigbee2MQTT Configurator": "Zigbee2MQTT Konfigurator",
             "Unknown": "Unbekannt",

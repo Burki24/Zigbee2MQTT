@@ -119,6 +119,17 @@ test('IPSymconExtension2.js observes Ember route records and restores the origin
     assert.equal(h.published.length, 2);
 });
 
+test('a circular device still contributes all group features', async () => {
+    const state = {property: 'state', type: 'binary', access: 7};
+    const device = createGroupDevice('0x01', {exposes: [{type: 'switch', features: [state]}]});
+    device.zh.owner = device;
+    const h = createHarness('IPSymconExtension2.js', 'house/z2m', [device]);
+    await h.extension.onMQTTMessage({topic: 'house/z2m/SymconExtension/request/getGroupInfo/Floor/Lights', message: '{"transaction":55}'});
+    assert.deepEqual(h.published[0].payload.switch.features, [state]);
+    assert.deepEqual(h.resolved, ['Floor/Lights', '0x01']);
+    assert.equal(h.published[0].payload.members.length, 1);
+});
+
 function createGroupDevice(ieeeAddr, definition) {
     return {
         ieeeAddr, name: `Floor/Device${ieeeAddr}`, zh: {}, options: {}, definition,
@@ -393,7 +404,7 @@ for (const filename of ['IPSymconExtension.js', 'IPSymconExtension2.js']) {
             topic: 'SymconExtension/lists/response/getDevicesLight',
             payload: {list: [], transaction: 42}
         }]);
-        const expectedVersion = filename === 'IPSymconExtension2.js' ? /Version: 6\.11\r?\n/ : /Version: 6\.09\r?\n/;
+        const expectedVersion = filename === 'IPSymconExtension2.js' ? /Version: 6\.12\r?\n/ : /Version: 6\.10\r?\n/;
         assert.match(fs.readFileSync(path.join(__dirname, '..', 'libs', filename), 'utf8'), expectedVersion);
     });
 }

@@ -1,6 +1,6 @@
 /*
  IPSymconExtension
- Version: 6.09
+ Version: 6.10
 */
 
 class IPSymconExtension {
@@ -123,7 +123,7 @@ class IPSymconExtension {
                 };
                 try {
                     for (const device of this.zigbee.devicesIterator()) {
-                        devices.list = devices.list.concat(this.#createDevicePayload(device, false, lightweight));
+                        devices.list.push(this.#createDevicePayload(device, false, lightweight));
                     }
                 } catch (error) {
                     devices.list = this.zigbee.devices(false).map(device => this.#createDevicePayload(device, false, lightweight));
@@ -154,7 +154,7 @@ class IPSymconExtension {
                 let devices = [];
                 try {
                     for (const device of this.zigbee.devicesIterator(this.#deviceNotCoordinator)) {
-                        devices = devices.concat(this.#createDevicePayload(device, false));
+                        devices.push(this.#createDevicePayload(device, false));
                     }
                 } catch (error) {
                     devices = this.zigbee.devices(false).map(device => this.#createDevicePayload(device, false));
@@ -257,19 +257,20 @@ class IPSymconExtension {
                 groupExposes.scenes = this.#plainArray(group.scenes ?? group.meta?.scenes ?? []);
                 groupExposes.ID = group.ID ?? group.id ?? null;
                 groupExposes.friendly_name = group.friendly_name ?? groupName;
-                this.#processGroupDevices(group, groupExposes);
+                this.#processGroupDevices(groupExposes);
             }
         });
 
         return groupExposes;
     }
 
-    #processGroupDevices(group, groupExposes) {
-        this.#createLegacyGroupMemberPayload(group).forEach(member => {
+    #processGroupDevices(groupExposes) {
+        const indexes = new Map();
+        groupExposes.members.forEach(member => {
             const device = this.zigbee.resolveEntity(member.ieee_address || member.device);
             if (typeof device !== "undefined") {
                 try {
-                    this.#addDeviceExposesToGroup(device, groupExposes);
+                    this.#addDeviceExposesToGroup(device, groupExposes, indexes);
                 } catch (error) {
                     // An unresolved or failing member must not abort the group response.
                     const reason = error instanceof Error ? error.message : String(error);
@@ -304,7 +305,7 @@ class IPSymconExtension {
         });
     }
 
-    #addDeviceExposesToGroup(device, groupExposes) {
+    #addDeviceExposesToGroup(device, groupExposes, indexes) {
         let exposes = [];
 
         // Z2M resolves dynamic exposes with the current device and options.
@@ -325,14 +326,16 @@ class IPSymconExtension {
         exposes.forEach(expose => {
             const type = expose.type;
             if (groupExposes[type]) {
-                this.#processExposeFeatures(expose, groupExposes[type]);
+                if (!indexes.has(type)) indexes.set(type, new Map());
+                this.#processExposeFeatures(expose, groupExposes[type], indexes.get(type));
             }
         });
     }
-    #processExposeFeatures(expose, groupExposeType) {
+    #processExposeFeatures(expose, groupExposeType, index) {
         expose.features.forEach(feature => {
-            const existingIndex = groupExposeType.features.findIndex(f => f.property === feature.property);
-            if (existingIndex === -1) {
+            const existingIndex = index.get(feature.property);
+            if (existingIndex === undefined) {
+                index.set(feature.property, groupExposeType.features.length);
                 groupExposeType.features.push(feature);
                 return;
             }

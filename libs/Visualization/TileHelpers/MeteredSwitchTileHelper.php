@@ -103,7 +103,7 @@ trait MeteredSwitchTileHelper
             return;
         }
 
-        $this->UpdateMeteredSwitchTileValue();
+        $this->ScheduleStateTileUpdate($this->UpdateMeteredSwitchTileValue(...));
     }
 
     /**

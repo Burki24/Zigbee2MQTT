@@ -319,9 +319,10 @@ trait BridgeDiagnosticHelper
 
         usort($networkDevices, static fn (array $left, array $right): int => strnatcasecmp($left['friendly_name'], $right['friendly_name']));
         $this->WriteAttributeArray(self::ATTRIBUTE_NETWORK_DEVICES, $networkDevices);
+        $this->WriteAttributeArray(self::ATTRIBUTE_NETWORK_SOURCE, $this->NetworkSource());
         $this->WriteAttributeArray(self::ATTRIBUTE_DIAGNOSTIC_UNSUPPORTED_DEVICES, $unsupported);
         $this->WriteAttributeArray(self::ATTRIBUTE_DIAGNOSTIC_INTERVIEW_DEVICES, $interviewIssues);
-        $this->SynchronizeOTAMessageSubscriptions();
+        $this->SynchronizeOTAMessageSubscriptions($networkDevices);
     }
 
     /**

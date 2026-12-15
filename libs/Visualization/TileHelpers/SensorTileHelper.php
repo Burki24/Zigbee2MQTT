@@ -120,7 +120,7 @@ trait SensorTileHelper
             return;
         }
 
-        $this->UpdateSensorTileValue();
+        $this->ScheduleStateTileUpdate($this->UpdateSensorTileValue(...));
     }
 
     /**

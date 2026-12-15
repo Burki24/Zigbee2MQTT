@@ -54,6 +54,9 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## Fixes
 
+- Devices and groups reuse translations and metadata within a single call. State tiles display the final state of each MQTT report. Variable writes and individual button presses are preserved.
+- The configurator requests missing lists in the background. Classic discovery limits the time spent waiting for messages. The network map retains the current view during scan status updates.
+- Extensions 6.12 for Zigbee2MQTT 2.x and 6.10 for 1.x build device lists faster. The 2.x extension preserves group features for circular device objects.
 - Reported Zigbee brightness levels are rounded to the nearest whole percentage so that the reported and requested percentages agree for common device ranges.
 - Late MQTT responses carrying a transaction ID can no longer complete a new request through a reused ID after a timeout. ID allocation remains monotonic across configuration changes and restarts.
 

@@ -27,7 +27,6 @@ trait PayloadVariableHelper
      * @see \IPSModule::GetBuffer()
      * @see \IPSModule::SendDebug()
      * @see \IPSModule::GetIDForIdent()
-     * @see debug_backtrace()
      */
     protected function getOrRegisterVariable(string $ident, ?array $variableProps = null, ?string $formattedLabel = null): ?int
     {
@@ -35,10 +34,6 @@ trait PayloadVariableHelper
         if ($this->BUFFER_PROCESSING_MIGRATION) {
             return null;
         }
-
-        $backtrace = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 2);
-        $caller = isset($backtrace[1]['function']) ? $backtrace[1]['function'] : 'unknown';
-        $this->SendDebug(__FUNCTION__, 'Aufruf von getOrRegisterVariable für Ident: ' . $ident . ' von Funktion: ' . $caller, 0);
 
         $variableID = $this->GetObjectIDByIdent($ident);
         if (!$variableID && $variableProps !== null) {

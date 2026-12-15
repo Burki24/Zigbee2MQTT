@@ -24,6 +24,8 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
      * wenn die Symcon-Extension bei frischen Installationen noch nicht aktuell ist.
      */
     private const TIMEOUT_CONFIGURATOR_QUICK_REQUEST = 5000;
+    private const CACHE_TTL = 60;
+    private const REFRESH_TIMER = 'RefreshConfigurator';
 
     /** @var array $DeviceValues */
     private static $DeviceValues = [
@@ -65,6 +67,7 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
         parent::Create();
         $this->RegisterAttributeInteger(self::ATTRIBUTE_TRANSACTION_ID_HIGH_WATER_MARK, 0);
         $this->RegisterPropertyString(self::MQTT_BASE_TOPIC, '');
+        $this->RegisterTimer(self::REFRESH_TIMER, 0, "@IPS_RequestAction(\$_IPS['TARGET'], 'RefreshConfigurator', true);");
         // Init Buffers
         $this->ClearTransactionData();
     }
@@ -88,6 +91,10 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
 
         //Never delete this line!
         parent::ApplyChanges();
+        $this->SetTimerInterval(self::REFRESH_TIMER, 0);
+        $this->Multi_ConfiguratorCache = [];
+        $this->ConfiguratorForceRefresh = false;
+        $this->ConfiguratorScheduled = false;
 
         $BaseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
         if (empty($BaseTopic)) {
@@ -117,7 +124,16 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
     public function RequestAction(string $ident, mixed $value): void
     {
         switch ($ident) {
+            case self::REFRESH_TIMER:
+                $this->RefreshConfigurator();
+                break;
             case 'ReloadForm':
+                $cache = $this->Multi_ConfiguratorCache;
+                if (\is_array($cache)) {
+                    unset($cache['checked']);
+                    $this->Multi_ConfiguratorCache = $cache;
+                }
+                $this->ConfiguratorForceRefresh = true;
                 $this->ReloadForm();
                 break;
         }
@@ -134,8 +150,6 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
      * @uses IPSModule::ReadPropertyString()
      * @uses IPSModule::Translate()
      * @uses Zigbee2MQTTConfigurator::RequestOptions()
-     * @uses Zigbee2MQTTConfigurator::getDevices()
-     * @uses Zigbee2MQTTConfigurator::getGroups()
      * @uses Zigbee2MQTTConfigurator::GetIPSInstancesByIEEE()
      * @uses Zigbee2MQTTConfigurator::GetIPSInstancesByBaseTopic()
      * @uses Zigbee2MQTTConfigurator::GetIPSInstancesByGroupId()
@@ -157,7 +171,6 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
      * @uses array_merge()
      * @uses array_push()
      * @uses array_pop()
-     * @uses array_search()
      */
     public function GetConfigurationForm(): string
     {
@@ -192,6 +205,11 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
         );
     }
 
+    protected function getTime(): int
+    {
+        return time();
+    }
+
     /**
      * Baut das Configurator-Formular nach Aktivierung des Reload-Schutzes auf.
      */
@@ -222,31 +240,36 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
             $this->SendDebug('Form', json_encode($Form), 0);
             return json_encode($Form);
         }
-        if (!@$this->RequestOptions()) {
-            $Form['actions'][0]['expanded'] = false;
-            $Form['actions'][1]['expanded'] = false;
-            $Form['actions'][] = [
-                'type'  => 'PopupAlert',
-                'popup' => [
-                    'items' => [[
-                        'type'    => 'Label',
-                        'color'   => 16711680,
-                        'bold'    => true,
-                        'caption' => $this->Translate('Zigbee2MQTT does not respond!')
-                    ]]
-                ]
-            ];
-            $this->SendDebug('Form', json_encode($Form), 0);
-            return json_encode($Form);
+        $snapshot = $this->ReadConfiguratorSnapshot();
+        $expired = ($snapshot['checked'] ?? 0) < $this->getTime() - self::CACHE_TTL;
+        if ($expired && !$this->ConfiguratorScheduled && !$this->ConfiguratorRunning) {
+            $this->SetTimerInterval(self::REFRESH_TIMER, 100);
+            $this->ConfiguratorScheduled = true;
         }
-
-        $Devices = $this->getDevices(); // Alle Geräte von Z2M laden
+        $currentDevices = $this->IsCurrentList($snapshot, 'devices');
+        $currentGroups = $this->IsCurrentList($snapshot, 'groups');
+        $status = match (true) {
+            $expired                            => 'Showing local data. Updating in the background.',
+            !($snapshot['online'] ?? false)     => 'Zigbee2MQTT does not respond!',
+            !$currentDevices || !$currentGroups => 'Some lists are unavailable or outdated.',
+            default                             => 'Lists are up to date.'
+        };
+        $Form['elements'][] = ['type' => 'Label', 'caption' => $this->Translate($status)];
+        $Form['elements'][] = [
+            'type'    => 'Button', 'caption' => $this->Translate('Refresh lists'),
+            'onClick' => 'IPS_RequestAction($id, "ReloadForm", true);'
+        ];
+        $Devices = $this->NormalizeDevices($snapshot['devices']['list'] ?? []);
+        $Groups = $this->NormalizeGroups($snapshot['groups']['list'] ?? []);
         $Form['actions'][0]['items'][1]['visible'] = $Devices === [];
         $this->SendDebug('NetworkDevices', 'Count: ' . \count($Devices), 0);
         $IPSDevicesByIEEE = $this->GetIPSInstancesByIEEE(); // ALLE Device-Instanzen mit IEEE holen
         $this->SendDebug('IPS Devices IEEE', json_encode($IPSDevicesByIEEE), 0);
         $IPSDevicesByTopic = $this->GetIPSInstancesByBaseTopic(self::GUID_MODULE_DEVICE, $BaseTopic); // Nur Device-Instanzen mit gleichem BaseTopic holen
         $this->SendDebug('IPS Devices Topic', json_encode($IPSDevicesByTopic), 0);
+        $paths = [];
+        $primaryIndex = $this->BuildInstanceIndex($IPSDevicesByIEEE);
+        $topicIndex = $this->BuildInstanceIndex($IPSDevicesByTopic);
         $valuesDevices = [];
         $valueId = 1;
 
@@ -258,21 +281,10 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
             $value = self::$DeviceValues; // Array leeren
             $Location = explode('/', $device['friendly_name']);
             $Name = array_pop($Location);
-            // erst nach IEEE suchen
-            $instanceID = array_search($device['ieeeAddr'], $IPSDevicesByIEEE);
+            $instanceID = $this->TakeInstance($primaryIndex, $device['ieeeAddr'], $IPSDevicesByIEEE)
+                ?: $this->TakeInstance($topicIndex, $device['friendly_name'], $IPSDevicesByTopic);
             if ($instanceID) {
-                unset($IPSDevicesByIEEE[$instanceID]);
-                if (isset($IPSDevicesByTopic[$instanceID])) { // wenn auch in IPSDevicesByTopic vorhanden, hier löschen
-                    unset($IPSDevicesByTopic[$instanceID]);
-                }
-            } else { // dann nach Topic suchen
-                $instanceID = array_search($device['friendly_name'], $IPSDevicesByTopic);
-                if ($instanceID) {
-                    unset($IPSDevicesByTopic[$instanceID]);
-                    if (isset($IPSDevicesByIEEE[$instanceID])) { // wenn auch in IPSDevicesByIEEE vorhanden, hier löschen
-                        unset($IPSDevicesByIEEE[$instanceID]);
-                    }
-                }
+                unset($IPSDevicesByIEEE[$instanceID], $IPSDevicesByTopic[$instanceID]);
             }
             if ($instanceID) {
                 $value['name'] = IPS_GetName($instanceID);
@@ -282,7 +294,7 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
                 $value['name'] = $Name;
                 $value['instanceID'] = 0;
             }
-            $value['parent'] = $this->AddParentElement($valueId, $valuesDevices, $Location, self::$DeviceValues);
+            $value['parent'] = $this->AddParentElement($valueId, $valuesDevices, $Location, self::$DeviceValues, $paths);
             $value['id'] = $valueId++;
             $value['ieee_address'] = $device['ieeeAddr'];
             $value['topic'] = $device['friendly_name'];
@@ -302,7 +314,11 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
                     'IEEE'                   => $device['ieeeAddr']
                 ]
             ];
-            array_push($valuesDevices, $value);
+            if (!$instanceID && !$currentDevices) {
+                unset($value['create']);
+            }
+            $paths[$value['topic']] ??= $value['id'];
+            $valuesDevices[] = $value;
         }
         foreach ($IPSDevicesByIEEE as $instanceID => $IEEE) { // Nur die restlichen IEEE Einträge anzeigen welche an unserem Splitter hängen
             if ((IPS_GetInstance($instanceID)['ConnectionID'] != IPS_GetInstance($this->InstanceID)['ConnectionID']) ||
@@ -319,7 +335,7 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
             $valuesDevices[] = [
                 'name'               => IPS_GetName($instanceID),
                 'id'                 => $valueId++,
-                'parent'             => $this->AddParentElement($valueId, $valuesDevices, $Location, self::$DeviceValues),
+                'parent'             => $this->AddParentElement($valueId, $valuesDevices, $Location, self::$DeviceValues, $paths),
                 'instanceID'         => $instanceID,
                 'ieee_address'       => $IEEE,
                 'topic'              => $Topic,
@@ -338,7 +354,7 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
             $valuesDevices[] = [
                 'name'               => IPS_GetName($instanceID),
                 'id'                 => $valueId++,
-                'parent'             => $this->AddParentElement($valueId, $valuesDevices, $Location, self::$DeviceValues),
+                'parent'             => $this->AddParentElement($valueId, $valuesDevices, $Location, self::$DeviceValues, $paths),
                 'instanceID'         => $instanceID,
                 'ieee_address'       => @IPS_GetProperty($instanceID, 'IEEE'),
                 'topic'              => $Topic,
@@ -352,8 +368,6 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
             ];
         }
 
-        $Groups = $this->getGroups();
-
         //Groups
         $this->SendDebug('NetworkGroups', 'Count: ' . \count($Groups), 0);
         $IPSGroupById = $this->GetIPSInstancesByGroupId(); // Alle Gruppen Instanzen holen wo BaseTopic und Splitter zu uns passen
@@ -361,24 +375,17 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
         $IPSGroupByTopic = $this->GetIPSInstancesByBaseTopic(self::GUID_MODULE_GROUP, $BaseTopic); // Alle Gruppen Instanzen holen wo das BaseTopic zu uns passt
         $this->SendDebug('IPS Group Topic', json_encode($IPSGroupByTopic), 0);
 
+        $paths = [];
+        $primaryIndex = $this->BuildInstanceIndex($IPSGroupById);
+        $topicIndex = $this->BuildInstanceIndex($IPSGroupByTopic);
         $valuesGroups = [];
         $valueId = 1;
         foreach ($Groups as $group) {
             $value = []; //Array leeren
-            $instanceID = array_search($group['ID'], $IPSGroupById);
-            if ($instanceID) { //erst nach ID suchen
-                unset($IPSGroupById[$instanceID]);
-                if (isset($IPSGroupByTopic[$instanceID])) { //wenn auch in IPSGroupByTopic vorhanden, hier löschen
-                    unset($IPSGroupByTopic[$instanceID]);
-                }
-            } else { // dann nach Topic suchen
-                $instanceID = array_search($group['friendly_name'], $IPSGroupByTopic);
-                if ($instanceID) {
-                    unset($IPSGroupByTopic[$instanceID]);
-                    if (isset($IPSGroupById[$instanceID])) { //wenn auch in IPSGroupById vorhanden, hier löschen
-                        unset($IPSGroupById[$instanceID]);
-                    }
-                }
+            $instanceID = $this->TakeInstance($primaryIndex, $group['ID'], $IPSGroupById)
+                ?: $this->TakeInstance($topicIndex, $group['friendly_name'], $IPSGroupByTopic);
+            if ($instanceID) {
+                unset($IPSGroupById[$instanceID], $IPSGroupByTopic[$instanceID]);
             }
             $Location = explode('/', $group['friendly_name']);
             $Name = array_pop($Location);
@@ -390,7 +397,7 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
                 $value['name'] = $Name;
                 $value['instanceID'] = 0;
             }
-            $value['parent'] = $this->AddParentElement($valueId, $valuesGroups, $Location, self::$GroupValues);
+            $value['parent'] = $this->AddParentElement($valueId, $valuesGroups, $Location, self::$GroupValues, $paths);
             $value['id'] = $valueId++;
             $value['ID'] = $group['ID'];
             $value['topic'] = $group['friendly_name'];
@@ -405,7 +412,11 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
                     'GroupId'                => $group['ID']
                 ]
             ];
-            array_push($valuesGroups, $value);
+            if (!$instanceID && !$currentGroups) {
+                unset($value['create']);
+            }
+            $paths[$value['topic']] ??= $value['id'];
+            $valuesGroups[] = $value;
         }
         foreach ($IPSGroupById as $instanceID => $ID) {
             $Topic = '';
@@ -418,7 +429,7 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
             $valuesGroups[] = [
                 'name'                  => IPS_GetName($instanceID),
                 'id'                    => $valueId++,
-                'parent'                => $this->AddParentElement($valueId, $valuesGroups, $Location, self::$GroupValues),
+                'parent'                => $this->AddParentElement($valueId, $valuesGroups, $Location, self::$GroupValues, $paths),
                 'instanceID'            => $instanceID,
                 'ID'                    => $ID,
                 'topic'                 => $Topic,
@@ -432,7 +443,7 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
             $valuesGroups[] = [
                 'name'                  => IPS_GetName($instanceID),
                 'id'                    => $valueId++,
-                'parent'                => $this->AddParentElement($valueId, $valuesGroups, $Location, self::$GroupValues),
+                'parent'                => $this->AddParentElement($valueId, $valuesGroups, $Location, self::$GroupValues, $paths),
                 'instanceID'            => $instanceID,
                 'ID'                    => @IPS_GetProperty($instanceID, 'GroupId'),
                 'topic'                 => $Topic,
@@ -445,8 +456,9 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
         $Form['actions'][0]['items'][0]['rowCount'] = (count($valuesDevices) > 15 ? 15 : count($valuesDevices) + 1);
         $Form['actions'][1]['items'][0]['values'] = $valuesGroups;
         $Form['actions'][1]['items'][0]['rowCount'] = (count($valuesGroups) > 15 ? 15 : count($valuesGroups) + 1);
-        $this->SendDebug('Form', json_encode($Form), 0);
-        return json_encode($Form);
+        $json = json_encode($Form);
+        $this->SendDebug('Form', $json, 0);
+        return $json;
     }
 
     /**
@@ -505,51 +517,84 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
         ], true);
     }
 
-    /**
-     * getDevices
-     *
-     * @return array
-     *
-     * @uses Zigbee2MQTTConfigurator::SendData()
-     */
-    private function getDevices(): array
+    private function ConfiguratorScope(): array
     {
-        $Devices = $this->ReadCachedNetworkDevicesFromBridge();
-        if ($Devices !== []) {
-            $this->SendDebug('getDevices:Cache', 'Bridge cache: ' . \count($Devices) . ' devices', 0);
-            return $Devices;
-        }
-
-        $Result = @$this->SendData(
-            self::SYMCON_EXTENSION_LIST_REQUEST . 'getDevicesLight',
-            [],
-            self::TIMEOUT_CONFIGURATOR_QUICK_REQUEST
-        );
-        if (\is_array($Result) && \is_array($Result['list'] ?? null)) {
-            return $Result['list'];
-        }
-
-        return [];
+        return [IPS_GetInstance($this->InstanceID)['ConnectionID'], $this->ReadPropertyString(self::MQTT_BASE_TOPIC), $this->FindMatchingBridgeInstanceID()];
     }
 
-    /**
-     * getGroups
-     *
-     * @return array
-     *
-     * @uses Zigbee2MQTTConfigurator::SendData()
-     */
-    private function getGroups(): array
+    private function IsCurrentList(array $snapshot, string $key): bool
     {
-        $Result = @$this->SendData(
-            self::SYMCON_EXTENSION_LIST_REQUEST . 'getGroups',
-            [],
-            self::TIMEOUT_CONFIGURATOR_QUICK_REQUEST
-        );
-        if (\is_array($Result) && \is_array($Result['list'] ?? null)) {
-            return $Result['list'];
+        return ($snapshot['online'] ?? true) && ($snapshot[$key]['received'] ?? 0) >= $this->getTime() - self::CACHE_TTL;
+    }
+
+    private function ReadConfiguratorSnapshot(): array
+    {
+        $scope = $this->ConfiguratorScope();
+        $cache = $this->Multi_ConfiguratorCache;
+        if (($cache['scope'] ?? null) !== $scope) {
+            $cache = ['scope' => $scope];
         }
-        return [];
+        $bridgeID = $scope[2];
+        if ($bridgeID !== false && \function_exists('Z2M_GetConfiguratorSnapshot')) {
+            try {
+                $json = @\Z2M_GetConfiguratorSnapshot($bridgeID);
+            } catch (\Throwable $error) {
+                $this->SendDebug(__FUNCTION__, $error->getMessage(), 0);
+                return $cache;
+            }
+            $bridge = \is_string($json) ? json_decode($json, true) : [];
+            foreach (['devices', 'groups'] as $key) {
+                if (($bridge[$key]['received'] ?? 0) > ($cache[$key]['received'] ?? 0) && isset($bridge[$key]['list'])) {
+                    $cache[$key] = $bridge[$key];
+                }
+            }
+        }
+        return $cache;
+    }
+
+    /** Einmaliger Timer. Kein MQTT-Warten während des Formularaufbaus. */
+    private function RefreshConfigurator(): void
+    {
+        $this->SetTimerInterval(self::REFRESH_TIMER, 0);
+        $this->ConfiguratorScheduled = false;
+        if ($this->ConfiguratorRunning || !$this->HasActiveParent() || $this->ReadPropertyString(self::MQTT_BASE_TOPIC) === '') {
+            return;
+        }
+        $this->ConfiguratorRunning = true;
+        $force = $this->ConfiguratorForceRefresh;
+        $this->ConfiguratorForceRefresh = false;
+        try {
+            $snapshot = $this->ReadConfiguratorSnapshot();
+            $snapshot['online'] = @$this->RequestOptions();
+            if ($snapshot['online']) {
+                foreach (['devices' => 'getDevicesLight', 'groups' => 'getGroups'] as $key => $request) {
+                    if ($snapshot['scope'] !== $this->ConfiguratorScope()) {
+                        return;
+                    }
+                    if (!$force && $this->IsCurrentList($snapshot, $key)) {
+                        continue;
+                    }
+                    $response = @$this->SendData(self::SYMCON_EXTENSION_LIST_REQUEST . $request, [], self::TIMEOUT_CONFIGURATOR_QUICK_REQUEST);
+                    if (\is_array($response['list'] ?? null)) {
+                        $snapshot[$key] = ['received' => $this->getTime(), 'list' => $response['list']];
+                    }
+                }
+            }
+            if ($snapshot['scope'] === $this->ConfiguratorScope()) {
+                $snapshot['checked'] = $this->getTime();
+                $this->Multi_ConfiguratorCache = $snapshot;
+            }
+        } catch (\Throwable $error) {
+            $this->SendDebug(__FUNCTION__, $error->getMessage(), 0);
+            if (isset($snapshot) && $snapshot['scope'] === $this->ConfiguratorScope()) {
+                $snapshot['online'] = false;
+                $snapshot['checked'] = $this->getTime();
+                $this->Multi_ConfiguratorCache = $snapshot;
+            }
+        } finally {
+            $this->ConfiguratorRunning = false;
+            $this->ReloadForm();
+        }
     }
 
     /**
@@ -577,26 +622,22 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
         return false;
     }
 
-    /**
-     * Liest bekannte Geraete aus dem Bridge-Cache, falls die SymconExtension-Liste nicht antwortet.
-     */
-    private function ReadCachedNetworkDevicesFromBridge(): array
+    private function NormalizeGroups(array $groups): array
     {
-        $BridgeID = $this->FindMatchingBridgeInstanceID();
-        if ($BridgeID === false || !\function_exists('Z2M_GetCachedNetworkDevices')) {
-            return [];
+        $result = [];
+        foreach ($groups as $group) {
+            $id = $group['ID'] ?? $group['id'] ?? null;
+            $members = $group['devices'] ?? $group['members'] ?? [];
+            if (!is_numeric($id) || !\is_string($group['friendly_name'] ?? null) || $group['friendly_name'] === '') {
+                continue;
+            }
+            $result[] = ['ID' => (int) $id, 'friendly_name' => $group['friendly_name'], 'devices' => \is_array($members) ? $members : []];
         }
+        return $result;
+    }
 
-        $Result = @\Z2M_GetCachedNetworkDevices($BridgeID);
-        if (!\is_string($Result) || $Result === '') {
-            return [];
-        }
-
-        $Decoded = json_decode($Result, true);
-        if (!\is_array($Decoded)) {
-            return [];
-        }
-
+    private function NormalizeDevices(array $Decoded): array
+    {
         $Devices = [];
         foreach ($Decoded as $Device) {
             if (!\is_array($Device)) {
@@ -634,36 +675,28 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
         ];
     }
 
-    /**
-     * TopicPathExists
-     *
-     * @param  array $values
-     * @param  string $Topic
-     * @return int|false
-     */
-    private function TopicPathExists(array $values, string $Topic)
+    /** Identische Schlüssel in der bisherigen Reihenfolge verbrauchen. */
+    private function BuildInstanceIndex(array $instances): array
     {
-        foreach ($values as $dir) {
-            if ($dir['topic'] === $Topic) {
-                return $dir['id'];
+        $index = [];
+        foreach (array_reverse($instances, true) as $id => $key) {
+            $index[(string) $key][] = $id;
+        }
+        return $index;
+    }
+
+    private function TakeInstance(array &$index, string|int $key, array $remaining): int|false
+    {
+        while (!empty($index[$key])) {
+            $id = array_pop($index[$key]);
+            if (isset($remaining[$id])) {
+                return $id;
             }
         }
         return false;
     }
 
-    /**
-     * AddParentElement
-     *
-     * @param  int $Id
-     * @param  array $Result
-     * @param  array $Topics
-     * @param  array $EmptyValuesArray
-     * @return int
-     *
-     * @uses Zigbee2MQTTConfigurator::TopicPathExists()
-     * @uses array_merge()
-     */
-    private function AddParentElement(int &$Id, array &$Result, array $Topics, array $EmptyValuesArray): int
+    private function AddParentElement(int &$Id, array &$Result, array $Topics, array $EmptyValuesArray, array &$paths): int
     {
         $parentId = 0; // Für root-Verzeichnisse setzen wir parent auf 0
         $currentPath = ''; // Der aktuelle Pfad wird hier zusammengebaut
@@ -674,7 +707,7 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
             $currentPath .= ($currentPath === '' ? '' : '/') . $Topic;
 
             // Prüfe, ob das Verzeichnis bereits existiert (nur anhand des vollständigen Pfads)
-            $existingId = $this->TopicPathExists($Result, $currentPath);
+            $existingId = $paths[$currentPath] ?? false;
 
             if ($existingId === false) {
                 // Füge das Verzeichnis dem Ergebnis hinzu
@@ -686,6 +719,7 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
                 ]);
 
                 // Setze den parentId für das nächste Verzeichnis
+                $paths[$currentPath] = $Id;
                 $parentId = $Id;
                 $Id++; // Erhöhe die ID für das nächste Verzeichnis
             } else {

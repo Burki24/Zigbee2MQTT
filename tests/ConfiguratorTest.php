@@ -107,6 +107,15 @@ class ConfiguratorTest extends DumpInclude
         IPS_ConnectInstance($bridgeID, $splitterID);
         $configurator = new class($configuratorID) extends Zigbee2MQTTConfigurator {
             public array $devices = [];
+            public array $requests = [];
+            public array $groups = [];
+            public bool $online = true;
+            public int $now = 1700000000;
+
+            protected function getTime(): int
+            {
+                return $this->now;
+            }
 
             protected function HasActiveParent(): bool
             {
@@ -120,18 +129,25 @@ class ConfiguratorTest extends DumpInclude
 
             protected function SendData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
             {
+                $this->requests[] = $Topic;
                 return match ($Topic) {
-                    '/bridge/request/options'                        => ['status' => 'ok'],
+                    '/bridge/request/options'                        => ['status' => $this->online ? 'ok' : 'error'],
                     '/SymconExtension/lists/request/getDevicesLight' => ['list' => $this->devices],
-                    '/SymconExtension/lists/request/getGroups'       => ['list' => []],
+                    '/SymconExtension/lists/request/getGroups'       => ['list' => $this->groups],
                     default                                          => false
                 };
             }
         };
+        $configurator->Create();
         $coordinator = ['friendly_name' => 'Coordinator', 'ieeeAddr' => '0x0000000000000001', 'networkAddress' => 0, 'type' => 'Coordinator'];
 
         foreach ([[], [$coordinator]] as $devices) {
             $configurator->devices = $devices;
+            $configurator->RequestAction('ReloadForm', true);
+            $before = $configurator->requests;
+            $configurator->GetConfigurationForm();
+            $this->assertSame($before, $configurator->requests);
+            $configurator->RequestAction('RefreshConfigurator', true);
             $json = $configurator->GetConfigurationForm();
             $form = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
             $deviceRows = $form['actions'][0]['items'][0]['values'];
@@ -142,6 +158,51 @@ class ConfiguratorTest extends DumpInclude
             $this->assertStringNotContainsString(self::BRIDGE_MODULE_ID, $json);
             $this->assertStringNotContainsString('"objectID":' . $bridgeID, $json);
         }
+
+        $configurator->now += 61;
+        $configurator->devices = [
+            ['friendly_name' => 'Wohnzimmer/Licht', 'ieeeAddr' => '0x1234', 'type' => 'Router'],
+            ['friendly_name' => 'Wohnzimmer/Neu', 'ieeeAddr' => '0x5678', 'type' => 'Router']
+        ];
+        $configurator->groups = [
+            ['id' => 14, 'friendly_name' => 'Wohnzimmer/Gruppe', 'members' => [['endpoint' => 1]]],
+            ['ID' => 20, 'friendly_name' => 'Wohnzimmer/Neu', 'devices' => [1, 2]]
+        ];
+        $configurator->RequestAction('RefreshConfigurator', true);
+        $form = json_decode($configurator->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
+        $rows = array_column($form['actions'][0]['items'][0]['values'], null, 'topic');
+        $this->assertSame($deviceID, $rows['Wohnzimmer/Licht']['instanceID']);
+        $this->assertSame('0x5678', $rows['Wohnzimmer/Neu']['create']['configuration']['IEEE']);
+        $groups = array_column($form['actions'][1]['items'][0]['values'], null, 'topic');
+        $this->assertSame($groupIDs[0], $groups['Wohnzimmer/Gruppe']['instanceID']);
+        $this->assertSame('1', $groups['Wohnzimmer/Gruppe']['DevicesCount']);
+        $this->assertSame('2', $groups['Wohnzimmer/Neu']['DevicesCount']);
+        $configurator->now += 61;
+        $configurator->online = false;
+        $configurator->RequestAction('RefreshConfigurator', true);
+        $form = json_decode($configurator->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
+        $rows = array_column($form['actions'][0]['items'][0]['values'], null, 'topic');
+        $this->assertArrayNotHasKey('create', $rows['Wohnzimmer/Neu']);
+        $configurator->online = true;
+        $configurator->RequestAction('ReloadForm', true);
+        $configurator->RequestAction('RefreshConfigurator', true);
+        $fresh = json_decode($configurator->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
+        $freshRows = array_column($fresh['actions'][0]['items'][0]['values'], null, 'topic');
+        $this->assertArrayHasKey('create', $freshRows['Wohnzimmer/Neu']);
+        $this->assertSame($deviceID, $rows['Wohnzimmer/Licht']['instanceID']);
+    }
+
+    public function testDuplicateKeysRetainOrderAndCannotReuseAnAssignedInstance(): void
+    {
+        $configurator = IPS\InstanceManager::getInstanceInterface(IPS_CreateInstance(self::CONFIGURATOR_MODULE_ID));
+        $build = (new ReflectionMethod($configurator, 'BuildInstanceIndex'))->getClosure($configurator);
+        $take = (new ReflectionMethod($configurator, 'TakeInstance'))->getClosure($configurator);
+        $remaining = [103 => 'Room', 101 => 'Room', 102 => 'Room'];
+        $index = $build($remaining);
+        $this->assertSame(103, $take($index, 'Room', $remaining));
+        unset($remaining[101]); // Bereits über die IEEE-Adresse zugeordnet.
+        $this->assertSame(102, $take($index, 'Room', $remaining));
+        $this->assertFalse($take($index, 'Room', $remaining));
     }
 
     public function testDiscoveredExistingInstancesKeepCreateDescriptors(): void

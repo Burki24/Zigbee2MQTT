@@ -28,6 +28,45 @@ class DiscoveryTest extends DumpInclude
         unset($GLOBALS['MQTT_RETAINED_MESSAGES']);
     }
 
+    public function testOneShotDiscoveryReadsAllBufferedMessagesAndStopsAtEof(): void
+    {
+        [$mqtt, $peer] = $this->createDiscoverySocket();
+        for ($i = 1; $i <= 8; ++$i) {
+            $topic = $i . '/bridge/state';
+            $body = pack('n', \strlen($topic)) . $topic . 'online';
+            fwrite($peer, "\x30" . \chr(\strlen($body)) . $body);
+        }
+        fclose($peer);
+        $mqtt->limitDuration(1.0);
+        for ($i = 1; $i <= 8; ++$i) {
+            $this->assertSame([$i . '/bridge/state', 'online'], $mqtt->proc(false));
+        }
+        $this->assertFalse($mqtt->proc(false));
+        $mqtt->close();
+    }
+
+    public function testOneShotDiscoveryBoundsIdleAndPartialReads(): void
+    {
+        [$mqtt, $peer] = $this->createDiscoverySocket();
+        $mqtt->limitDuration(0.05);
+        $start = hrtime(true);
+        $this->assertFalse($mqtt->proc(false));
+        $this->assertLessThan(1e9, hrtime(true) - $start);
+        $mqtt->close();
+        fclose($peer);
+
+        [$mqtt, $peer] = $this->createDiscoverySocket();
+        fwrite($peer, "\x30\x12\x00");
+        $mqtt->limitDuration(0.05);
+        $this->expectException(RuntimeException::class);
+        try {
+            $mqtt->proc(false);
+        } finally {
+            $mqtt->close();
+            fclose($peer);
+        }
+    }
+
     public function testDockerSetupWizardDownloadsZipWithoutMqttCredentials(): void
     {
         $discovery = $this->createMoveDiscovery([]);
@@ -596,6 +635,17 @@ class DiscoveryTest extends DumpInclude
         $this->assertStringNotContainsString('form-debug-password', $debug);
         $this->assertStringNotContainsString('nested-debug-secret', $debug);
         $this->assertStringContainsString('[redacted]', $debug);
+    }
+
+    private function createDiscoverySocket(): array
+    {
+        [$socket, $peer] = PHP_OS_FAMILY === 'Windows'
+            ? stream_socket_pair(STREAM_PF_INET, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP)
+            : stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+        $mqtt = new \Zigbee2MQTT\phpMQTT('localhost', 0, 'test');
+        (new ReflectionProperty($mqtt, 'socket'))->setValue($mqtt, $socket);
+        $mqtt->topics = ['+/bridge/state' => 0];
+        return [$mqtt, $peer];
     }
 
     private function readDockerSetupZip(string $download): array

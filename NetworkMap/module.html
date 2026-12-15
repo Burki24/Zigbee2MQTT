@@ -192,6 +192,11 @@
 
         empty.style.display = hasTopology ? 'none' : 'grid';
         if (!hasTopology) {
+            cy?.destroy();
+            cy = null;
+            viewController = null;
+            selectedNodeId = '';
+            document.getElementById('details').style.display = 'none';
             return;
         }
         if (typeof globalThis.cytoscape !== 'function') {
@@ -432,6 +437,16 @@
             }
         }
         if (!data || typeof data !== 'object') {
+            return;
+        }
+        if (data.statusOnly) {
+            currentData.scan = {...currentData.scan, ...data.scan};
+            const status = document.getElementById('status');
+            status.textContent = currentData.scan.status || '';
+            status.hidden = false;
+            if (!cy) {
+                document.getElementById('empty').textContent = status.textContent;
+            }
             return;
         }
         stateRequestPending = false;

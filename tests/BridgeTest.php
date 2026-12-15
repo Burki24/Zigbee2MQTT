@@ -35,7 +35,7 @@ class BridgeTest extends TestCase
         $bridge->setBaseTopicForTest('zigbee2mqtt');
         $bridge->ApplyChanges();
         $bridge->parentActive = true;
-        $bridge->setVersionValuesForTest('6.11', '11.1.0', '2.14.2', true);
+        $bridge->setVersionValuesForTest('6.12', '11.1.0', '2.14.2', true);
         $form = json_decode($bridge->GetConfigurationForm(), true);
         $summary = $this->findFormField($form, 'BridgeVersions')['caption'];
         $this->assertSame('Online', $this->findFormField($form, 'BridgeConnectionStatus')['caption']);
@@ -356,7 +356,7 @@ class BridgeTest extends TestCase
         $bridge = $this->createBridgeTestDouble(true);
         $bridge->setCachedBridgeStatusForTest(true, true, 'epoch');
         $bridge->parentActive = true;
-        $bridge->setVersionValuesForTest('6.11', '11.1.0', '2.14.2', true);
+        $bridge->setVersionValuesForTest('6.12', '11.1.0', '2.14.2', true);
 
         $form = json_decode($bridge->GetConfigurationForm(), true);
         $actions = array_column($form['actions'][0]['items'], null, 'name');
@@ -379,12 +379,12 @@ class BridgeTest extends TestCase
         $button = $this->findFormField($form, 'InstallExtension');
         $this->assertTrue($button['enabled']);
         $this->assertFalse($bridge->readPairingValue('extension_is_current'));
-        $this->assertSame(6.11, $bridge->actualExtensionVersion);
+        $this->assertSame(6.12, $bridge->actualExtensionVersion);
         $summary = $this->findFormField($form, 'BridgeVersions')['caption'];
         $this->assertStringContainsString('Zigbee2MQTT: 2.14.2', $summary);
         $this->assertStringContainsString('Installed extension: 6.05', $summary);
         $this->assertSame('Offline - version information was last reported', $this->findFormField($form, 'BridgeConnectionStatus')['caption']);
-        $this->assertStringContainsString('Bundled extension: 6.11', $summary);
+        $this->assertStringContainsString('Bundled extension: 6.12', $summary);
         $this->assertSame('', $bridge->lastTopic);
     }
 
@@ -533,7 +533,7 @@ class BridgeTest extends TestCase
         SetValue(IPS_GetObjectIDByIdent('extension_loaded', $id), true);
         $bridge->ApplyChanges();
         $this->assertSame(0, $bridge->installCalls);
-        $this->assertSame(6.11, $bridge->actualExtensionVersion);
+        $this->assertSame(6.12, $bridge->actualExtensionVersion);
         $this->assertFalse(GetValue(IPS_GetObjectIDByIdent('extension_is_current', $id)));
     }
 
@@ -1097,6 +1097,9 @@ class BridgeTest extends TestCase
         ]));
 
         $this->assertTrue($bridge->readDiagnosticAttribute('NetworkDevices')[0]['supports_ota']);
+        $this->assertSame('ota-device', json_decode($bridge->GetConfiguratorSnapshot(), true)['devices']['list'][0]['friendly_name']);
+        $bridge->setBaseTopicForTest('different-network');
+        $this->assertSame('[]', $bridge->GetConfiguratorSnapshot());
     }
 
     public function testBindingGroupNamesComeFromTheCurrentNetworkCache(): void
@@ -1109,6 +1112,7 @@ class BridgeTest extends TestCase
         ], JSON_THROW_ON_ERROR));
 
         $this->assertSame('Lights/Group', $bridge->GetCachedBindingGroupName(12));
+        $this->assertSame(12, json_decode($bridge->GetConfiguratorSnapshot(), true)['groups']['list'][0]['id']);
         $this->assertSame('', $bridge->GetCachedBindingGroupName(13));
         $bridge->setBaseTopicForTest('different-network');
         $this->assertSame('', $bridge->GetCachedBindingGroupName(12));

@@ -74,7 +74,7 @@ trait SecurityTileHelper
             return;
         }
 
-        $this->UpdateSecurityTileValue();
+        $this->ScheduleStateTileUpdate($this->UpdateSecurityTileValue(...));
     }
 
     /**

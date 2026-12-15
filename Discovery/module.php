@@ -302,24 +302,31 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
             }
             $mqtt->setSslContextOptions(['ssl' => $sslOptions]);
         }
-        if (!$mqtt->connect(true, null, $Config['UserName'], $Config['Password'])) {
-            $this->lastBridgeSearchConnectionFailed = true;
-            return null;
-        }
-
-        $mqtt->subscribe(['+/bridge/state' => 0]);
-
         $topics = [];
-        for ($i = 0; $i < 5; ++$i) {
-            $result = $mqtt->proc();
-            if (is_array($result)) {
+        $mqtt->limitDuration(5.0);
+        try {
+            if (!$mqtt->connect(true, null, $Config['UserName'], $Config['Password'])) {
+                $this->lastBridgeSearchConnectionFailed = true;
+                return null;
+            }
+            $mqtt->subscribe(['+/bridge/state' => 0]);
+            // Retained-Nachrichten innerhalb des Restbudgets sammeln, auch bei mehr als fünf Bridges.
+            $mqtt->limitDuration(1.0);
+            while (($result = $mqtt->proc(false)) !== false) {
+                if (!\is_array($result)) {
+                    continue;
+                }
                 $this->SendDebug('Receive ' . $result[0], $result[1], 0);
-                if ($result[1] === '{"state":"online"}') {
+                if ($result[1] === 'online' || (json_decode($result[1], true)['state'] ?? '') === 'online') {
                     $topics[] = strstr($result[0], '/', true);
                 }
             }
+        } catch (\RuntimeException $error) {
+            $this->SendDebug('Discovery', $error->getMessage(), 0);
+            $this->lastBridgeSearchConnectionFailed = $topics === [];
+        } finally {
+            $mqtt->close();
         }
-        $mqtt->close();
 
         return $topics ? array_values(array_unique($topics)) : null;
     }

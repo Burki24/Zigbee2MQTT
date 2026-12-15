@@ -709,6 +709,16 @@ class NetworkMapTest extends TestCase
         $visualizationData = json_decode($map->lastVisualizationValue, true, 512, JSON_THROW_ON_ERROR);
         $this->assertTrue($visualizationData['scan']['running']);
         $this->assertStringContainsString('JSON.parse(data)', $map->GetVisualizationTile());
+        $map->RequestAction('UpdateScanStatus', true);
+        $tick = json_decode($map->lastVisualizationValue, true, flags: JSON_THROW_ON_ERROR);
+        $this->assertTrue($tick['statusOnly']);
+        $this->assertNotEmpty($tick['scan']['status']);
+        $this->assertArrayNotHasKey('nodes', $tick);
+        $this->assertArrayNotHasKey('links', $tick);
+        $map->RequestAction('RefreshVisualization', true);
+        $full = json_decode($map->lastVisualizationValue, true, flags: JSON_THROW_ON_ERROR);
+        $this->assertArrayHasKey('nodes', $full);
+        $this->assertArrayHasKey('links', $full);
     }
 
     public function testVisualizationCanRequestCurrentStoredState(): void

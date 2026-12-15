@@ -11,8 +11,22 @@ trait TranslationHelper
 {
     /** @var array<string, array{type: string, value: string}>|null Fehlende Übersetzungen der aktuellen Bridge-Prüfung. */
     protected ?array $refreshMissingTranslations = null;
-    /** @var array<string, array>|null Übersetzungen ausschließlich für die laufende Meldung. */
-    private ?array $payloadTranslationFiles = null;
+    /** @var array<string, array>|null Dateien und zusammengeführte Übersetzungen für den laufenden Aufruf. */
+    private ?array $translationCache = null;
+
+    protected function WithTranslationCache(\Closure $operation): mixed
+    {
+        if ($this->translationCache !== null) {
+            return $operation();
+        }
+
+        $this->translationCache = [];
+        try {
+            return $operation();
+        } finally {
+            $this->translationCache = null;
+        }
+    }
 
     /**
      * Nutzt globale Uebersetzungen und faellt auf die Modul-Lokalisierung zurueck.
@@ -20,10 +34,16 @@ trait TranslationHelper
     public function Translate(string $Text): string
     {
         [$key, $zone] = $this->GetNumberedTranslationKey($Text);
-        $translation = array_replace_recursive(
-            $this->readTranslationFile('locale.json'),
-            $this->readTranslationFile('locale_z2m.json')
-        );
+        $translation = $this->translationCache['merged'] ?? null;
+        if ($translation === null) {
+            $translation = array_replace_recursive(
+                $this->readTranslationFile('locale.json'),
+                $this->readTranslationFile('locale_z2m.json')
+            );
+            if ($this->translationCache !== null) {
+                $this->translationCache['merged'] = $translation;
+            }
+        }
 
         $language = IPS_GetSystemLanguage();
         $code = explode('_', $language)[0];
@@ -144,8 +164,8 @@ trait TranslationHelper
      */
     private function readTranslationFile(string $filename): array
     {
-        if (isset($this->payloadTranslationFiles[$filename])) {
-            return $this->payloadTranslationFiles[$filename];
+        if (isset($this->translationCache[$filename])) {
+            return $this->translationCache[$filename];
         }
         $content = @file_get_contents($this->getTranslationFilePath($filename));
         if (!\is_string($content)) {
@@ -156,8 +176,8 @@ trait TranslationHelper
         if (!\is_array($translation)) {
             return [];
         }
-        if ($this->payloadTranslationFiles !== null) {
-            $this->payloadTranslationFiles[$filename] = $translation;
+        if ($this->translationCache !== null) {
+            $this->translationCache[$filename] = $translation;
         }
         return $translation;
     }

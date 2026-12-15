@@ -55,6 +55,9 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## Fixes
 
+- Geräte und Gruppen verwenden Übersetzungen und Metadaten innerhalb eines Aufrufs erneut. Zustandskacheln zeigen pro MQTT-Meldung den Endstand. Alle Variablenupdates und einzelnen Tastenimpulse bleiben erhalten.
+- Der Konfigurator lädt fehlende Listen im Hintergrund. Die klassische Discovery begrenzt die Wartezeit. Die Netzwerkkarte behält beim Aktualisieren des Scanstatus die aktuelle Ansicht.
+- Die Extension 6.12 für Zigbee2MQTT 2.x und 6.10 für 1.x baut Gerätelisten schneller auf. In der 2.x-Variante bleiben Gruppenmerkmale bei zyklischen Geräteobjekten erhalten.
 - Gemeldete Zigbee-Helligkeitswerte werden auf den nächsten ganzen Prozentwert gerundet. Bei üblichen Helligkeitsbereichen stimmt der gemeldete Prozentwert dadurch mit dem eingestellten Wert überein.
 - Verspätete MQTT-Antworten mit Transaktions-ID können nach einem Timeout keine neue Anfrage mehr durch eine wiederverwendete ID abschließen. Die ID-Vergabe bleibt auch nach Konfigurationsänderungen und Neustarts fortlaufend.
 

@@ -87,7 +87,7 @@ trait WindowHandleTileHelper
             return;
         }
 
-        $this->UpdateWindowHandleTileValue();
+        $this->ScheduleStateTileUpdate($this->UpdateWindowHandleTileValue(...));
     }
 
     /**

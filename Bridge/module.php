@@ -110,6 +110,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
     private const ATTRIBUTE_DIAGNOSTIC_INTERVIEW_DEVICES = 'DiagnosticInterviewDevices';
     private const ATTRIBUTE_TOUCHLINK_DEVICES = 'TouchlinkDevices';
     private const ATTRIBUTE_NETWORK_DEVICES = 'NetworkDevices';
+    private const ATTRIBUTE_NETWORK_SOURCE = 'NetworkDeviceSource';
     private const ATTRIBUTE_NETWORK_GROUPS = 'NetworkGroups';
     private const ATTRIBUTE_CONFIG_BLOCKLIST = 'ConfigBlocklist';
     private const ATTRIBUTE_CONFIG_PASSLIST = 'ConfigPasslist';
@@ -188,6 +189,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $this->RegisterAttributeArray(self::ATTRIBUTE_DIAGNOSTIC_INTERVIEW_DEVICES, []);
         $this->RegisterAttributeArray(self::ATTRIBUTE_TOUCHLINK_DEVICES, []);
         $this->RegisterAttributeArray(self::ATTRIBUTE_NETWORK_DEVICES, []);
+        $this->RegisterAttributeArray(self::ATTRIBUTE_NETWORK_SOURCE, []);
         $this->RegisterAttributeArray(self::ATTRIBUTE_NETWORK_GROUPS, []);
         $this->RegisterAttributeArray(self::ATTRIBUTE_CONFIG_BLOCKLIST, []);
         $this->RegisterAttributeArray(self::ATTRIBUTE_CONFIG_PASSLIST, []);
@@ -329,8 +331,8 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
             return;
         }
 
-        if ($Message === VM_UPDATE && \in_array($SenderID, $this->ReadAttributeArray(self::ATTRIBUTE_OTA_MONITORED_VARIABLES), true)) {
-            if (($Data[1] ?? false) !== true) {
+        if ($Message === VM_UPDATE) {
+            if (($Data[1] ?? false) !== true || !\in_array($SenderID, $this->ReadAttributeArray(self::ATTRIBUTE_OTA_MONITORED_VARIABLES), true)) {
                 return;
             }
             $this->TraceHelperCall(
@@ -585,7 +587,10 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
     public function GetConfigurationForm(): string
     {
         return \Zigbee2MQTT\ModuleUpdateGuard::Execute(
-            fn (): string => $this->GetConfigurationFormWithAvailableInstanceInterface(),
+            fn (): string => $this->WithCachedAttributes(
+                [self::ATTRIBUTE_NETWORK_DEVICES],
+                $this->GetConfigurationFormWithAvailableInstanceInterface(...)
+            ),
             '{}'
         );
     }
@@ -726,6 +731,9 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $Topics = explode('/', $Topic);
         $Topic = array_shift($Topics);
         $this->SendDebug('MQTT Topic', $Topic, 0);
+        if ($Topic === 'request') {
+            return '';
+        }
         $payloadJson = self::DecodePayload($Buffer['Payload']);
         $this->SendLimitedDebug('MQTT Payload', $payloadJson, 0);
         $Payload = json_decode($payloadJson, true);
@@ -772,10 +780,8 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
                 break;
             case 'groups':
                 if ($ReceiveTopic === $BaseTopic . '/bridge/groups' && \is_array($Payload) && array_is_list($Payload)) {
-                    $this->WriteAttributeArray(self::ATTRIBUTE_NETWORK_GROUPS, ['base_topic' => $BaseTopic, 'groups' => $Payload]);
+                    $this->WriteAttributeArray(self::ATTRIBUTE_NETWORK_GROUPS, $this->NetworkSource() + ['groups' => $Payload]);
                 }
-                break;
-            case 'request': //nothing
                 break;
             case 'response': //response from request
                 if ($ReceiveTopic === $BaseTopic . '/bridge/response/health_check' && \is_array($Payload)) {

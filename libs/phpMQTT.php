@@ -73,6 +73,7 @@ class phpMQTT
         13 => 'PINGRESP',
         14 => 'DISCONNECT'
     ];
+    private ?float $deadline = null;
 
     /**
      * __construct
@@ -88,6 +89,12 @@ class phpMQTT
     {
         $this->sslContextOptions = null;
         $this->broker($address, $port, $clientid, $cafile);
+    }
+
+    /** One-shot clients share a single monotonic deadline across all packet fragments. */
+    public function limitDuration(float $seconds): void
+    {
+        $this->deadline = min($this->deadline ?? INF, hrtime(true) / 1e9 + $seconds);
     }
 
     /**
@@ -168,7 +175,7 @@ class phpMQTT
 
         if (!\is_null($this->sslContextOptions)) {
             $socketContext = stream_context_create($this->sslContextOptions);
-            $this->socket = @stream_socket_client('tls://' . $this->address . ':' . $this->port, $errno, $errstr, 5, STREAM_CLIENT_CONNECT, $socketContext);
+            $this->socket = @stream_socket_client('tls://' . $this->address . ':' . $this->port, $errno, $errstr, $this->remainingSeconds(), STREAM_CLIENT_CONNECT, $socketContext);
         } elseif ($this->cafile) {
             $socketContext = stream_context_create(
                 [
@@ -178,9 +185,9 @@ class phpMQTT
                     ]
                 ]
             );
-            $this->socket = @stream_socket_client('tls://' . $this->address . ':' . $this->port, $errno, $errstr, 5, STREAM_CLIENT_CONNECT, $socketContext);
+            $this->socket = @stream_socket_client('tls://' . $this->address . ':' . $this->port, $errno, $errstr, $this->remainingSeconds(), STREAM_CLIENT_CONNECT, $socketContext);
         } else {
-            $this->socket = @stream_socket_client('tcp://' . $this->address . ':' . $this->port, $errno, $errstr, 5, STREAM_CLIENT_CONNECT);
+            $this->socket = @stream_socket_client('tcp://' . $this->address . ':' . $this->port, $errno, $errstr, $this->remainingSeconds(), STREAM_CLIENT_CONNECT);
         }
 
         if (!$this->socket) {
@@ -188,7 +195,7 @@ class phpMQTT
             return false;
         }
 
-        if (!stream_set_timeout($this->socket, 5)) {
+        if (!$this->setRemainingTimeout()) {
             return false;
         }
         if (!stream_set_blocking($this->socket, true)) {
@@ -279,7 +286,7 @@ class phpMQTT
         }
 
         $string = $this->read(4);
-        if (!$string) {
+        if (\strlen($string) !== 4) {
             return false;
         }
         if (\ord($string[0]) >> 4 === 2 && $string[3] === \chr(0)) {
@@ -315,16 +322,24 @@ class phpMQTT
         $string = '';
         $togo = $int;
 
-        if ($nb) {
-            return fread($this->socket, $togo);
+        while ($togo > 0) {
+            if (feof($this->socket) || ($this->deadline !== null && !$this->setRemainingTimeout())) {
+                break;
+            }
+            $chunk = fread($this->socket, $togo);
+            if ($chunk === false || $chunk === '') {
+                break;
+            }
+            $string .= $chunk;
+            if ($nb) {
+                break;
+            }
+            $togo -= \strlen($chunk);
         }
 
-        while (!feof($this->socket) && $togo > 0) {
-            $fread = fread($this->socket, $togo);
-            $string .= $fread;
-            $togo = $int - \strlen($string);
+        if (!$nb && $this->deadline !== null && $togo > 0) {
+            throw new \RuntimeException('Incomplete MQTT packet');
         }
-
         return $string;
     }
 
@@ -392,7 +407,10 @@ class phpMQTT
         $string = $this->read(2);
 
         $bytes = \ord(substr($string, 1, 1));
-        $this->read($bytes);
+        $ack = $this->read($bytes);
+        if ($this->deadline !== null && ($string[0] !== "\x90" || $bytes < 3 || $ack[2] === "\x80")) {
+            throw new \RuntimeException('MQTT subscription failed');
+        }
     }
 
     /**
@@ -435,8 +453,12 @@ class phpMQTT
      */
     public function close(): void
     {
-        $this->disconnect();
-        stream_socket_shutdown($this->socket, STREAM_SHUT_WR);
+        if (\is_resource($this->socket)) {
+            if (!feof($this->socket)) {
+                @$this->disconnect();
+            }
+            fclose($this->socket);
+        }
     }
 
     /**
@@ -547,6 +569,9 @@ class phpMQTT
     public function proc(bool $loop = true)
     {
         if (feof($this->socket)) {
+            if ($this->deadline !== null) {
+                return false;
+            }
             $this->_debugMessage('eof receive going to reconnect for good measure');
             fclose($this->socket);
             $this->connect_auto(false);
@@ -558,6 +583,9 @@ class phpMQTT
         $byte = $this->read(1, true);
 
         if ((string) $byte === '') {
+            if ($this->deadline !== null) {
+                return false;
+            }
             if ($loop === true) {
                 usleep(100000);
             }
@@ -574,6 +602,9 @@ class phpMQTT
             $multiplier = 1;
             $value = 0;
             do {
+                if ($multiplier > 128 ** 3) {
+                    throw new \RuntimeException('Invalid MQTT packet length');
+                }
                 $digit = \ord($this->read(1));
                 $value += ($digit & 127) * $multiplier;
                 $multiplier *= 128;
@@ -586,6 +617,9 @@ class phpMQTT
             if ($cmd) {
                 switch ($cmd) {
                     case 3: //Publish MSG
+                        if ($value < 2 || unpack('n', $string)[1] > $value - 2) {
+                            throw new \RuntimeException('Incomplete MQTT publish topic');
+                        }
                         $return = $this->message($string);
                         if (\is_bool($return) === false) {
                             return $return;
@@ -593,6 +627,10 @@ class phpMQTT
                         break;
                 }
             }
+        }
+
+        if ($this->deadline !== null) {
+            return true;
         }
 
         if ($this->timesinceping < (time() - $this->keepalive)) {
@@ -648,7 +686,7 @@ class phpMQTT
         $buffer_length = \strlen($buffer);
         for ($written = 0; $written < $buffer_length; $written += $fwrite) {
             $fwrite = fwrite($this->socket, substr($buffer, $written));
-            if ($fwrite === false) {
+            if ($fwrite === false || $fwrite === 0) {
                 return false;
             }
         }
@@ -740,5 +778,16 @@ class phpMQTT
     protected function _errorMessage(string $message): void
     {
         error_log('Error:' . $message);
+    }
+
+    private function remainingSeconds(): float
+    {
+        return $this->deadline === null ? 5.0 : max(0.0, $this->deadline - hrtime(true) / 1e9);
+    }
+
+    private function setRemainingTimeout(): bool
+    {
+        $us = (int) ($this->remainingSeconds() * 1e6);
+        return $us > 0 && stream_set_timeout($this->socket, intdiv($us, 1000000), $us % 1000000);
     }
 }

@@ -1,6 +1,6 @@
 /*
  IPSymconExtension
- Version: 6.11
+ Version: 6.12
 */
 
 class MyLogger {
@@ -209,7 +209,7 @@ class IPSymconExtension {
                 this.logger.info(lightweight ? 'Symcon: lists/request/getDevicesLight' : 'Symcon: lists/request/getDevices');
                 message.list = [];
                 for (const device of this.zigbee.devicesIterator()) {
-                    message.list = message.list.concat(this.#createDevicePayload(device, false, lightweight));
+                    message.list.push(this.#createDevicePayload(device, false, lightweight));
                 }
             }
             message.transaction = transaction;
@@ -285,22 +285,23 @@ class IPSymconExtension {
         if (typeof group !== "undefined") {
             groupExposes.foundGroup = true;
             groupExposes.options = group.options ?? {};
-            groupExposes.members = this.#createGroupMemberPayload(group);
+            const devices = [];
+            groupExposes.members = this.#createGroupMemberPayload(group, devices);
             groupExposes.scenes = this.#createGroupScenePayload(group);
             groupExposes.ID = group.zh?.groupID ?? group.ID ?? group.id ?? null;
             groupExposes.friendly_name = group.options?.friendly_name ?? groupname;
-            this.#processGroupDevices(group, groupExposes);
+            this.#processGroupDevices(devices, groupExposes);
         }
         return groupExposes;
     }
 
-    #processGroupDevices(group, groupExposes) {
-        this.#createGroupMemberPayload(group).forEach(member => {
-            this.logger.info(`Symcon processGroupDevices: ${JSON.stringify(member.ieee_address || member.device)}`);
-            const device = this.zigbee.resolveEntity(member.ieee_address || member.device);
+    #processGroupDevices(devices, groupExposes) {
+        const indexes = new Map();
+        devices.forEach((device, index) => {
+            const member = groupExposes.members[index];
             if (typeof device !== "undefined") {
                 try {
-                    this.#addDeviceExposesToGroup(device, groupExposes);
+                    this.#addDeviceExposesToGroup(device, groupExposes, indexes);
                 } catch (error) {
                     // An unresolved or failing member must not abort the group response.
                     const reason = error instanceof Error ? error.message : String(error);
@@ -310,7 +311,7 @@ class IPSymconExtension {
         });
     }
 
-    #createGroupMemberPayload(group) {
+    #createGroupMemberPayload(group, resolvedDevices) {
         const members = group.zh?.members ?? group.members ?? [];
         if (!Array.isArray(members)) {
             return [];
@@ -320,6 +321,7 @@ class IPSymconExtension {
             const ieeeAddress = member.deviceIeeeAddress ?? member.device?.ieeeAddr ?? member.ieeeAddr ?? member.ieee_address ?? '';
             const fallbackDevice = typeof member.device === 'string' ? member.device : member.device?.name ?? '';
             const device = this.zigbee.resolveEntity(ieeeAddress || fallbackDevice);
+            resolvedDevices?.push(device);
             return {
                 device: device?.name ?? String(ieeeAddress || fallbackDevice),
                 ieee_address: String(ieeeAddress || ''),
@@ -336,9 +338,9 @@ class IPSymconExtension {
         return this.#plainArray(group.zh?.meta?.scenes ?? group.zh?.scenes ?? group.scenes ?? group.meta?.scenes ?? []);
     }
 
-    #addDeviceExposesToGroup(device, groupExposes) {
+    #addDeviceExposesToGroup(device, groupExposes, indexes) {
         let exposes = [];
-        this.logger.info(`Symcon addDeviceExposesToGroup: ${JSON.stringify(device)}`);
+        this.logger.info(`Symcon addDeviceExposesToGroup: ${device.ieeeAddr ?? device.name ?? 'unknown'}`);
         // Z2M resolves dynamic exposes with the current device and options.
         if (typeof device.exposes === 'function') {
             exposes = device.exposes();
@@ -357,14 +359,16 @@ class IPSymconExtension {
         exposes.forEach(expose => {
             const type = expose.type;
             if (groupExposes[type]) {
-                this.#processExposeFeatures(expose, groupExposes[type]);
+                if (!indexes.has(type)) indexes.set(type, new Map());
+                this.#processExposeFeatures(expose, groupExposes[type], indexes.get(type));
             }
         });
     }
-    #processExposeFeatures(expose, groupExposeType) {
+    #processExposeFeatures(expose, groupExposeType, index) {
         expose.features.forEach(feature => {
-            const existingIndex = groupExposeType.features.findIndex(f => f.property === feature.property);
-            if (existingIndex === -1) {
+            const existingIndex = index.get(feature.property);
+            if (existingIndex === undefined) {
+                index.set(feature.property, groupExposeType.features.length);
                 groupExposeType.features.push(feature);
                 return;
             }

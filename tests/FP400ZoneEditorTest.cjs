@@ -161,6 +161,24 @@ test('rereading an old native zone after a timeout preserves the draft for a ret
     assert.equal(element('discard').disabled, true);
 });
 
+test('software polls redraw for occupancy and count changes even with the same revision', () => {
+    const software = {revision: 's1', zones: [{
+        zone_id: 1, rectangle: {x_min: 0, x_max: 50, y_min: 100, y_max: 150}, occupancy: false, count: 0
+    }]};
+    const {element, reply} = openEditor(software);
+    let renders = 0;
+    Object.defineProperty(element('device'), 'textContent', {set() { ++renders; }});
+    const poll = fields => reply({statusMode: 'software_poll', software: {
+        ...software, zones: [{...software.zones[0], ...fields}]
+    }});
+    poll({});
+    assert.equal(renders, 0);
+    poll({occupancy: true});
+    poll({occupancy: true, count: 2});
+    poll({occupancy: true, count: 2});
+    assert.equal(renders, 2);
+});
+
 test('software-zone removal lists references in the tile before confirmation', () => {
     const software = {revision: 's1', zones: [1, 2].map(zone_id => ({
         zone_id, rectangle: {x_min: 0, x_max: 50, y_min: 100, y_max: 150}

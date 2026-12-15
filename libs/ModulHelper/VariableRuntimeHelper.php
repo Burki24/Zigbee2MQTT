@@ -13,6 +13,11 @@ trait VariableRuntimeHelper
     protected ?array $preservedVariableIdents = null;
     /** @var array|null Leeres Array vor der ersten Kachelprüfung, null außerhalb einer Meldung. */
     private ?array $payloadTile = null;
+    /** @var array<string, \Closure> Nur die passende Kachel darf den Endzustand senden. */
+    private array $pendingTileUpdates = [];
+    /** @var array<string, int|false>|null Auch fehlende Idents nur bis zur nächsten Registrierung merken. */
+    private ?array $payloadVariableIDs = null;
+    private ?array $payloadKnownVariables = null;
 
     /**
      * Bereinigt bei Bedarf eine verwaiste Registrierung und registriert eine boolesche Variable.
@@ -87,34 +92,36 @@ trait VariableRuntimeHelper
         return $presentation;
     }
 
-    /**
-     * Aktualisiert ausschliesslich die aktuell ausgewaehlte HTML-SDK-Kachel.
-     *
-     * Die Reihenfolge muss der Auswahl in Device::GetVisualizationTileDefinition()
-     * entsprechen. Andernfalls kann eine weitere kompatible Kachel ihren anders
-     * aufgebauten Datensatz an dieselbe Visualisierung senden und deren Zustand
-     * ueberschreiben.
-     */
+    /** Gemeinsame Priorität für HTML-Vorlage und laufende Aktualisierungen. */
+    protected function GetCustomTileType(): string
+    {
+        return match (true) {
+            $this->ShouldForceSensorTile()      => 'sensor',
+            $this->ShouldUseHeatingTile()       => 'heating',
+            $this->ShouldUseMeteredSwitchTile() => 'switch',
+            $this->ShouldUseWindowHandleTile()  => 'window',
+            $this->ShouldUseSecurityTile()      => 'security',
+            $this->ShouldUseActionTile()        => 'action',
+            $this->ShouldUseRoomClimateTile()   => 'climate',
+            $this->ShouldUseSensorTile()        => 'sensor',
+            default                             => ''
+        };
+    }
+
     private function UpdateCustomTileValuesIfRelevant(string $ident): void
     {
+        if (!method_exists($this, 'GetVisualizationTile')) {
+            return;
+        }
+
         // Die Fenstergriff-Erkennung kann vom gerade geschriebenen Positionswert abhängen.
         if ($ident === 'position' && $this->payloadTile !== null) {
             $this->payloadTile = [];
         }
-        if ($this->payloadTile === null || $this->payloadTile === []) {
-            $tile = match (true) {
-                $this->ShouldForceSensorTile()      => 'sensor',
-                $this->ShouldUseHeatingTile()       => 'heating',
-                $this->ShouldUseMeteredSwitchTile() => 'switch',
-                $this->ShouldUseWindowHandleTile()  => 'window',
-                $this->ShouldUseSecurityTile()      => 'security',
-                $this->ShouldUseActionTile()        => 'action',
-                $this->ShouldUseRoomClimateTile()   => 'climate',
-                $this->ShouldUseSensorTile()        => 'sensor',
-                default                             => ''
-            };
+        if (!isset($this->payloadTile['type'])) {
+            $tile = $this->GetCustomTileType();
             if ($this->payloadTile !== null) {
-                $this->payloadTile = ['type' => $tile];
+                $this->payloadTile['type'] = $tile;
                 if ($tile === 'action') {
                     $this->payloadTile['idents'] = array_fill_keys($this->GetActionTileIdents(), true);
                 }
@@ -123,7 +130,10 @@ trait VariableRuntimeHelper
             $tile = $this->payloadTile['type'];
         }
 
-        // Nur die Zuordnung puffern. Relevante Werte und Aktionen sofort weitergeben.
+        // Aktionen sofort senden. Die Zustandskachel liest am Ende alle aktuellen Werte.
+        if (isset($this->pendingTileUpdates[$tile])) {
+            return;
+        }
         if ($tile === 'action' && $this->payloadTile !== null && !isset($this->payloadTile['idents'][$ident])) {
             return;
         }
@@ -137,6 +147,15 @@ trait VariableRuntimeHelper
             'climate'  => $this->UpdateRoomClimateTileValueIfRelevant($ident),
             default    => null
         };
+    }
+
+    private function ScheduleStateTileUpdate(\Closure $update): void
+    {
+        if ($this->payloadTile === null) {
+            $update();
+            return;
+        }
+        $this->pendingTileUpdates[$this->payloadTile['type']] = $update;
     }
 
     /**
@@ -168,6 +187,9 @@ trait VariableRuntimeHelper
      */
     private function GetObjectIDByIdent(string $ident): int|false
     {
+        if ($this->payloadVariableIDs !== null) {
+            return $this->payloadVariableIDs[$ident] ??= @IPS_GetObjectIDByIdent($ident, $this->InstanceID);
+        }
         return @IPS_GetObjectIDByIdent($ident, $this->InstanceID);
     }
 
@@ -183,7 +205,8 @@ trait VariableRuntimeHelper
         if ($this->payloadTile !== null) {
             $this->payloadTile = [];
         }
-        if ($this->GetObjectIDByIdent($ident) !== false) {
+        unset($this->payloadVariableIDs[$ident]);
+        if (@IPS_GetObjectIDByIdent($ident, $this->InstanceID) !== false) {
             return;
         }
 

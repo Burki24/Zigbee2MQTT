@@ -378,6 +378,13 @@ class FP400ZoneEditorTest extends TestCase
         ], JSON_THROW_ON_ERROR));
         $this->assertSame([[$bridge, '0x00158d0000000012', [$rectangle]]], $this->device->softwareWrites);
         $this->assertEquals($rectangle, $this->tileState()['software']['zones'][0]['rectangle']);
+        $this->editor->RequestAction('GetSoftwareZoneStatus', json_encode(['scope' => $state['scope']], JSON_THROW_ON_ERROR));
+        $poll = $this->editor->lastVisualizationState;
+        $this->assertSame('software_poll', $poll['statusMode']);
+        $this->assertSame($state['scope'], $poll['scope']);
+        $this->assertSame($state['media'], $poll['media']);
+        $this->assertSame($this->tileState()['software'], $poll['software']);
+        $this->assertArrayNotHasKey('zones', $poll);
         $this->assertSame([], $this->gateway->publications);
     }
 
