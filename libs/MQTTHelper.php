@@ -184,8 +184,11 @@ trait SendData
             return 0;
         }
         $gateway = (int) IPS_GetInstance($this->InstanceID)['ConnectionID'];
-        return $gateway > 0 && IPS_InstanceExists($gateway)
-            && IPS_GetInstance($gateway)['ModuleInfo']['ModuleID'] === self::GUID_MQTT5_CLIENT ? $gateway : 0;
+        if ($gateway <= 0 || !IPS_InstanceExists($gateway)) {
+            return 0;
+        }
+        $moduleID = IPS_GetInstance($gateway)['ModuleInfo']['ModuleID'];
+        return isset(self::MQTT5_SOCKET_BY_CLIENT[$moduleID]) ? $gateway : 0;
     }
 
     protected function ReadMqttPublishReason(array $publication): ?int

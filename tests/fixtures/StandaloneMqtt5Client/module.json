@@ -1,0 +1,11 @@
+{
+    "id": "{716F9DC4-D5C0-4EA9-9160-48284EF1B719}",
+    "name": "StandaloneMqtt5Client",
+    "type": 2,
+    "vendor": "Test",
+    "aliases": [],
+    "parentRequirements": [],
+    "childRequirements": [],
+    "implemented": [],
+    "prefix": "MOSQ5"
+}

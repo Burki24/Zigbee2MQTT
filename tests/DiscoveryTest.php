@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 include_once __DIR__ . '/DumpInclude.php';
+require_once __DIR__ . '/fixtures/Mqtt5Gateways.php';
 
 if (!\function_exists('MQTT_GetRetainedMessageTopicList')) {
     function MQTT_GetRetainedMessageTopicList(int $splitterID): array
@@ -373,14 +374,50 @@ class DiscoveryTest extends DumpInclude
         $this->assertSame(array_reverse($configs), array_column($form['actions'][1]['values'], 'instanceID'));
     }
 
-    public function testDiscoveryRecognizesMqtt5GatewayAndDistinguishesTheSameBaseTopic(): void
+    public function testNativeGatewaysKeepTheirConnectionsWithoutMqtt5(): void
+    {
+        foreach (Mqtt5Gateways::pairs() as [, $clientModule, $socketModule]) {
+            $this->assertFalse(IPS_ModuleExists($clientModule));
+            $this->assertFalse(IPS_ModuleExists($socketModule));
+        }
+        foreach (['DiscoveryMqttServer', 'DiscoveryMqttClient', 'DiscoveryClientSocket'] as $fixture) {
+            IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/' . $fixture, '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}');
+        }
+        $server = IPS_CreateInstance('{C6D2AEB3-6E1F-4B2E-8E69-3A1A00246850}');
+        $client = IPS_CreateInstance('{F7A0DD2E-7684-95C0-64C2-D2A9DC47577B}');
+        $socket = IPS_CreateInstance('{3CFF0FD9-E306-41DB-9B5A-9D06D38576C3}');
+        IPS_SetProperty($socket, 'Host', 'native.test');
+        IPS_ApplyChanges($socket);
+        IPS_ConnectInstance($client, $socket);
+        IPS_ConnectInstance($server, IPS_CreateInstance('{8062CF2B-600E-41D6-AD4B-1BA66C32D6ED}'));
+        $GLOBALS['MQTT_RETAINED_MESSAGES'][$server]['shared/bridge/state'] = '{"state":"online"}';
+
+        $discovery = new class(990010) extends Zigbee2MQTTDiscovery {
+            protected function getTime(): int
+            {
+                return time();
+            }
+
+            protected function SearchBridges(array $Config): ?array
+            {
+                return $Config['Host'] === 'native.test' ? ['shared'] : [];
+            }
+        };
+        $discovery->Create();
+        $scan = new ReflectionMethod($discovery, 'ScanMqttServers');
+        $instances = IPS_GetInstanceList();
+        $this->assertSame([$server => ['shared'], $client => ['shared']], $scan->invoke($discovery));
+        $this->assertSame($instances, IPS_GetInstanceList());
+        $this->assertSame($socket, IPS_GetInstance($client)['ConnectionID']);
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProviderExternal(Mqtt5Gateways::class, 'pairs')]
+    public function testDiscoveryRecognizesMqtt5GatewayAndDistinguishesTheSameBaseTopic(string $pair, string $client5Module, string $socket5Module): void
     {
         $library = '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}';
-        foreach (['DiscoveryMqttClient', 'DiscoveryClientSocket', 'DiscoveryMqtt5Client', 'DiscoveryMqtt5Socket'] as $fixture) {
+        foreach (['DiscoveryMqttClient', 'DiscoveryClientSocket', $pair . 'Client', $pair . 'Socket'] as $fixture) {
             IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/' . $fixture, $library);
         }
-        $client5Module = '{7B0A22DD-3D1D-4812-A178-64F11B37A17D}';
-        $socket5Module = '{58114D36-F301-4B65-B1B9-E13219051059}';
         $gatewayTypes = [
             ['{F7A0DD2E-7684-95C0-64C2-D2A9DC47577B}', '{3CFF0FD9-E306-41DB-9B5A-9D06D38576C3}', 'Native gateway', 'MQTT 3.1.1'],
             [$client5Module, $socket5Module, 'New gateway', 'MQTT 5']
@@ -406,7 +443,7 @@ class DiscoveryTest extends DumpInclude
             IPS_SetConfiguration($configurator, json_encode(['MQTTBaseTopic' => 'shared-fixture']));
             IPS_ApplyChanges($configurator);
             IPS_ConnectInstance($configurator, $client);
-            $expected[$configurator] = [$name . ' (' . $protocol . ')', $clientModule, $socketModule];
+            $expected[$configurator] = [$name . ' (' . $protocol . ')', $clientModule, $socketModule, $client, $socket];
         }
         $discovery = new class(990009) extends Zigbee2MQTTDiscovery {
             public array $scanned = [];
@@ -432,10 +469,21 @@ class DiscoveryTest extends DumpInclude
         $list = json_decode($discovery->GetConfigurationForm(), true)['actions'][1];
         $this->assertContains('gateway', array_column($list['columns'], 'name'));
         $rows = array_column($list['values'], null, 'instanceID');
-        foreach ($expected as $id => [$gateway, $clientModule, $socketModule]) {
+        $this->assertCount(2, $list['values']);
+        foreach ($expected as $id => [$gateway, $clientModule, $socketModule, $client, $socket]) {
+            $this->assertSame($client, IPS_GetInstance($id)['ConnectionID']);
+            $this->assertSame($socket, IPS_GetInstance($client)['ConnectionID']);
             $this->assertSame($gateway, $rows[$id]['gateway']);
             $this->assertSame($clientModule, $rows[$id]['create'][1]['moduleID']);
             $this->assertSame($socketModule, $rows[$id]['create'][2]['moduleID']);
+            if ($clientModule === $client5Module) {
+                $broker = (new ReflectionMethod($discovery, 'GetMqttClientBroker'))->invoke($discovery, $client);
+                $this->assertIsArray($broker);
+                $this->assertTrue($broker['UseSSL']);
+                $this->assertFalse($broker['VerifyHost']);
+                $this->assertSame('/test/ca.pem', $broker['CAFile']);
+                $this->assertSame('discovery-user', $broker['UserName']);
+            }
         }
         $this->assertFalse($discovery->scanned[1883]['UseSSL']);
         $this->assertArrayNotHasKey(8883, $discovery->scanned);

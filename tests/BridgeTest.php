@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 include_once __DIR__ . '/stubs/autoload.php';
+require_once __DIR__ . '/fixtures/Mqtt5Gateways.php';
 
 use PHPUnit\Framework\TestCase;
 
@@ -445,12 +446,13 @@ class BridgeTest extends TestCase
         $this->assertStringContainsString('Zigbee2MQTT: 2.14.3', $calls[0]['Value']);
     }
 
-    public function testBridgeShowsGatewayAndReportedZigbee2MqttProtocolsIndependently(): void
+    #[\PHPUnit\Framework\Attributes\DataProviderExternal(Mqtt5Gateways::class, 'clients')]
+    public function testBridgeShowsGatewayAndReportedZigbee2MqttProtocolsIndependently(string $fixture, string $clientModule): void
     {
         $library = '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}';
-        IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/DiscoveryMqtt5Client', $library);
+        IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/' . $fixture, $library);
         IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/DiscoveryMqttClient', $library);
-        $mqtt5 = IPS_CreateInstance('{7B0A22DD-3D1D-4812-A178-64F11B37A17D}');
+        $mqtt5 = IPS_CreateInstance($clientModule);
         $mqtt3 = IPS_CreateInstance('{F7A0DD2E-7684-95C0-64C2-D2A9DC47577B}');
         $id = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
         IPS_ConnectInstance($id, $mqtt5);
@@ -1408,10 +1410,11 @@ class BridgeTest extends TestCase
         $this->assertSame('idle', $this->readOTADeviceState($bridge));
     }
 
-    public function testMqtt5OTAStartReportsOnlyItsOwnBrokerOutcome(): void
+    #[\PHPUnit\Framework\Attributes\DataProviderExternal(Mqtt5Gateways::class, 'clients')]
+    public function testMqtt5OTAStartReportsOnlyItsOwnBrokerOutcome(string $fixture, string $clientModule): void
     {
-        IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/DiscoveryMqtt5Client', '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}');
-        $gatewayID = IPS_CreateInstance('{7B0A22DD-3D1D-4812-A178-64F11B37A17D}');
+        IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/' . $fixture, '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}');
+        $gatewayID = IPS_CreateInstance($clientModule);
         $bridgeID = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
         IPS_SetProperty($bridgeID, 'MQTTBaseTopic', 'zigbee2mqtt');
         IPS_SetProperty($bridgeID, 'MQTTPublishQoS', 1);
@@ -1957,7 +1960,8 @@ class BridgeTest extends TestCase
         $this->assertSame(10000, $bridge->lastTimeout);
     }
 
-    public function testMqtt5BrokerDiagnosticsReadsOnlyTheConnectedGateway(): void
+    #[\PHPUnit\Framework\Attributes\DataProviderExternal(Mqtt5Gateways::class, 'clients')]
+    public function testMqtt5BrokerDiagnosticsReadsOnlyTheConnectedGateway(string $fixture, string $clientModule): void
     {
         $id = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
         $bridge = $this->createBridgeTestDouble(true, $id);
@@ -1965,8 +1969,8 @@ class BridgeTest extends TestCase
         $this->assertFalse($this->findFormField($form, 'Mqtt5GatewayDiagnostics')['visible']);
         $this->assertFalse($this->findFormField($form, 'MQTTPublishExpiry')['visible']);
 
-        IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/DiscoveryMqtt5Client', '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}');
-        $gateway = IPS_CreateInstance('{7B0A22DD-3D1D-4812-A178-64F11B37A17D}');
+        IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/' . $fixture, '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}');
+        $gateway = IPS_CreateInstance($clientModule);
         IPS_ConnectInstance($id, $gateway);
         $variables = [];
         foreach ([

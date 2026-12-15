@@ -76,9 +76,11 @@ Legen Sie die **Zigbee2MQTT Bridge** als eigene Instanz im Symcon-Objektbaum an.
 | **7** | **Erweiterte Administration** | Enthält die seltener benötigten Bereiche Netzwerksicherheit, Variablen-Wartung und Zigbee2MQTT-Wartung. |
 | **8** | **Testcenter** | Direkte Prüfung und Bedienung der Bridge-Statusvariablen auf der obersten Formularebene. |
 
+Die Bridge erkennt den MQTT 5 Client aus MQTT5Klient und aus dem früheren Mosquitto-Paket. Bestehende Verbindungen bleiben erhalten. Bereits gespeicherte Einstellungen für QoS und Ablaufzeit gelten auch für den eigenständigen Client.
+
 Bei einem verbundenen MQTT 5 Client können Sie in der Bridge **QoS für ausgehende MQTT-Befehle** auf 0, 1 oder 2 stellen und übernehmen. Die Einstellung gilt für die Bridge und alle zugehörigen Modulinstanzen mit demselben MQTT-Splitter und Basistopic. Der Standard ist QoS 0. Bei QoS 1 kann MQTT Nachrichten wiederholt zustellen. Die Broker-Bestätigung bei QoS 1 oder 2 betrifft die Veröffentlichung. Ob Zigbee2MQTT den Befehl ausgeführt hat, meldet Zigbee2MQTT über seine Antwort.
 
-Mit **Ablaufzeit für MQTT-Befehle (0 = aus)** können Sie für dieselben ausgehenden Befehle und Anfragen eine Gültigkeitsdauer in Sekunden einstellen. Der MQTT-5-Broker verwirft wartende Nachrichten, wenn er die Zustellung innerhalb der Frist noch nicht begonnen hat. Bereits zugestellte Befehle werden weiter ausgeführt. Die Voreinstellung `0` sendet ohne Ablaufzeit. Die Einstellung ist beim verbundenen MQTT 5 Client des Mosquitto-Moduls verfügbar.
+Mit **Ablaufzeit für MQTT-Befehle (0 = aus)** können Sie für dieselben ausgehenden Befehle und Anfragen eine Gültigkeitsdauer in Sekunden einstellen. Der MQTT-5-Broker verwirft wartende Nachrichten, wenn er die Zustellung innerhalb der Frist noch nicht begonnen hat. Bereits zugestellte Befehle werden weiter ausgeführt. Die Voreinstellung `0` sendet ohne Ablaufzeit. Die Einstellung ist bei einem verbundenen MQTT 5 Client verfügbar.
 
 Bei QoS 1 oder 2 und einem MQTT 5 Client mit auftragsbezogenen Bestätigungen meldet Symcon eine Broker-Ablehnung mit MQTT-Reason-Code sofort für die betroffene Anfrage. Hat der Broker die Nachricht angenommen, zeigt ein späterer Antwort-Timeout dies an. Dieses Verhalten gilt für Anfragen, bei denen das Modul auf eine Zigbee2MQTT-Antwort wartet. Zigbee2MQTT ordnet diese Antwort weiterhin über `transaction` zu.
 
@@ -127,7 +129,7 @@ Der vorhandene Schalter **Beitritt zum Netzwerk zulassen** bleibt für Skripte u
 
 Der Diagnosebereich bündelt zentrale Prüfungen für die Zigbee2MQTT-Installation. Er führt Health Check und Coordinator Check aus, fordert die Netzwerkkarte an und zeigt auffällige Zustände wie fehlende Router, nicht unterstützte Geräte, Interview-Probleme, Bridge-Events sowie Warnungen und Fehler an. Wenn Zigbee2MQTT nicht läuft oder nicht auf MQTT antwortet, zeigen Health Check und Coordinator Check in der Bridge-Konfiguration eine lesbare Meldung anstatt einer technischen Symcon-Notice.
 
-Ist die Bridge mit einem MQTT 5 Client aus dem Mosquitto-Modul verbunden, zeigt **MQTT‑5-Gateway-Diagnose** den Verbindungsstatus, die Ergebnisse der Abonnements und die letzte Sendebestätigung dieses Gateways samt MQTT-Reason-Code. Die Sendebestätigung kann von jeder Instanz stammen, die dieses Gateway verwendet. Für einen Zigbee2MQTT-Auftrag bleibt die Zigbee2MQTT-Antwort maßgeblich. **MQTT‑5-Diagnose aktualisieren** liest die vorhandenen Gateway-Werte erneut ein.
+Ist die Bridge mit einem MQTT 5 Client verbunden, zeigt **MQTT‑5-Gateway-Diagnose** den Verbindungsstatus, die Ergebnisse der Abonnements und die letzte Sendebestätigung dieses Gateways samt MQTT-Reason-Code. Die Sendebestätigung kann von jeder Instanz stammen, die dieses Gateway verwendet. Für einen Zigbee2MQTT-Auftrag bleibt die Zigbee2MQTT-Antwort maßgeblich. **MQTT‑5-Diagnose aktualisieren** liest die vorhandenen Gateway-Werte erneut ein.
 
 Mit einem aktuellen MQTT 5 Client zeigt die Diagnose außerdem die Broker-Grenzen für QoS, Paketgröße, unbestätigte QoS-1/2-Nachrichten und Retain. Überschreitet die eingestellte QoS-Stufe das Broker-Limit, erscheint ein Hinweis. Die Bridge behält die Einstellung bei.
 

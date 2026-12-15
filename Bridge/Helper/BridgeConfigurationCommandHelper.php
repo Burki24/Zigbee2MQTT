@@ -299,11 +299,11 @@ trait BridgeConfigurationCommandHelper
         $module = $gateway > 0 && IPS_InstanceExists($gateway)
             ? IPS_GetInstance($gateway)['ModuleInfo']['ModuleID']
             : '';
-        $gatewayProtocol = match ($module) {
-            self::GUID_MQTT5_CLIENT => 'MQTT 5',
-            self::GUID_MQTT_CLIENT  => 'MQTT 3.1.1',
-            self::GUID_MQTT_SERVER  => $this->Translate('MQTT Server'),
-            default                 => $this->Translate('Unknown')
+        $gatewayProtocol = match (true) {
+            isset(self::MQTT5_SOCKET_BY_CLIENT[$module]) => 'MQTT 5',
+            $module === self::GUID_MQTT_CLIENT           => 'MQTT 3.1.1',
+            $module === self::GUID_MQTT_SERVER           => $this->Translate('MQTT Server'),
+            default                                      => $this->Translate('Unknown')
         };
         $reportedProtocol = match ($this->GetReportedMQTTProtocol()) {
             3       => 'MQTT 3.1',

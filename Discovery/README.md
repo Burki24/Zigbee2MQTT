@@ -42,7 +42,7 @@ Mit dieser Instanz werden alle mit MQTT-Brokern(Servern) verbundenen Zigbee2MQTT
 ![Übersicht Konfigurator](imgs/config1.png)
 ![Übersicht Konfigurator](imgs/config2.png)
 
-Die Spalte **Gateway** zeigt die zugehörige Symcon-Instanz mit **MQTT 3.1.1** oder **MQTT 5** an. Ein aktueller MQTT 5 Client aus dem Mosquitto-Modul liefert die Online-Meldungen über seine bestehende Verbindung. Dazu muss eines seiner Abonnements `<Basistopic>/bridge/state` abdecken, beispielsweise `zigbee2mqtt/#` oder `+/bridge/state`. Beim Erstellen eines Konfigurators verwendet Symcon den Gateway-Typ aus der gewählten Zeile. Für ältere Gateways und die direkte Brokersuche steht weiterhin die Suche über MQTT 3.1.1 zur Verfügung.
+Die Spalte **Gateway** zeigt die zugehörige Symcon-Instanz mit **MQTT 3.1.1** oder **MQTT 5** an. Die Discovery erkennt sowohl den eigenständigen MQTT5Klienten als auch den MQTT 5 Client aus dem früheren Mosquitto-Paket. Wenn der Client die Online-Meldungen bereitstellt, nutzt die Discovery dafür die bestehende Verbindung. Dazu muss eines seiner Abonnements `<Basistopic>/bridge/state` abdecken, beispielsweise `zigbee2mqtt/#` oder `+/bridge/state`. Beim Erstellen eines Konfigurators verwendet Symcon den Gateway-Typ aus der gewählten Zeile. Für ältere Gateways und die direkte Brokersuche steht weiterhin die Suche über MQTT 3.1.1 zur Verfügung.
 
 Beim manuellen Hinzufügen eines externen Brokers entscheidet der Anwender über das Schema der Broker-Adresse:
 

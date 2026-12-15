@@ -27,9 +27,11 @@ Create **Zigbee2MQTT Bridge** as a separate instance in the Symcon object tree. 
 | Advanced administration | Network security, variable maintenance and Zigbee2MQTT maintenance. |
 | Test center | Direct access to Bridge status variables from the top-level form. |
 
+The Bridge recognizes the MQTT 5 Client from MQTT5Klient and the original Mosquitto package. Existing connections are preserved. Previously saved QoS and expiry settings also apply to the standalone client.
+
 With an MQTT 5 Client connected, choose **QoS for outgoing MQTT commands** in the Bridge and apply the configuration. The setting is shared by the Bridge and module instances connected to the same MQTT splitter with the same base topic. The default is QoS 0. QoS 1 can deliver a message more than once. QoS 1 and 2 give a broker confirmation for the MQTT publication. Zigbee2MQTT reports the outcome of the command in its response.
 
-Use **MQTT command expiry (0 = off)** to set a lifetime in seconds for those outgoing commands and requests. The MQTT 5 broker drops queued messages whose delivery has yet to start when the interval expires. Commands already delivered continue to run. The default `0` sends messages without an expiry interval. This setting is available with the connected MQTT 5 Client from the Mosquitto module.
+Use **MQTT command expiry (0 = off)** to set a lifetime in seconds for those outgoing commands and requests. The MQTT 5 broker drops queued messages whose delivery has yet to start when the interval expires. Commands already delivered continue to run. The default `0` sends messages without an expiry interval. This setting is available with a connected MQTT 5 Client.
 
 With QoS 1 or 2 and an MQTT 5 Client that supports per-publication confirmations, Symcon immediately reports a rejection and its MQTT reason code for the affected request. If the broker accepted the message, a subsequent response timeout reports that outcome. This applies to requests that wait for a Zigbee2MQTT response. Zigbee2MQTT still identifies the response with `transaction`.
 
@@ -53,7 +55,7 @@ For existing scripts, enabling **Allow joining the network** still opens joining
 
 ### Diagnostics
 
-When the Bridge is connected to the MQTT 5 Client from the Mosquitto library, **MQTT 5 gateway diagnostics** shows broker connection status, subscription results and the gateway's latest publish confirmation with its MQTT reason code. The confirmation can come from any instance using that gateway. The Zigbee2MQTT response remains authoritative for a Zigbee2MQTT request. **Refresh MQTT 5 diagnostics** reads the existing gateway values again.
+When the Bridge is connected to an MQTT 5 Client, **MQTT 5 gateway diagnostics** shows broker connection status, subscription results and the gateway's latest publish confirmation with its MQTT reason code. The confirmation can come from any instance using that gateway. The Zigbee2MQTT response remains authoritative for a Zigbee2MQTT request. **Refresh MQTT 5 diagnostics** reads the existing gateway values again.
 
 A current MQTT 5 Client also provides the broker limits for QoS, packet size, unacknowledged QoS 1/2 messages and retained messages. The Bridge warns when the configured QoS exceeds the broker limit and keeps the configured value.
 

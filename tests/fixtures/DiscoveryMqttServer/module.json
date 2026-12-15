@@ -1,0 +1,11 @@
+{
+    "id": "{C6D2AEB3-6E1F-4B2E-8E69-3A1A00246850}",
+    "name": "DiscoveryMqttServer",
+    "type": 2,
+    "vendor": "Test",
+    "aliases": [],
+    "parentRequirements": [],
+    "childRequirements": [],
+    "implemented": [],
+    "prefix": ""
+}

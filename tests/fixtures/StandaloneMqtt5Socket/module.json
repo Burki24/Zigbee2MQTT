@@ -1,0 +1,11 @@
+{
+    "id": "{984F62B0-BD0F-4FE5-B50A-B9B25CDED945}",
+    "name": "StandaloneMqtt5Socket",
+    "type": 1,
+    "vendor": "Test",
+    "aliases": [],
+    "parentRequirements": [],
+    "childRequirements": [],
+    "implemented": [],
+    "prefix": ""
+}

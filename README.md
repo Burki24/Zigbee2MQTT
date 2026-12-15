@@ -39,6 +39,8 @@ Anbindung von [zigbee2mqtt](https://www.zigbee2mqtt.io) an Symcon.
 - MQTT-Broker (interner MQTT-Server von Symcon oder externer z.B. Mosquitto)
 - installiertes und lauffähiges [zigbee2mqtt](https://www.zigbee2mqtt.io)
 
+MQTT5Klient ist optional. Bei einem Update können Sie Ihre bisherigen MQTT-Instanzen und Verbindungen weiterverwenden. Zigbee2MQTT unterstützt den Symcon MQTT Server, den MQTT-3.1.1-Client sowie den MQTT 5 Client aus dem früheren Mosquitto-Paket und aus MQTT5Klient.
+
 Für Symcon 9.0 steht der Zweig [dev_V6](https://github.com/Burki24/Zigbee2MQTT/tree/dev_V6) zur Verfügung.
 
 ## 2. Enthaltene Module

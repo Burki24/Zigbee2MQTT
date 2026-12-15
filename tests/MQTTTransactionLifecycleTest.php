@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 include_once __DIR__ . '/stubs/autoload.php';
+require_once __DIR__ . '/fixtures/Mqtt5Gateways.php';
 
 use PHPUnit\Framework\TestCase;
 
@@ -45,11 +46,11 @@ class MQTTTransactionLifecycleTest extends TestCase
         }
     }
 
-    public function testMqtt5BridgePublishSettingsAreInheritedByDevicesAndGroupsOnTheSameInstallation(): void
+    #[\PHPUnit\Framework\Attributes\DataProviderExternal(Mqtt5Gateways::class, 'clients')]
+    public function testMqtt5BridgePublishSettingsAreInheritedByDevicesAndGroupsOnTheSameInstallation(string $fixture, string $clientModule): void
     {
         $bridgeModule = '{00160D82-9E2F-D1BD-6D0B-952F945332C5}';
-        $clientModule = '{7B0A22DD-3D1D-4812-A178-64F11B37A17D}';
-        IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/DiscoveryMqtt5Client', '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}');
+        IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/' . $fixture, '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}');
         $gateway = IPS_CreateInstance($clientModule);
         $foreignGateway = IPS_CreateInstance($clientModule);
         $create = static function (string $module, int $parent, string $base, string $topic = ''): int
@@ -76,12 +77,21 @@ class MQTTTransactionLifecycleTest extends TestCase
         $this->assertSame(0, $transport->publications[array_key_last($transport->publications)]['QualityOfService']);
         $this->assertArrayNotHasKey('Properties', $transport->publications[array_key_last($transport->publications)]);
 
-        IPS_SetProperty($foreignBridgeID, 'MQTTPublishQoS', 2);
-        IPS_SetProperty($foreignBridgeID, 'MQTTPublishExpiry', 60);
-        IPS_ApplyChanges($foreignBridgeID);
-        IPS_SetProperty($bridgeID, 'MQTTPublishQoS', 1);
-        IPS_SetProperty($bridgeID, 'MQTTPublishExpiry', 15);
-        IPS_ApplyChanges($bridgeID);
+        foreach ([[$foreignBridgeID, $foreignGateway, 2, 60], [$bridgeID, $gateway, 1, 15]] as [$id, $parent, $qos, $expiry]) {
+            // ApplyChanges fragt die Bridge-Optionen ab. Die Antwort kommt über das jeweilige Gateway.
+            $client = IPS\InstanceManager::getInstanceInterface($parent);
+            $client->onTrackedPublish = static function (string $reference, array $request) use ($id): void
+            {
+                IPS\InstanceManager::getInstanceInterface($id)->ReceiveData(json_encode([
+                    'Topic'   => 'test-z2m/bridge/response/options',
+                    'Payload' => bin2hex(json_encode(['transaction' => $request['transaction'], 'status' => 'ok', 'data' => []]))
+                ]));
+            };
+            IPS_SetProperty($id, 'MQTTPublishQoS', $qos);
+            IPS_SetProperty($id, 'MQTTPublishExpiry', $expiry);
+            IPS_ApplyChanges($id);
+            $client->onTrackedPublish = null;
+        }
         $transport->publications = [];
         $this->assertTrue($bridge->CommandExt('bridge/request/health_check', '{}'));
         $this->assertTrue($device->SendSetCommand(['state' => 'ON']));
@@ -100,6 +110,18 @@ class MQTTTransactionLifecycleTest extends TestCase
         }
         $this->assertSame('{"state":"ON"}', hex2bin($transport->publications[1]['Payload']));
         $this->assertArrayNotHasKey('Properties', $transport->publications[3]);
+        $foreignDeviceID = $create('{E5BB36C6-A70B-EB23-3716-9151A09AC8A2}', $foreignGateway, 'test-z2m', 'fixture-device');
+        $foreignTransport = IPS\InstanceManager::getInstanceInterface($foreignGateway);
+        $configuration = IPS_GetConfiguration($foreignDeviceID);
+        IPS_ApplyChanges($foreignDeviceID);
+        IPS_ApplyChanges($foreignDeviceID);
+        $this->assertSame($foreignGateway, IPS_GetInstance($foreignDeviceID)['ConnectionID']);
+        $this->assertSame($configuration, IPS_GetConfiguration($foreignDeviceID));
+        $foreignTransport->publications = [];
+        $this->assertTrue(IPS\InstanceManager::getInstanceInterface($foreignDeviceID)->SendSetCommand(['state' => 'ON']));
+        $this->assertSame([2], array_column($foreignTransport->publications, 'QualityOfService'));
+        $this->assertSame(['MessageExpiryInterval' => 60], $foreignTransport->publications[0]['Properties']);
+        $this->assertCount(4, $transport->publications);
         $transport->publications = [];
         $transport->failPublish = true;
         $this->assertFalse($bridge->HealthCheck());
@@ -107,11 +129,12 @@ class MQTTTransactionLifecycleTest extends TestCase
         $this->assertSame([], (new ReflectionMethod($bridge, 'ReadTransactionData'))->invoke($bridge));
     }
 
-    public function testMqtt5WaitUsesOnlyTheConfirmationForThisPublication(): void
+    #[\PHPUnit\Framework\Attributes\DataProviderExternal(Mqtt5Gateways::class, 'clients')]
+    public function testMqtt5WaitUsesOnlyTheConfirmationForThisPublication(string $fixture, string $clientModule): void
     {
         $library = '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}';
-        IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/DiscoveryMqtt5Client', $library);
-        $gatewayID = IPS_CreateInstance('{7B0A22DD-3D1D-4812-A178-64F11B37A17D}');
+        IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/' . $fixture, $library);
+        $gatewayID = IPS_CreateInstance($clientModule);
         $bridgeID = IPS_CreateInstance('{00160D82-9E2F-D1BD-6D0B-952F945332C5}');
         IPS_SetProperty($bridgeID, 'MQTTBaseTopic', 'ack-test');
         IPS_SetProperty($bridgeID, 'MQTTPublishQoS', 1);

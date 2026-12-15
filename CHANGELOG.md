@@ -11,6 +11,7 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## 7.0 gegenüber dev_V6
 
+- Discovery und Bridge erkennen den MQTT 5 Client aus MQTT5Klient und dem früheren Mosquitto-Paket. Bestehende Gateways bleiben verbunden. Die Bridge berücksichtigt gespeicherte QoS- und Ablaufwerte jetzt auch beim eigenständigen Client.
 - Geräte und Gruppen erzeugen bei umfangreichen MQTT-Meldungen weniger Debug-Einträge. Empfangene Werte und wiederholte Schreibversuche bleiben nachvollziehbar. Fehlgeschlagene Schreibvorgänge nennen die betroffene Variable und ihre ID.
 - Die Bridge prüft verwaiste Variablen in größeren Netzen schneller. Sie wertet die Geräteliste bei eindeutigen Zuordnungen einmal pro Suchlauf aus. Die Referenzprüfung fragt nur noch Instanzen ab.
 - Die Zuordnung von Gerätevariablen und der Aufbau von HTML-Kacheln benötigen weniger Zeit. Beim Öffnen eines Geräteformulars wird die Geräteliste der passenden Bridge nur einmal abgerufen.

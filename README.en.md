@@ -36,6 +36,8 @@ Connect [Zigbee2MQTT](https://www.zigbee2mqtt.io) to Symcon. The library discove
 - An MQTT broker, either Symcon's MQTT Server or an external broker such as Mosquitto.
 - The matching Symcon extension installed in Zigbee2MQTT. The library bundles **6.12 for Zigbee2MQTT 2.x** and **6.10 for Zigbee2MQTT 1.x**. Confirm installation or update manually in the bridge. Features that use newer extension responses require the current extension. The general minimum remains 6.05.
 
+MQTT5Klient is optional. You can keep your existing MQTT instances and connections when updating. Zigbee2MQTT supports the Symcon MQTT Server, the MQTT 3.1.1 client and the MQTT 5 Client from either the original Mosquitto package or MQTT5Klient.
+
 For Symcon 9.0, use the [dev_V6 branch](https://github.com/Burki24/Zigbee2MQTT/tree/dev_V6).
 
 ## Included modules

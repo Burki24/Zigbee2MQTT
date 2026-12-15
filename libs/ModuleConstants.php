@@ -33,8 +33,13 @@ trait Constants
     protected const GUID_MQTT_SERVER = '{C6D2AEB3-6E1F-4B2E-8E69-3A1A00246850}';
     /** @var string GUID des MQTT Client */
     protected const GUID_MQTT_CLIENT = '{F7A0DD2E-7684-95C0-64C2-D2A9DC47577B}';
-    /** @var string GUID des optionalen MQTT 5 Client */
+    /** @var string MQTT 5 Client aus dem ursprünglichen Mosquitto-Paket */
     protected const GUID_MQTT5_CLIENT = '{7B0A22DD-3D1D-4812-A178-64F11B37A17D}';
+    /** @var array<string, string> Client- und Socket-GUIDs gehören jeweils zur selben Bibliothek. */
+    protected const MQTT5_SOCKET_BY_CLIENT = [
+        self::GUID_MQTT5_CLIENT                  => '{58114D36-F301-4B65-B1B9-E13219051059}',
+        '{716F9DC4-D5C0-4EA9-9160-48284EF1B719}' => '{984F62B0-BD0F-4FE5-B50A-B9B25CDED945}' // MQTT5Klient
+    ];
     /** @var string GUID des Client Socket */
     protected const GUID_CLIENT_SOCKET = '{3CFF0FD9-E306-41DB-9B5A-9D06D38576C3}';
     /** @var string GUID des Datenfluss zu einen MQTT Splitter */
