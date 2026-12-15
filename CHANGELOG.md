@@ -11,6 +11,7 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## 7.0 gegenüber dev_V6
 
+- Die Bridge prüft verwaiste Variablen in größeren Netzen schneller. Sie wertet die Geräteliste bei eindeutigen Zuordnungen einmal pro Suchlauf aus. Die Referenzprüfung fragt nur noch Instanzen ab.
 - Die Zuordnung von Gerätevariablen und der Aufbau von HTML-Kacheln benötigen weniger Zeit. Beim Öffnen eines Geräteformulars wird die Geräteliste der passenden Bridge nur einmal abgerufen.
 - Wiederholte Gerätemeldungen aktualisieren den Aktualisierungszeitpunkt und lösen „Bei Aktualisierung“ auch bei gleichem Wert aus. Der Änderungszeitpunkt bleibt dabei erhalten. Das gilt auch für die Belegungszonen des Aqara FP400.
 - Discovery exportiert die Docker-Konfiguration für Zigbee2MQTT ohne MQTT-Zugangsdaten. Die Bridge zeigt auf Anfrage, ob eine neuere Stable-Version verfügbar ist, und verlinkt auf die offiziellen Installations- und Updateanleitungen. Updates, Stable-/Dev-Wechsel und Wiederherstellungen erfolgen in der jeweiligen Installationsumgebung.

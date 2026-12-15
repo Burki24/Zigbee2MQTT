@@ -83,6 +83,8 @@ If the group exposes an identify command, the same [identify migration warning](
 | `bool Z2M_Command(int $InstanceID, string $Topic, string $Value)` | Sends object/array JSON below the configured group topic, e.g. `set`. |
 | `bool Z2M_CommandExt(int $InstanceID, string $Topic, string $Value)` | Sends object/array JSON below the configured base topic, without the group topic. |
 | `bool Z2M_SetColorExt(int $InstanceID, int $Color, int $TransitionTime)` | Sets a native RGB/HS/XY color with a whole-second transition, when supported. |
+| `array Z2M_GetVariableMaintenanceInputs(int $InstanceID)` | Returns exposes, merged and latest payloads, the matching Bridge ID, topic and IEEE address if available. `DeviceSupportsOTA` reflects only the local flag used in the Bridge scan. |
+| `array Z2M_GetVariableMaintenanceData(int $InstanceID)` | Returns exposes, merged and latest payloads and the combined `SupportsOTA` result for an individual check, including the Bridge lookup when needed. Both functions read stored data. |
 | `string Z2M_UIExportDebugData(int $InstanceID)` | Returns the support export as a `data:application/json;base64,...` URI, not raw JSON. |
 
 `Z2M_WriteValue*` bypasses the variable's custom action and its return is not a device acknowledgement. GET responses arrive asynchronously. `Command` and `CommandExt` require valid JSON objects or arrays. `CommandExt(12345, 'Room/Lamp/get', '{"state":""}')` sends to `{BaseTopic}/Room/Lamp/get`.

@@ -867,15 +867,23 @@ abstract class ModulBase extends \IPSModuleStrict
     /** Daten für die Variablenprüfung ohne Profile, Kinder und Base64-Export. */
     public function GetVariableMaintenanceData(): array
     {
-        return [
-            'Exposes'       => $this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES),
-            'LastPayload'   => $this->lastPayload,
-            'LatestPayload' => $this->latestPayload,
-            'SupportsOTA'   => $this->TraceHelperCall(
+        return $this->ReadVariableMaintenancePayloads() + [
+            'SupportsOTA' => $this->TraceHelperCall(
                 'VariableCatalogHelper',
                 'IsDeviceOTACapable',
                 fn (): mixed => $this->IsDeviceOTACapable()
             )
+        ];
+    }
+
+    /** Lokale Daten für die Sammelprüfung. Die Bridge ergänzt ihre eigene OTA-Auskunft. */
+    public function GetVariableMaintenanceInputs(): array
+    {
+        return $this->ReadVariableMaintenancePayloads() + [
+            'DeviceSupportsOTA' => $this->ReadAttributeBooleanSafe(self::ATTRIBUTE_DEVICE_SUPPORTS_OTA, false),
+            'BridgeID'          => $this->FindMatchingBridgeInstanceID(),
+            'Topic'             => $this->ReadPropertyString(self::MQTT_TOPIC),
+            'IEEE'              => $this->ReadPropertyStringSafe('IEEE', '')
         ];
     }
 
@@ -1089,6 +1097,15 @@ abstract class ModulBase extends \IPSModuleStrict
 
     protected function HandleNativeZonesReport(mixed $report, bool $retained): void
     {
+    }
+
+    private function ReadVariableMaintenancePayloads(): array
+    {
+        return [
+            'Exposes'       => $this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES),
+            'LastPayload'   => $this->lastPayload,
+            'LatestPayload' => $this->latestPayload
+        ];
     }
 
     /**

@@ -185,6 +185,8 @@ Manual deletion is respected and does not lead to immediate automatic recreation
 | `bool Z2M_Command(int $InstanceID, string $Topic, string $Value)` | Sends an object/array JSON payload below this device's topic, e.g. `set`. |
 | `bool Z2M_CommandExt(int $InstanceID, string $Topic, string $Value)` | Sends an object/array JSON payload below the configured base topic, without the device topic. |
 | `bool Z2M_SetColorExt(int $InstanceID, int $Color, int $TransitionTime)` | Sets a native RGB/HS/XY color with an integer transition duration in seconds. Returns false without a native color expose. |
+| `array Z2M_GetVariableMaintenanceInputs(int $InstanceID)` | Returns exposes, merged and latest payloads, the matching Bridge ID, topic and IEEE address if available. `DeviceSupportsOTA` reflects only the local flag used in the Bridge scan. |
+| `array Z2M_GetVariableMaintenanceData(int $InstanceID)` | Returns exposes, merged and latest payloads and the combined `SupportsOTA` result for an individual check, including the Bridge lookup when needed. Both functions read stored data. |
 | `string Z2M_UIExportDebugData(int $InstanceID)` | Returns a `data:application/json;base64,...` URI containing the support export, not raw JSON. |
 
 `Z2M_WriteValue*` addresses the module action, bypassing a variable's custom action; its Boolean return is not a device acknowledgement. `Command`/`CommandExt` require valid JSON objects or arrays, not scalar values. For `CommandExt(12345, 'Room/Lamp/get', '{"state":""}')`, the final topic is `{BaseTopic}/Room/Lamp/get`.

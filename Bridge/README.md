@@ -189,6 +189,8 @@ Die Variablen-Wartung befindet sich unter **Erweiterte Administration** und dien
 
 ![Variablen-Wartung](imgs/variable-maintenance.png)
 
+Für die OTA-Prüfung wertet die Bridge die gespeicherte Geräteliste einmal pro Suchlauf aus. Die Liste muss zum aktuellen MQTT-Splitter und Basistopic gehören. Fehlt eine passende Liste oder sind Topic und IEEE-Adresse mehrdeutig oder widersprüchlich, greift die bisherige Einzelprüfung.
+
 Nach Auswahl einer Zeile öffnet **Ausgewählte Instanz öffnen** direkt die zuständige Geräte- oder Gruppeninstanz. Die konkrete Prüfung und ein mögliches Löschen erfolgen dort unter **Expertenwerkzeuge → Variablen-Wartung**. Dadurch kann eine Instanz ausschließlich ihre eigenen direkten Variablen verwalten; die Bridge löscht keine Variablen fremder Instanzen.
 
 In der lokalen Wartung bleiben archivierte oder von anderen Symcon-Objekten referenzierte Variablen geschützt. Jeder Löschvorgang betrifft genau eine klare Kandidatenvariable, wird unmittelbar vor dem Löschen erneut geprüft und muss über ein Popup bestätigt werden.

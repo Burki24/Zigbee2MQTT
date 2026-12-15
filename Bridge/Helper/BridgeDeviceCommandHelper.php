@@ -13,8 +13,8 @@ trait BridgeDeviceCommandHelper
         $current = $this->NetworkSource();
         $result = [];
         foreach (['devices' => self::ATTRIBUTE_NETWORK_SOURCE, 'groups' => self::ATTRIBUTE_NETWORK_GROUPS] as $key => $attribute) {
-            $source = $this->ReadAttributeArray($attribute);
-            if (($source['base_topic'] ?? null) !== $current['base_topic'] || ($source['connection'] ?? null) !== $current['connection']) {
+            $source = $this->ReadCurrentNetworkSource($attribute, $current);
+            if ($source === null) {
                 continue;
             }
             $list = $key === 'devices' ? $this->ReadAttributeArray(self::ATTRIBUTE_NETWORK_DEVICES) : $source['groups'];
@@ -221,6 +221,17 @@ trait BridgeDeviceCommandHelper
 
         return true;
     }
+
+    private function ReadCurrentNetworkSource(string $attribute, array $current): ?array
+    {
+        $source = $this->ReadAttributeArray($attribute);
+        if (($source['base_topic'] ?? null) !== $current['base_topic'] || ($source['connection'] ?? null) !== $current['connection']) {
+            return null;
+        }
+
+        return $source;
+    }
+
     private function NetworkSource(): array
     {
         return [

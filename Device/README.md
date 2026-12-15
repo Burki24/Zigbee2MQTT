@@ -619,6 +619,16 @@ Auch wenn ein Gerät denselben Wert erneut meldet, aktualisiert das Modul die zu
 
 ---
 
+### Z2M_GetVariableMaintenanceInputs <!-- omit in toc -->
+
+   ```php
+   array Z2M_GetVariableMaintenanceInputs(int $InstanzId);
+   ```
+
+   Liefert für die Sammelprüfung der Bridge die Exposes, das zusammengeführte und das letzte Payload, die zugeordnete Bridge-ID, das Topic und die IEEE-Adresse, sofern vorhanden. `DeviceSupportsOTA` enthält nur die lokale Angabe. Für die Einzelprüfung einschließlich der OTA-Auskunft der Bridge steht `Z2M_GetVariableMaintenanceData(int $InstanzId)` zur Verfügung. Beide Funktionen lesen gespeicherte Daten.
+
+---
+
 ### Z2M_UIExportDebugData <!-- omit in toc -->
 
    ```php

@@ -206,13 +206,39 @@ trait BridgeStaleVariableHelper
      */
     private function GetStaleVariableCleanupOptions(): array
     {
+        $instanceIDs = $this->GetStaleVariableMaintenanceInstanceIDs();
         return [
             'includeGroups'              => true,
-            'instanceIDs'                => $this->GetStaleVariableMaintenanceInstanceIDs(),
+            'instanceIDs'                => $instanceIDs,
+            'otaIndex'                   => $instanceIDs === [] ? null : $this->BuildMaintenanceOTAIndex(),
             'showPayloadOnlyReview'      => true,
             'protectArchivedVariables'   => true,
             'protectReferencedVariables' => true,
         ];
+    }
+
+    /** Nutzt nur den für Verbindung und Basistopic gültigen Snapshot dieses Prüflaufs. */
+    private function BuildMaintenanceOTAIndex(): ?array
+    {
+        if ($this->ReadCurrentNetworkSource(self::ATTRIBUTE_NETWORK_SOURCE, $this->NetworkSource()) === null) {
+            return null;
+        }
+
+        $index = ['bridgeID' => $this->InstanceID, 'topic' => [], 'ieee' => [], 'ota' => []];
+        foreach ($this->ReadAttributeArray(self::ATTRIBUTE_NETWORK_DEVICES) as $key => $device) {
+            if (!\is_array($device)) {
+                continue;
+            }
+            $topic = (string) ($device['friendly_name'] ?? $device['friendlyName'] ?? '');
+            $ieee = strtolower(trim((string) ($device['ieee_address'] ?? $device['ieeeAddr'] ?? '')));
+            $index['topic'][$topic][] = $key;
+            if ($ieee !== '') {
+                $index['ieee'][$ieee][] = $key;
+            }
+            $index['ota'][$key] = (bool) ($device['supports_ota'] ?? false);
+        }
+
+        return $index;
     }
 
     /**

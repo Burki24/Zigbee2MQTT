@@ -777,6 +777,36 @@ class BridgeTest extends TestCase
         $this->assertSame($expected, $method->invoke($bridge));
     }
 
+    public function testMaintenanceRefreshesReferencesAndPreservesArchiveProtection(): void
+    {
+        $gateway = IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID);
+        $owner = $this->createConfiguredVariableMaintenanceInstance(self::DEVICE_MODULE_ID, 'lab', 'Sensor', $gateway);
+        $device = IPS\InstanceManager::getInstanceInterface($owner);
+        $device->lastPayload = ['battery' => 80];
+        $variable = $this->createCustomProfileTestVariable($owner, 'obsolete', 'Old value');
+        $archive = IPS_CreateInstance('{43192F0B-135B-4CE7-A0A7-1475603F3060}');
+        $reader = IPS\InstanceManager::getInstanceInterface($gateway);
+        (new ReflectionMethod($reader, 'RegisterReference'))->invoke($reader, $variable);
+        $candidate = function () use ($owner, $variable): array
+        {
+            $scan = \Zigbee2MQTT\Maintenance\StaleVariableCleanupHelper::ScanInstance($owner);
+            $this->assertSame([], $scan['errors']);
+            return array_column($scan['clearCandidates'], null, 'variableID')[$variable];
+        };
+        $row = $candidate();
+        $this->assertSame([$gateway], $row['references']);
+        $this->assertTrue($row['protected']);
+        $this->assertFalse($row['archived']);
+
+        (new ReflectionMethod($reader, 'UnregisterReference'))->invoke($reader, $variable);
+        $this->assertFalse($candidate()['protected']);
+        AC_SetLoggingStatus($archive, $variable, true);
+        $row = $candidate();
+        $this->assertTrue($row['archived']);
+        $this->assertTrue($row['protected']);
+        $this->assertTrue(IPS_VariableExists($variable));
+    }
+
     public function testExplicitEmptyVariableMaintenanceInstanceFilterScansNothing(): void
     {
         $this->createConfiguredVariableMaintenanceInstance(

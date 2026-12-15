@@ -38,12 +38,24 @@ class PerformanceDevice extends Zigbee2MQTTDevice
 class PerformanceBridge extends Zigbee2MQTTBridge
 {
     public int $requests = 0;
-    public string $network = '[]';
+    public int $networkReads = 0;
+    public int $groupReads = 0;
+    public ?string $network = '[]';
 
     public function GetCachedNetworkDevices(): string
     {
         ++$this->requests;
-        return $this->network;
+        return $this->network ?? parent::GetCachedNetworkDevices();
+    }
+
+    protected function ReadAttributeString(string $Name): string
+    {
+        if ($Name === 'NetworkDevices') {
+            ++$this->networkReads;
+        } elseif ($Name === 'NetworkGroups') {
+            ++$this->groupReads;
+        }
+        return parent::ReadAttributeString($Name);
     }
 }
 
@@ -324,6 +336,101 @@ class PerformanceTest extends DumpInclude
         $bridge->network = '[{"friendly_name":"demo","supports_ota":true}]';
         $this->assertTrue($ota());
         $this->assertSame(5, $bridge->requests);
+    }
+
+    public function testBridgeMaintenanceSharesOnlyCurrentUnambiguousOTAData(): void
+    {
+        $gateway = IPS_CreateInstance('{6179ED6A-FC31-413C-BB8E-1204150CF376}');
+        $bridge = $this->createBridge('lab');
+        $bridge->network = null;
+        IPS_ConnectInstance((new ReflectionProperty($bridge, 'InstanceID'))->getValue($bridge), $gateway);
+        $options = (new ReflectionMethod($bridge, 'GetStaleVariableCleanupOptions'))->getClosure($bridge);
+        $ids = [];
+        $variables = [];
+        foreach (['left', 'right', 'local'] as $i => $topic) {
+            $device = $this->createRecorder(self::DEVICE, PerformanceDevice::class);
+            $id = (new ReflectionProperty($device, 'InstanceID'))->getValue($device);
+            $ids[] = $id;
+            IPS_SetProperty($id, 'MQTTTopic', $topic);
+            IPS_SetProperty($id, 'IEEE', sprintf('0x%016X', 10 + $i));
+            IPS_ApplyChanges($id);
+            IPS_ConnectInstance($id, $gateway);
+            $device->lastPayload = ['update' => ['installed_version' => 1]];
+            $device->latestPayload = ['battery' => 80];
+            $variable = IPS_CreateVariable(VARIABLETYPE_INTEGER);
+            IPS_SetParent($variable, $id);
+            IPS_SetIdent($variable, 'update__installed_version');
+            $variables[] = $variable;
+        }
+        (new ReflectionMethod($device, 'WriteAttributeBoolean'))->invoke($device, 'DeviceSupportsOTA', true);
+        $check = function (array $devices, int $requests) use ($bridge, $options, $ids): array
+        {
+            $bridge->ReceiveData(json_encode([
+                'Topic'   => 'lab/bridge/devices',
+                'Payload' => bin2hex(json_encode($devices, JSON_THROW_ON_ERROR))
+            ], JSON_THROW_ON_ERROR));
+            $control = \Zigbee2MQTT\Maintenance\StaleVariableCleanupHelper::Scan(['instanceIDs' => $ids]);
+            $bridge->requests = $bridge->networkReads = 0;
+            $scan = \Zigbee2MQTT\Maintenance\StaleVariableCleanupHelper::Scan($options());
+            $this->assertSame([], $scan['errors']);
+            $this->assertSame($control, $scan);
+            $this->assertSame($requests, $bridge->requests);
+            $this->assertSame(1 + $requests, $bridge->networkReads);
+            return array_column($scan['reviewCandidates'], 'variableID');
+        };
+        $left = ['friendly_name' => 'left', 'ieee_address' => '0x000000000000000a', 'supports_ota' => true];
+        $right = ['friendly_name' => 'right', 'ieee_address' => '0x000000000000000b', 'supports_ota' => false];
+        $this->assertEqualsCanonicalizing([$variables[0], $variables[2]], $check([$left, $right], 0));
+        $left['supports_ota'] = false;
+        $right['supports_ota'] = true;
+        $this->assertEqualsCanonicalizing([$variables[1], $variables[2]], $check([$left, $right], 0));
+        $this->assertSame([$variables[2]], $check([], 0));
+        $check([$left, $right, ['supports_ota' => true] + $left], 1);
+        $check([['friendly_name' => 'renamed'] + $left, $right], 1);
+        $check([$left, ['ieee_address' => $left['ieee_address']] + $right], 2);
+        $check([['friendly_name' => 'right'] + $left, ['friendly_name' => 'left'] + $right], 2);
+    }
+
+    public function testMaintenanceUsesOnlyTheOwningBridgeAndKeepsLocalChecksIndependent(): void
+    {
+        $gateway = IPS_CreateInstance('{6179ED6A-FC31-413C-BB8E-1204150CF376}');
+        $second = IPS_CreateInstance('{6179ED6A-FC31-413C-BB8E-1204150CF376}');
+        $bridge = $this->createBridge('lab');
+        $bridgeID = (new ReflectionProperty($bridge, 'InstanceID'))->getValue($bridge);
+        $options = (new ReflectionMethod($bridge, 'GetStaleVariableCleanupOptions'))->getClosure($bridge);
+        IPS_ConnectInstance($bridgeID, $gateway);
+        $group = $this->createRecorder(self::GROUP, PerformanceGroup::class);
+        IPS_ConnectInstance($group->id(), $gateway);
+        $group->lastPayload = ['state' => 'ON'];
+        $this->assertNull($options()['otaIndex']);
+
+        $bridge->ReceiveData(json_encode([
+            'Topic'   => 'lab/bridge/devices',
+            'Payload' => bin2hex('[{"friendly_name":"sensor","supports_ota":true}]')
+        ]));
+        $bridge->groupReads = $bridge->requests = 0;
+        $current = $options();
+        $this->assertNotNull($current['otaIndex']);
+        $scan = \Zigbee2MQTT\Maintenance\StaleVariableCleanupHelper::Scan($current);
+        $this->assertSame(1, $scan['instanceCount']);
+        $this->assertSame([], $scan['errors']);
+        $this->assertSame(0, $bridge->requests);
+        $this->assertSame(0, $bridge->groupReads);
+        $this->assertSame($scan, \Zigbee2MQTT\Maintenance\StaleVariableCleanupHelper::ScanInstance($group->id(), $current));
+        $this->assertSame(1, $bridge->requests);
+
+        IPS_ConnectInstance($bridgeID, $second);
+        IPS_ConnectInstance($group->id(), $second);
+        $this->assertSame([$group->id()], $options()['instanceIDs']);
+        $this->assertNull($options()['otaIndex']);
+        foreach ([$bridgeID, $group->id()] as $id) {
+            IPS_DisconnectInstance($id);
+            IPS_SetProperty($id, 'MQTTBaseTopic', 'other');
+            IPS_ApplyChanges($id);
+            IPS_ConnectInstance($id, $gateway);
+        }
+        $this->assertSame([$group->id()], $options()['instanceIDs']);
+        $this->assertNull($options()['otaIndex']);
     }
 
     public function testFormSeparatesGatewaysAndReleasesNetworkDataAfterFailure(): void

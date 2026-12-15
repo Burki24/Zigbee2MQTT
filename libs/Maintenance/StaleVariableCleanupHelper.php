@@ -30,8 +30,6 @@ final class StaleVariableCleanupHelper
         'Z2M_ZAxis',
     ];
 
-    private static ?array $referenceIndex = null;
-
     /**
      * Prüft alle Zigbee2MQTT-Geräte- und optional auch Gruppeninstanzen.
      *
@@ -43,7 +41,7 @@ final class StaleVariableCleanupHelper
     {
         $hasInstanceFilter = array_key_exists('instanceIDs', $options);
         $options = array_replace(self::DEFAULT_OPTIONS, $options);
-        self::$referenceIndex = null;
+        $referenceIndex = null;
         $instanceFilter = array_values(array_unique(array_filter(array_map(
             'intval',
             \is_array($options['instanceIDs'] ?? null) ? $options['instanceIDs'] : []
@@ -86,7 +84,7 @@ final class StaleVariableCleanupHelper
                 }
 
                 ++$instanceCount;
-                $debugData = self::DecodeExportData((int) $instanceID);
+                $debugData = self::DecodeExportData((int) $instanceID, $options['otaIndex'] ?? null);
                 if (isset($debugData['error'])) {
                     $errors[] = [
                         'instanceID' => (int) $instanceID,
@@ -137,17 +135,26 @@ final class StaleVariableCleanupHelper
                         && !$isUnsupportedColorTemperatureDerived && !$isUnsupportedDerivedWhiteColor;
                     $reason = match (true) {
                         $isUnsupportedColorTemperatureDerived => 'Abgeleitete Farbtemperaturvariable ohne aktuelles color_temp-Expose',
-                        $isUnsupportedDerivedWhiteColor => 'Abgeleitete Weiss-Farbvariable ohne aktuelles Farb- oder Farbtemperatur-Expose',
-                        !$inExpose && !$inPayload => 'Nicht in aktuellen Exposes und nicht im letzten Payload',
-                        $review => 'Nur im letzten Payload vorhanden, nicht in aktuellen Exposes',
-                        default => null
+                        $isUnsupportedDerivedWhiteColor       => 'Abgeleitete Weiss-Farbvariable ohne aktuelles Farb- oder Farbtemperatur-Expose',
+                        !$inExpose && !$inPayload             => 'Nicht in aktuellen Exposes und nicht im letzten Payload',
+                        $review                               => 'Nur im letzten Payload vorhanden, nicht in aktuellen Exposes',
+                        default                               => null
                     };
                     if ($reason === null) {
                         ++$keptCount;
                         continue;
                     }
 
-                    $row = self::BuildCandidateRow((int) $instanceID, (int) $childID, $moduleType, $ident, $sources, $archiveID);
+                    $referenceIndex ??= self::BuildReferenceIndex();
+                    $row = self::BuildCandidateRow(
+                        (int) $instanceID,
+                        (int) $childID,
+                        $moduleType,
+                        $ident,
+                        $sources,
+                        $archiveID,
+                        $referenceIndex[$childID] ?? []
+                    );
                     $row['reason'] = $reason;
                     if ($review) {
                         $reviewCandidates[] = $row;
@@ -175,6 +182,8 @@ final class StaleVariableCleanupHelper
      */
     public static function ScanInstance(int $instanceID, array $options = []): array
     {
+        // Vor einer lokalen Löschbestätigung immer die aktuellen Instanzdaten prüfen.
+        unset($options['otaIndex']);
         $options['includeGroups'] = true;
         $options['instanceIDs'] = [$instanceID];
 
@@ -305,9 +314,21 @@ final class StaleVariableCleanupHelper
      *
      * @return array Dekodierte Exportdaten oder ein Array mit dem Schlüssel `error`.
      */
-    private static function DecodeExportData(int $instanceID): array
+    private static function DecodeExportData(int $instanceID, ?array $otaIndex): array
     {
         try {
+            if ($otaIndex !== null && \function_exists('Z2M_GetVariableMaintenanceInputs')) {
+                $data = Z2M_GetVariableMaintenanceInputs($instanceID);
+                if (isset($data['Exposes'], $data['DeviceSupportsOTA'], $data['Topic'], $data['IEEE'])
+                    && ($data['BridgeID'] ?? false) === $otaIndex['bridgeID']
+                ) {
+                    $ota = $data['DeviceSupportsOTA'] ? true : self::ResolveMaintenanceOTA($data, $otaIndex);
+                    if ($ota !== null) {
+                        $data['SupportsOTA'] = $ota;
+                        return $data;
+                    }
+                }
+            }
             if (\function_exists('Z2M_GetVariableMaintenanceData')) {
                 $data = Z2M_GetVariableMaintenanceData($instanceID);
                 if (\is_array($data) && isset($data['Exposes'])) {
@@ -338,13 +359,33 @@ final class StaleVariableCleanupHelper
         return $data;
     }
 
+    /** Bei mehrdeutigen oder widersprüchlichen Treffern bleibt die Einzelprüfung zuständig. */
+    private static function ResolveMaintenanceOTA(array $data, array $index): ?bool
+    {
+        $address = strtolower(trim($data['IEEE']));
+        $topic = $index['topic'][$data['Topic']] ?? [];
+        $ieee = $index['ieee'][$address] ?? [];
+        if (\count($topic) > 1 || \count($ieee) > 1 || ($address !== '' && $topic !== $ieee)) {
+            return null;
+        }
+
+        $key = $topic[0] ?? $ieee[0] ?? null;
+        return $key === null ? false : $index['ota'][$key];
+    }
+
     /**
      * Erstellt eine Wartungszeile mit Objekt-, Schutz- und Herkunftsinformationen.
      */
-    private static function BuildCandidateRow(int $instanceID, int $variableID, string $moduleType, string $ident, array $sources, int $archiveID): array
-    {
+    private static function BuildCandidateRow(
+        int $instanceID,
+        int $variableID,
+        string $moduleType,
+        string $ident,
+        array $sources,
+        int $archiveID,
+        array $references
+    ): array {
         $object = IPS_GetObject($variableID);
-        $references = self::GetReferences($variableID);
         $row = [
             'moduleType'   => $moduleType,
             'instanceID'   => $instanceID,
@@ -679,32 +720,28 @@ final class StaleVariableCleanupHelper
     }
 
     /**
-     * Liefert alle Symcon-Objekte, die das angegebene Objekt referenzieren.
+     * Erfasst die Referenzen aller Instanzen einmal pro Prüflauf mit Kandidaten.
      *
-     * Der hierfür benötigte Referenzindex wird einmalig aufgebaut und wiederverwendet.
-     *
-     * @return array<int,int> IDs der referenzierenden Objekte.
+     * @return array<int, list<int>> Referenzierende Instanz-IDs je Objekt.
      */
-    private static function GetReferences(int $objectID): array
+    private static function BuildReferenceIndex(): array
     {
-        if (!\function_exists('IPS_GetObjectList') || !\function_exists('IPS_GetReferenceList')) {
+        if (!\function_exists('IPS_GetInstanceList') || !\function_exists('IPS_GetReferenceList')) {
             return [];
         }
 
-        if (self::$referenceIndex === null) {
-            self::$referenceIndex = [];
-            foreach (IPS_GetObjectList() as $currentObjectID) {
-                $references = @IPS_GetReferenceList((int) $currentObjectID);
-                if (!\is_array($references)) {
-                    continue;
-                }
+        $index = [];
+        foreach (IPS_GetInstanceList() as $instanceID) {
+            $references = @IPS_GetReferenceList((int) $instanceID);
+            if (!\is_array($references)) {
+                continue;
+            }
 
-                foreach ($references as $referencedObjectID) {
-                    self::$referenceIndex[(int) $referencedObjectID][] = (int) $currentObjectID;
-                }
+            foreach ($references as $referencedObjectID) {
+                $index[(int) $referencedObjectID][] = (int) $instanceID;
             }
         }
 
-        return self::$referenceIndex[$objectID] ?? [];
+        return $index;
     }
 }
