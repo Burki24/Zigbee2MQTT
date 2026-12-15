@@ -49,6 +49,27 @@ class FP400SoftwareDevice extends Zigbee2MQTTDevice
     public array $softwareWrites = [];
     public bool $acceptSoftwareWrite = true;
 
+    public array $writes = [];
+    public int $tileChecks = 0;
+
+    protected function ShouldForceSensorTile(): bool
+    {
+        ++$this->tileChecks;
+        return parent::ShouldForceSensorTile();
+    }
+
+    protected function SetValueDirect(string $ident, mixed $value): void
+    {
+        $this->writes[] = [$ident, $value];
+        parent::SetValueDirect($ident, $value);
+    }
+
+    protected function SetValue(string $ident, mixed $value): bool
+    {
+        $this->writes[] = [$ident, $value];
+        return parent::SetValue($ident, $value);
+    }
+
     protected function LoadFP400SoftwareOptions(): array|bool
     {
         return [
@@ -477,6 +498,71 @@ class FP400ZoneEditorTest extends TestCase
             'ScheduleActions'   => [['ActionParameters' => ['TARGET' => 34567]]],
             'EventScript'       => 'GetValue(45678);'
         ], 56789, []));
+    }
+
+    public function testRepeatedFP400ReportsPreserveEdgesAndEvents(): void
+    {
+        $this->enableSoftwareZones();
+        foreach (['occupancy_1', 'occupancy_3', 'software_zone_1_occupancy', 'human_count', 'linkquality', 'last_seen', 'action'] as $name) {
+            $type = match ($name) {
+                'action'                                  => 'String',
+                'human_count', 'linkquality', 'last_seen' => 'Integer',
+                default                                   => 'Boolean'
+            };
+            (new ReflectionMethod($this->device, 'RegisterVariable' . $type))->invoke($this->device, $name, $name);
+        }
+        $publish = function (array $body, bool $retained = false, string $suffix = ''): array
+        {
+            $this->device->writes = [];
+            $this->device->ReceiveData(json_encode([
+                'Topic'   => self::TOPIC . $suffix,
+                'Payload' => bin2hex(json_encode($body, JSON_THROW_ON_ERROR)),
+                'Retain'  => $retained
+            ], JSON_THROW_ON_ERROR));
+            return array_column($this->device->writes, 0);
+        };
+        $p = ['occupancy_1' => false, 'occupancy_3' => false, 'software_zone_1_occupancy' => false, 'human_count' => 0, 'last_seen' => 1700000000000, 'linkquality' => 100];
+        $this->assertSame(array_keys($p), $publish($p));
+        $this->device->tileChecks = 0;
+        $this->assertSame(array_keys($p), $publish($p));
+        $this->assertSame(1, $this->device->tileChecks);
+        $this->assertSame(array_keys($p), $publish($p));
+        $this->assertSame(2, $this->device->tileChecks);
+        $p['last_seen'] += 1000;
+        $p['linkquality'] = 144;
+        $this->assertSame(array_keys($p), $publish($p));
+        $this->assertSame(1700000001, GetValue(IPS_GetObjectIDByIdent('last_seen', $this->deviceID)));
+        $this->assertSame(144, GetValue(IPS_GetObjectIDByIdent('linkquality', $this->deviceID)));
+        $this->assertSame($p, $this->device->latestPayload);
+        $this->assertSame($p['last_seen'], $this->device->lastPayload['last_seen']);
+        foreach (['occupancy_1', 'occupancy_3', 'software_zone_1_occupancy'] as $key) {
+            foreach ([true, false, true, false] as $value) {
+                $p[$key] = $value;
+                $this->assertContains($key, $publish($p));
+                $this->assertSame($value, GetValue(IPS_GetObjectIDByIdent($key, $this->deviceID)));
+            }
+        }
+        foreach (['enter_3', 'enter_3', 'leave_3', 'leave_3'] as $action) {
+            $this->assertContains('action', $publish($p + ['action' => $action]));
+        }
+        $this->assertContains('action', $publish(['action' => 'leave']));
+        $this->assertContains('action', $publish(['action' => 'leave']));
+        $partial = ['occupancy_1' => false, 'last_seen' => $p['last_seen']];
+        $this->assertContains('occupancy_1', $publish($partial));
+        $this->assertContains('occupancy_1', $publish($partial));
+        $publish(['occupancy_3' => true]);
+        $this->assertContains('occupancy_3', $publish($p));
+        $this->assertFalse(GetValue(IPS_GetObjectIDByIdent('occupancy_3', $this->deviceID)));
+        $this->assertContains('occupancy_1', $publish($p, true));
+        $publish(['state' => 'offline'], false, '/availability');
+        $this->assertContains('occupancy_1', $publish($p));
+        $this->assertSame(array_keys($p), $publish($p));
+        (new ReflectionMethod($this->device, 'WriteAttributeArray'))->invoke($this->device, 'Exposes', [['property' => 'occupancy_1', 'access' => 1]]);
+        $this->device->MessageSink(time(), $this->deviceID, FM_CONNECT, []);
+        $this->assertContains('occupancy_1', $publish($p));
+        (new ReflectionMethod($this->device, 'WriteAttributeString'))->invoke($this->device, 'Model', 'Other');
+        $this->assertContains('occupancy_1', $publish($p));
+        $this->assertContains('occupancy_1', $publish($p));
     }
 
     private function enableSoftwareZones(): int

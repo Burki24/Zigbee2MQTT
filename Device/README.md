@@ -406,6 +406,8 @@ Bei Problemen mit einer Geräteinstanz hilft zuerst der Debug der Instanz. Dort 
 
 Die Statusvariablen werden je nach Funktion und Fähigkeiten der Geräte dynamisch erstellt.  
 
+Auch wenn ein Gerät denselben Wert erneut meldet, aktualisiert das Modul die zugehörige Statusvariable. „Bei Aktualisierung“ reagiert auf jede solche Meldung. „Bei Änderung“ reagiert auf einen Wertwechsel. So kannst Du den letzten Empfang und die letzte Wertänderung getrennt auswerten.
+
 ## 6. PHP-Funktionsreferenz
 
 `InstanzId` bezeichnet die Geräte- bzw. Gruppeninstanz, `VariablenID` dagegen die Statusvariable. Leseanfragen werden asynchron gesendet: Der Rückgabewert ist kein synchron gelesener Messwert; Antworten werden später per MQTT verarbeitet. `Z2M_SendGetCommand` fragt ausschließlich laut Exposes lesbare, nicht gefilterte Eigenschaften ab und liefert `false`, wenn keine vorhanden sind. `Z2M_WriteValue*` ruft die Modulaktion unter Umgehung einer benutzerdefinierten Variablenaktion auf; der Rückgabewert bestätigt nicht den physischen Gerätezustand. `Z2M_Command` und `Z2M_CommandExt` erwarten JSON-Objekte oder JSON-Arrays, keine skalaren JSON-Werte.

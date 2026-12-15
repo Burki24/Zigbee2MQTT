@@ -11,6 +11,8 @@ trait VariableRuntimeHelper
 {
     /** @var array<string, true>|null Idents, die bei der Bridge-Aktualisierung erhalten bleiben. */
     protected ?array $preservedVariableIdents = null;
+    /** @var array|null Leeres Array vor der ersten Kachelprüfung, null außerhalb einer Meldung. */
+    private ?array $payloadTile = null;
 
     /**
      * Bereinigt bei Bedarf eine verwaiste Registrierung und registriert eine boolesche Variable.
@@ -95,37 +97,46 @@ trait VariableRuntimeHelper
      */
     private function UpdateCustomTileValuesIfRelevant(string $ident): void
     {
-        if ($this->ShouldForceSensorTile()) {
-            $this->UpdateSensorTileValueIfRelevant($ident);
+        // Die Fenstergriff-Erkennung kann vom gerade geschriebenen Positionswert abhängen.
+        if ($ident === 'position' && $this->payloadTile !== null) {
+            $this->payloadTile = [];
+        }
+        if ($this->payloadTile === null || $this->payloadTile === []) {
+            $tile = match (true) {
+                $this->ShouldForceSensorTile()      => 'sensor',
+                $this->ShouldUseHeatingTile()       => 'heating',
+                $this->ShouldUseMeteredSwitchTile() => 'switch',
+                $this->ShouldUseWindowHandleTile()  => 'window',
+                $this->ShouldUseSecurityTile()      => 'security',
+                $this->ShouldUseActionTile()        => 'action',
+                $this->ShouldUseRoomClimateTile()   => 'climate',
+                $this->ShouldUseSensorTile()        => 'sensor',
+                default                             => ''
+            };
+            if ($this->payloadTile !== null) {
+                $this->payloadTile = ['type' => $tile];
+                if ($tile === 'action') {
+                    $this->payloadTile['idents'] = array_fill_keys($this->GetActionTileIdents(), true);
+                }
+            }
+        } else {
+            $tile = $this->payloadTile['type'];
+        }
+
+        // Nur die Zuordnung puffern. Relevante Werte und Aktionen sofort weitergeben.
+        if ($tile === 'action' && $this->payloadTile !== null && !isset($this->payloadTile['idents'][$ident])) {
             return;
         }
-        if ($this->ShouldUseHeatingTile()) {
-            $this->UpdateHeatingTileValueIfRelevant($ident);
-            return;
-        }
-        if ($this->ShouldUseMeteredSwitchTile()) {
-            $this->UpdateMeteredSwitchTileValueIfRelevant($ident);
-            return;
-        }
-        if ($this->ShouldUseWindowHandleTile()) {
-            $this->UpdateWindowHandleTileValueIfRelevant($ident);
-            return;
-        }
-        if ($this->ShouldUseSecurityTile()) {
-            $this->UpdateSecurityTileValueIfRelevant($ident);
-            return;
-        }
-        if ($this->ShouldUseActionTile()) {
-            $this->UpdateActionTileValueIfRelevant($ident);
-            return;
-        }
-        if ($this->ShouldUseRoomClimateTile()) {
-            $this->UpdateRoomClimateTileValueIfRelevant($ident);
-            return;
-        }
-        if ($this->ShouldUseSensorTile()) {
-            $this->UpdateSensorTileValueIfRelevant($ident);
-        }
+        match ($tile) {
+            'sensor'   => $this->UpdateSensorTileValueIfRelevant($ident),
+            'heating'  => $this->UpdateHeatingTileValueIfRelevant($ident),
+            'switch'   => $this->UpdateMeteredSwitchTileValueIfRelevant($ident),
+            'window'   => $this->UpdateWindowHandleTileValueIfRelevant($ident),
+            'security' => $this->UpdateSecurityTileValueIfRelevant($ident),
+            'action'   => $this->UpdateActionTileValueIfRelevant($ident),
+            'climate'  => $this->UpdateRoomClimateTileValueIfRelevant($ident),
+            default    => null
+        };
     }
 
     /**
@@ -169,6 +180,9 @@ trait VariableRuntimeHelper
      */
     private function PrepareVariableRegistration(string $ident): void
     {
+        if ($this->payloadTile !== null) {
+            $this->payloadTile = [];
+        }
         if ($this->GetObjectIDByIdent($ident) !== false) {
             return;
         }

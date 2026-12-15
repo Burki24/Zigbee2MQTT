@@ -11,6 +11,8 @@ trait TranslationHelper
 {
     /** @var array<string, array{type: string, value: string}>|null Fehlende Übersetzungen der aktuellen Bridge-Prüfung. */
     protected ?array $refreshMissingTranslations = null;
+    /** @var array<string, array>|null Übersetzungen ausschließlich für die laufende Meldung. */
+    private ?array $payloadTranslationFiles = null;
 
     /**
      * Nutzt globale Uebersetzungen und faellt auf die Modul-Lokalisierung zurueck.
@@ -142,12 +144,21 @@ trait TranslationHelper
      */
     private function readTranslationFile(string $filename): array
     {
+        if (isset($this->payloadTranslationFiles[$filename])) {
+            return $this->payloadTranslationFiles[$filename];
+        }
         $content = @file_get_contents($this->getTranslationFilePath($filename));
         if (!\is_string($content)) {
             return [];
         }
 
         $translation = json_decode($content, true);
-        return \is_array($translation) ? $translation : [];
+        if (!\is_array($translation)) {
+            return [];
+        }
+        if ($this->payloadTranslationFiles !== null) {
+            $this->payloadTranslationFiles[$filename] = $translation;
+        }
+        return $translation;
     }
 }

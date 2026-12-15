@@ -11,6 +11,7 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## 7.0 gegenüber dev_V6
 
+- Wiederholte Gerätemeldungen aktualisieren den Aktualisierungszeitpunkt und lösen „Bei Aktualisierung“ auch bei gleichem Wert aus. Der Änderungszeitpunkt bleibt dabei erhalten. Das gilt auch für die Belegungszonen des Aqara FP400.
 - Discovery exportiert die Docker-Konfiguration für Zigbee2MQTT ohne MQTT-Zugangsdaten. Die Bridge zeigt auf Anfrage, ob eine neuere Stable-Version verfügbar ist, und verlinkt auf die offiziellen Installations- und Updateanleitungen. Updates, Stable-/Dev-Wechsel und Wiederherstellungen erfolgen in der jeweiligen Installationsumgebung.
 - Die gezielte Routing-Abfrage zeigt MQTT-5-Broker-Ablehnungen mit Reason-Code an. Ein angenommener Auftrag wartet weiterhin auf die Antwort des Routers.
 - Die Bridge zeigt mit einem aktuellen MQTT 5 Client die Broker-Grenzen an und weist auf einen zu hohen eingestellten QoS-Wert hin.

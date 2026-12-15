@@ -159,9 +159,16 @@ trait PayloadProcessingHelper
             fn (): mixed => $this->BeginVariableCatalogBatch(),
             'Source=Payload'
         );
+        // Nur Metadaten wiederverwenden. Jede Meldung durchläuft alle regulären Schreibpfade.
+        $previousTranslations = $this->payloadTranslationFiles;
+        $previousTile = $this->payloadTile;
+        $this->payloadTranslationFiles = [];
+        $this->payloadTile = [];
         try {
             $this->processPayloadBatch($payload);
         } finally {
+            $this->payloadTranslationFiles = $previousTranslations;
+            $this->payloadTile = $previousTile;
             $this->TraceHelperCall(
                 'VariableCatalogHelper',
                 'EndVariableCatalogBatch',

@@ -11,6 +11,7 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## 7.0 compared with dev_V6
 
+- Repeated device reports still refresh the last update time and fire update events. If the value stays the same, the last change time remains unchanged. This also applies to the Aqara FP400 occupancy zones.
 - Discovery exports the Docker configuration for Zigbee2MQTT without MQTT credentials. The Bridge checks for a newer stable version on request and links to the official installation and update guides. Perform updates, stable/Dev switches and restores in the installation environment.
 - Targeted routing-table requests show MQTT 5 broker rejections with their reason codes. Accepted requests still wait for the router to respond.
 - With a current MQTT 5 Client, the Bridge displays broker limits and warns when the configured QoS exceeds the broker maximum.

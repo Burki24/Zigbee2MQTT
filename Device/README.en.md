@@ -143,6 +143,8 @@ Targets are restricted to the same MQTT splitter and base topic, including devic
 
 ## Variables and maintenance
 
+Repeated reports with the same value still update the corresponding status variable. Use an update trigger for each report and a change trigger for value transitions. The last update time and the last change time remain independent.
+
 The local catalog remembers definitions from exposes, payloads and system messages. **Refresh variables** rebuilds it from current data without deleting actual variables. Explicitly disabled/deleted definitions are retained while still relevant to the device. Composite exposes contribute their usable child variables, not an unusable composite parent.
 
 | Catalog state | Meaning and action |
