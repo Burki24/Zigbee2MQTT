@@ -17,6 +17,11 @@ class LibraryTest extends TestCaseSymconValidation
         $this->assertSame('9.1', $library['compatibility']['version']);
     }
 
+    public function testValidateDiscovery(): void
+    {
+        $this->validateModule(__DIR__ . '/../Discovery');
+    }
+
     public function testValidateConfigurator(): void
     {
         $this->validateModule(__DIR__ . '/../Configurator');

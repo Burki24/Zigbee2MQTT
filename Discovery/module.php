@@ -1007,13 +1007,29 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
         return MOSQ5_RegisterTopicObserver($gateway, $this->ObserverName(), '+/bridge/state');
     }
 
-    /** Die alte Schnittstelle ergänzt nur Basistopics, die vor der Registrierung gemeldet wurden. */
+    private function ReadObserverSnapshot(int $gateway): ?array
+    {
+        if (!function_exists('MOSQ5_GetTopicObserverSnapshot')) {
+            return null;
+        }
+        try {
+            $snapshot = MOSQ5_GetTopicObserverSnapshot($gateway, $this->ObserverName());
+            return is_array($snapshot) ? $snapshot : null;
+        } catch (\Throwable) {
+            $this->SendDebug('MQTT 5 Discovery', 'Topic snapshot unavailable.', 0);
+            return null;
+        }
+    }
+
+    /** Ein erfolgreicher Snapshot enthält auch frühere Meldungen. Eine leere Antwort ist verbindlich. */
     private function FindMqtt5BridgeTopics(int $gateway): array
     {
         $states = [];
+        $snapshot = null;
         try {
             if (self::SupportsTopicObservers() && $this->ObserveBridgeTopics($gateway)) {
-                foreach (MOSQ5_GetObservedMessages($gateway, $this->ObserverName()) as $message) {
+                $snapshot = $this->ReadObserverSnapshot($gateway);
+                foreach ($snapshot ?? MOSQ5_GetObservedMessages($gateway, $this->ObserverName()) as $message) {
                     $topic = $message['Topic'] ?? null;
                     $hex = $message['PayloadHex'] ?? null;
                     if (!is_string($topic) || !preg_match('~^([^/+#\x00]+)/bridge/state$~D', $topic, $matches)
@@ -1029,7 +1045,7 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
         } catch (\Throwable) {
             $this->SendDebug('MQTT 5 Discovery', 'Topic observer unavailable.', 0);
         }
-        if (function_exists('MOSQ5_GetZigbeeBridgeTopics')) {
+        if ($snapshot === null && function_exists('MOSQ5_GetZigbeeBridgeTopics')) {
             try {
                 foreach (MOSQ5_GetZigbeeBridgeTopics($gateway) as $topic) {
                     if (is_string($topic) && preg_match('~^[^/+#\x00]+$~D', $topic)) {

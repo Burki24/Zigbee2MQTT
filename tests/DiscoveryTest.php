@@ -374,6 +374,31 @@ class DiscoveryTest extends DumpInclude
         $this->assertSame(array_reverse($configs), array_column($form['actions'][1]['values'], 'instanceID'));
     }
 
+    public function testMqtt5SnapshotReplacesLegacyLookupEvenWhenEmpty(): void
+    {
+        IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/StandaloneMqtt5Client', '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}');
+        $id = IPS_CreateInstance('{716F9DC4-D5C0-4EA9-9160-48284EF1B719}');
+        $client = IPS\InstanceManager::getInstanceInterface($id);
+        $client->zigbeeBridgeTopics = ['stale'];
+        $client->snapshot = [
+            ['Topic' => 'early/bridge/state', 'PayloadHex' => bin2hex('{"state":"online"}')],
+            ['Topic' => 'expired/bridge/state', 'PayloadHex' => bin2hex('online'), 'ExpiresAt' => time() - 1],
+            ['Topic' => 'other/bridge/state', 'PayloadHex' => bin2hex('offline')],
+            ['Topic' => 'removed/bridge/state', 'PayloadHex' => '']
+        ];
+        $discovery = $this->createMoveDiscovery([]);
+        $scan = new ReflectionMethod($discovery, 'checkAllMqttServers');
+        $this->assertSame([$id => ['early']], $scan->invoke($discovery));
+        $client->snapshot = [];
+        $this->assertEmpty($scan->invoke($discovery)[$id] ?? []);
+        $this->assertSame(0, $client->legacyReads);
+        $client->snapshot = null;
+        $client->observations = [['Topic' => 'current/bridge/state', 'PayloadHex' => bin2hex('online')]];
+        $this->assertSame([$id => ['current', 'stale']], $scan->invoke($discovery));
+        $this->assertSame(1, $client->legacyReads);
+        $this->assertSame([], $client->publications);
+    }
+
     public function testMqtt5ObserversDiscoverIndependentGatewaysBeforeCreatingABridge(): void
     {
         IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/StandaloneMqtt5Client', '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}');
