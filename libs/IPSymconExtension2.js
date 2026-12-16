@@ -1,7 +1,9 @@
 /*
  IPSymconExtension
- Version: 6.12
+ Version: 6.13
 */
+
+const OBSERVED_ROUTE_REFRESH_MS = 60_000;
 
 class MyLogger {
     constructor(logger) {
@@ -39,6 +41,7 @@ class MyLogger {
 class IPSymconExtension {
     #znp;
     #detachEmberRouteHandler;
+    #publishedRoutes = new Map();
     #onZnpMessage = (message) => {
         if (message?.command?.name === 'srcRtgInd' && message.payload) {
             const {dstaddr, relaycount, relaylist} = message.payload;
@@ -127,20 +130,39 @@ class IPSymconExtension {
         if (typeof ieee !== 'string' || !/^0x(?!0{16}$)[a-f0-9]{16}$/i.test(ieee)) {
             return;
         }
+        const device = ieee.toLowerCase();
+        const path = relays.join(',');
+        const now = performance.now();
+        const previous = this.#publishedRoutes.get(device);
+        if (previous?.path === path && now - previous.sentAt < OBSERVED_ROUTE_REFRESH_MS) {
+            return;
+        }
+
+        // Symcon ignores equal timestamps, so preserve the order of changes within one millisecond.
+        const observedAt = Math.max(Date.now(), (previous?.observedAt ?? 0) + 1);
         // Both callbacks carry the incoming relay order, from the device toward the coordinator.
         const route = {
-            ieee_address: ieee.toLowerCase(),
-            observed_at: Date.now(),
+            ieee_address: device,
+            observed_at: observedAt,
             hops: relays.map((address) => ({
                 network_address: address,
                 name: this.zigbee.deviceByNetworkAddress(address)?.name ?? ''
             }))
         };
-        await this.mqtt.publish(
-            `${this.symconExtensionTopic}/route/${route.ieee_address}`,
-            JSON.stringify(route),
-            {clientOptions: {retain: true}, skipLog: true}
-        );
+        const publication = {path, sentAt: now, observedAt};
+        this.#publishedRoutes.set(device, publication);
+        try {
+            await this.mqtt.publish(
+                `${this.symconExtensionTopic}/route/${device}`,
+                JSON.stringify(route),
+                {clientOptions: {retain: true}, skipLog: true}
+            );
+        } catch (error) {
+            if (this.#publishedRoutes.get(device) === publication) {
+                this.#publishedRoutes.delete(device);
+            }
+            throw error;
+        }
     }
 
     async onMQTTMessage(data) {
@@ -230,6 +252,7 @@ class IPSymconExtension {
         this.#znp = undefined;
         this.#detachEmberRouteHandler?.();
         this.#detachEmberRouteHandler = undefined;
+        this.#publishedRoutes.clear();
         this.eventBus.removeListeners(this);
     }
 

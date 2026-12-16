@@ -32,7 +32,7 @@ function createHarness(filename, baseTopic, devices = [], adapter = {}) {
     const extension = filename === 'IPSymconExtension.js'
         ? new Extension(zigbee, mqtt, {}, () => {}, events, settings, logger)
         : new Extension(zigbee, mqtt, {}, () => {}, events, null, null, null, settings, logger);
-    return {extension, published, errors, resolved};
+    return {extension, mqtt, published, errors, resolved};
 }
 
 test('IPSymconExtension2.js publishes Z-Stack paths in device-to-coordinator order', async () => {
@@ -117,6 +117,60 @@ test('IPSymconExtension2.js observes Ember route records and restores the origin
     notify([0x3333]);
     assert.equal(handled.length, 5);
     assert.equal(h.published.length, 2);
+});
+
+test('IPSymconExtension2.js rate-limits unchanged routes independently for each device', async (t) => {
+    let elapsed = 0;
+    const epoch = 1795767600000;
+    t.mock.method(performance, 'now', () => elapsed);
+    t.mock.method(Date, 'now', () => epoch + elapsed);
+    const ezsp = {ezspIncomingRouteRecordHandler() {}};
+    const h = createHarness('IPSymconExtension2.js', 'house/z2m', [], {ezsp});
+    const first = '0x00124b0000000123';
+    const second = '0x00124b0000000456';
+    const record = (ieee, address, relays) => ezsp.ezspIncomingRouteRecordHandler(address, ieee, 240, -63, relays.length, relays);
+
+    await h.extension.start();
+    record(first, 0x1111, [0x2222, 0x3333]);
+    elapsed = 100;
+    record(first, 0x1111, [0x2222, 0x3333]);
+    record(second, 0x4444, [0x2222, 0x3333]);
+    elapsed = 200;
+    record(first, 0x1111, [0x3333, 0x2222]);
+    elapsed = 60199;
+    record(first, 0x1111, [0x3333, 0x2222]);
+    elapsed = 60200;
+    record(first, 0x1111, [0x3333, 0x2222]);
+    record(first, 0x1111, [0x3333, 0x2222]);
+    record(second, 0x4444, [0x2222, 0x3333]);
+    record(first, 0x1111, [0x2222, 0x3333]);
+
+    assert.deepEqual(h.published.map(({payload}) => [
+        payload.ieee_address, payload.observed_at - epoch, payload.hops.map(hop => hop.network_address)
+    ]), [
+        [first, 0, [0x2222, 0x3333]],
+        [second, 100, [0x2222, 0x3333]],
+        [first, 200, [0x3333, 0x2222]],
+        [first, 60200, [0x3333, 0x2222]],
+        [second, 60200, [0x2222, 0x3333]],
+        [first, 60201, [0x2222, 0x3333]]
+    ]);
+    await h.extension.stop();
+});
+
+test('IPSymconExtension2.js retries an observed route after MQTT publication fails', async (t) => {
+    const ezsp = {ezspIncomingRouteRecordHandler() {}};
+    const h = createHarness('IPSymconExtension2.js', 'house/z2m', [], {ezsp});
+    t.mock.method(h.mqtt, 'publish', async () => { throw new Error('MQTT disconnected'); }, {times: 1});
+    const record = () => ezsp.ezspIncomingRouteRecordHandler(0x1111, '0x00124b0000000123', 240, -63, 0, []);
+
+    await h.extension.start();
+    record();
+    await new Promise(setImmediate);
+    assert.equal(h.errors.length, 1);
+    record();
+    assert.equal(h.published.length, 1);
+    await h.extension.stop();
 });
 
 test('a circular device still contributes all group features', async () => {
@@ -404,7 +458,7 @@ for (const filename of ['IPSymconExtension.js', 'IPSymconExtension2.js']) {
             topic: 'SymconExtension/lists/response/getDevicesLight',
             payload: {list: [], transaction: 42}
         }]);
-        const expectedVersion = filename === 'IPSymconExtension2.js' ? /Version: 6\.12\r?\n/ : /Version: 6\.10\r?\n/;
+        const expectedVersion = filename === 'IPSymconExtension2.js' ? /Version: 6\.13\r?\n/ : /Version: 6\.10\r?\n/;
         assert.match(fs.readFileSync(path.join(__dirname, '..', 'libs', filename), 'utf8'), expectedVersion);
     });
 }

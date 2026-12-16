@@ -43,9 +43,9 @@ The version line retains the last reported Zigbee2MQTT version. A separate Onlin
 
 The line below shows the Symcon gateway's MQTT protocol and the protocol reported by Zigbee2MQTT through `bridge/info` separately. If the connection is offline, the Zigbee2MQTT value is marked as last reported. After changing the gateway or base topic, the form waits for Zigbee2MQTT to report its protocol for the new connection.
 
-The library bundles extension `6.12` for Zigbee2MQTT 2.x and `6.10` for 1.x. Both resolve dynamic device exposes for groups using current device options. If a member's device definition is missing or its exposes cannot be resolved, the extension continues evaluating the other members. It logs the affected device and retries it on the next query. OTA detection uses `definition.ota` and falls back to `supports_ota` when `ota` is absent. The normalized information sent to Symcon is still called `supports_ota`. After manually confirming the extension update, request device or group information again.
+The library bundles extension `6.13` for Zigbee2MQTT 2.x and `6.10` for 1.x. Both resolve dynamic device exposes for groups using current device options. If a member's device definition is missing or its exposes cannot be resolved, the extension continues evaluating the other members. It logs the affected device and retries it on the next query. OTA detection uses `definition.ota` and falls back to `supports_ota` when `ota` is absent. The normalized information sent to Symcon is still called `supports_ota`. After manually confirming the extension update, request device or group information again.
 
-With `6.11` and a Z-Stack or Ember coordinator, the device form and network map show the last observed path to the coordinator and its timestamp once the extension captures a path.
+With `6.11` or later and a Z-Stack or Ember coordinator, the device form and network map show the last observed path to the coordinator and its timestamp once the extension captures a path. Starting with `6.13`, the extension reports route changes immediately and refreshes the timestamp of a repeatedly observed, unchanged route at most once per minute per device.
 
 ## Bridge functions
 
