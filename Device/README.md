@@ -346,6 +346,17 @@ Die Endpoint-Liste wird aus den von Zigbee2MQTT gelieferten Geräteinformationen
 
 ### 4.9 Variablenverwaltung
 
+**Tuya TS0001 – Impulssteuerung**
+
+Bei Varianten mit einkanaligem `inching_control_set` benötigt Zigbee2MQTT immer die Aktivierung und die Impulsdauer zusammen. Gib die Dauer in ganzen Sekunden von 1 bis 65535 ein. Du kannst mit jeder der beiden Einstellungen beginnen. Fehlt der andere Wert, merkt das Modul die erste Eingabe vor. Die Anzeige bleibt bis zum Versand unverändert. Eine Gerätemeldung zum selben Feld ersetzt die vorgemerkte Eingabe und löst selbst keinen Befehl aus.
+
+Sobald du den zweiten Wert eingibst, sendet das Modul beide Werte gemeinsam. Bei späteren Änderungen verwendet es den zuletzt gemeldeten oder erfolgreich gesendeten Partnerwert. Eine Dauer von 0 gilt als unbekannt.
+
+**Geänderte Statusmeldungen ab Converter 26.143.0**
+
+- Beim **Moes AM43-0.45/40-ES-EB** zeigt die schreibgeschützte Variable `moving` die Fahrtrichtung (`UP`, `DOWN`) oder den Stillstand (`STOP`) an. Die Position bleibt separat verfügbar.
+- Beim **Tuya TS0601_thermostat_4** bleibt `system_mode` auf `heat`. Verwende für Automationen zum tatsächlichen Heizbetrieb `running_state` mit `heat` (heizt) und `idle` (heizt momentan nicht).
+
 **SONOFF TRVZB – Timer-Solltemperatur**
 
 Sobald das Gerät mit dem numerischen Expose `timer_mode_target_temp` erstmals einen Timer-Sollwert oder `null` meldet, legt das Modul die schreibgeschützte Ja/Nein-Variable `timer_mode_target_temp_valid` an. Sie zeigt an, ob ein gültiger Sollwert vorliegt. Ob der Timer gerade läuft, lässt sich daraus allein nicht ableiten.

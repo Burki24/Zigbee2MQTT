@@ -20,3 +20,9 @@ Each of the six module directories and `actions/` includes German and English RE
 The translation scanner is a manually executed Symcon script. By default it creates a report variable beneath the script. Its optional pre-scan refresh is disabled; enabling it reapplies instance configuration and can cause MQTT traffic. Review the settings before running it. It does not automatically install translations or publish anything.
 
 `tests/stubs` and `.style` are external submodules. Their upstream READMEs are maintained by their respective projects and are not translated or rewritten as part of the library's user documentation.
+
+## Geplante Erweiterungen / Planned enhancements
+
+- [ ] **Aqara FP400** – Im [Zoneneditor](../FP400ZoneEditor/README.md) native Gerätezonen manuell sichern und wiederherstellen. Zonennummern, Masken, Aktivierungszustände und Namen sichern. Vor der Wiederherstellung den aktuellen Gerätestand einlesen, Unterschiede anzeigen und nur ausdrücklich ausgewählte Zonen nach Bestätigung übertragen.
+
+  **Aqara FP400** – Add manual backup and restore for native zones in the [zone editor](../FP400ZoneEditor/README.en.md). Save zone IDs, masks, enabled states and names. Read the current device state, show differences and restore only the selected zones after confirmation.

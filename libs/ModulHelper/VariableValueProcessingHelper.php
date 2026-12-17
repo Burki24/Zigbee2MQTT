@@ -135,6 +135,14 @@ trait VariableValueProcessingHelper
         $this->SendDebug(__FUNCTION__, 'Setze Variable: ' . $ident . ' auf Wert: ' . $output, 0);
         $result = $this->SetModuleValue($ident, $variableID, $adjustedValue);
 
+        // Auch eine erneute Meldung in derselben Sekunde ersetzt die vorgemerkte Eingabe.
+        if ($result && ($ident === self::INCHING_CONTROL || $ident === self::INCHING_TIME)) {
+            $pending = json_decode($this->GetBuffer('PendingInching'), true);
+            if (($pending['id'] ?? null) === $variableID) {
+                $this->SetBuffer('PendingInching', '');
+            }
+        }
+
         // Spezialbehandlung für ColorTemp
         if ($ident === 'color_temp') {
             $kelvinIdent = 'color_temp_kelvin';
@@ -357,7 +365,10 @@ trait VariableValueProcessingHelper
      */
     private function getBooleanValueFromExpose(string $ident, string $value): ?bool
     {
-        $feature = $this->findExposeFeatureByProperty($ident);
+        // Composite-Idents enthalten den Elternschlüssel nur in der aufgelösten Feature-Liste.
+        $feature = $this->isCompositeKey($ident)
+            ? ($this->getKnownVariables()[strtolower($ident)] ?? null)
+            : $this->findExposeFeatureByProperty($ident);
         if (
             $feature === null ||
             ($feature['type'] ?? '') !== 'binary' ||

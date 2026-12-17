@@ -11,6 +11,8 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## 7.0 gegenüber dev_V6
 
+- Die einkanalige Impulssteuerung des Tuya TS0001 zeigt `ENABLE` und `DISABLE` korrekt an. Das Modul sendet Aktivierung und Dauer gemeinsam und wartet bei fehlenden Werten auf die Eingabe.
+- Deutsche Bezeichnungen für Impulssteuerung, Tastenaktionen, Reglerbetrieb, Abwesenheitsverzögerung und Efekta-Lufterfrischer ergänzt.
 - Beim SONOFF TRVZB zeigt die neue schreibgeschützte Variable `timer_mode_target_temp_valid` an, ob die gespeicherte Timer-Solltemperatur noch gilt. Bei `null` bleibt der letzte Zahlenwert erhalten. Automationen sollten ihn nur bei gültigem Status verwenden.
 - Das Löschen aller Bindings eines Geräts verwendet den von Zigbee2MQTT erwarteten Payload-Schlüssel target.
 - Die Discovery liest bereits beobachtete Statusmeldungen über den lokalen MQTT-5-Snapshot. Eine leere Antwort entfernt veraltete Treffer. Ältere Klienten bleiben ohne Änderungen an der Konfiguration nutzbar.

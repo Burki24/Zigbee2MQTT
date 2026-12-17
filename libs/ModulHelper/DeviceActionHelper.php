@@ -9,6 +9,9 @@ namespace Zigbee2MQTT;
  */
 trait DeviceActionHelper
 {
+    private const INCHING_CONTROL = 'inching_control_set__inching_control_1';
+    private const INCHING_TIME = 'inching_control_set__inching_time_1';
+
     /**
      * Leitet eine Aktion an den passenden internen Handler weiter.
      */
@@ -89,6 +92,12 @@ trait DeviceActionHelper
         }
 
         if (strpos($ident, '__') !== false) {
+            if ($ident === self::INCHING_CONTROL || $ident === self::INCHING_TIME) {
+                $result = $this->HandleSingleChannelInching($ident, $value);
+                if ($result !== null) {
+                    return $result;
+                }
+            }
             $this->SendDebug(__FUNCTION__, 'Verarbeite Composite Key: ' . $ident, 0);
             return $this->SendSetCommand($this->buildNestedPayload($ident, $value));
         }
@@ -110,6 +119,77 @@ trait DeviceActionHelper
 
         $this->SendDebug(__FUNCTION__, 'Verarbeite Standard-Variable: ' . $ident, 0);
         return $this->handleStandardVariable($ident, $value);
+    }
+
+    /** Tuya kodiert einen Kanal nur bei gemeinsam übermittelter Aktivierung und Dauer. */
+    private function HandleSingleChannelInching(string $ident, mixed $value): ?bool
+    {
+        $parent = $this->findExposeFeatureByProperty('inching_control_set');
+        $fields = $parent['features'] ?? [];
+        if (($parent['type'] ?? '') !== 'composite' || !\is_array($fields) || \count($fields) !== 2) {
+            return null;
+        }
+        $features = array_column($fields, null, 'property');
+        $control = $features['inching_control_1'] ?? [];
+        $time = $features['inching_time_1'] ?? [];
+        if (($control['type'] ?? '') !== 'binary' || ($control['value_on'] ?? null) !== 'ENABLE'
+            || ($control['value_off'] ?? null) !== 'DISABLE' || ($time['type'] ?? '') !== 'numeric') {
+            return null;
+        }
+        if (!(($control['access'] ?? 0) & 2) || !(($time['access'] ?? 0) & 2) || !(($parent['access'] ?? 0) & 2)) {
+            return false;
+        }
+
+        $other = $ident === self::INCHING_CONTROL ? self::INCHING_TIME : self::INCHING_CONTROL;
+        if (!$this->IsValidInchingValue($ident, $value)) {
+            return false;
+        }
+        if (!$this->lock('Inching')) {
+            return false;
+        }
+        try {
+            $id = $this->GetObjectIDByIdent($ident);
+            $otherID = $this->GetObjectIDByIdent($other);
+            if ($id === false || $otherID === false) {
+                return false;
+            }
+            // Ein unbeschriebener Boolean ist keine bestätigte Deaktivierung.
+            $scope = $this->AvailabilityScope();
+            $pending = json_decode($this->GetBuffer('PendingInching'), true);
+            $updated = IPS_GetVariable($otherID)['VariableUpdated'];
+            $usePending = ($pending['scope'] ?? null) === $scope && $pending['id'] === $otherID;
+            $companion = $usePending ? $pending['value'] : ($updated > 0 ? \GetValue($otherID) : null);
+            if (!$this->IsValidInchingValue($other, $companion)) {
+                $this->SetBuffer('PendingInching', json_encode([
+                    'scope' => $scope,
+                    'id'    => $id,
+                    'value' => $value
+                ], JSON_THROW_ON_ERROR));
+                $this->SendDebug(__FUNCTION__, 'Warte auf Eingabe für ' . $other, 0);
+                return true;
+            }
+            $enabled = $ident === self::INCHING_CONTROL ? $value : $companion;
+            $seconds = $ident === self::INCHING_TIME ? $value : $companion;
+            if (!$this->SendSetCommand(['inching_control_set' => [
+                'inching_control_1' => $enabled ? 'ENABLE' : 'DISABLE',
+                'inching_time_1'    => $seconds
+            ]])) {
+                return false;
+            }
+            $this->SetBuffer('PendingInching', '');
+            if ($usePending) {
+                $this->UpdateLocalValueAfterSetIfNoFeedback($other, $companion, __FUNCTION__);
+            }
+            $this->UpdateLocalValueAfterSetIfNoFeedback($ident, $value, __FUNCTION__);
+            return true;
+        } finally {
+            $this->unlock('Inching');
+        }
+    }
+
+    private function IsValidInchingValue(string $ident, mixed $value): bool
+    {
+        return $ident === self::INCHING_CONTROL ? \is_bool($value) : \is_int($value) && $value >= 1 && $value <= 65535;
     }
 
     /** Executes only the new enum command; retained legacy variables have no function. */

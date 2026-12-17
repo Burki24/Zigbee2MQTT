@@ -683,6 +683,137 @@ class DevicesTest extends DumpInclude
         );
     }
 
+    public function testConverterReleaseAm43ReportsMovementIndependentlyOfPosition(): void
+    {
+        $device = $this->createDeviceActionTestDouble();
+        $this->receiveActionTestPayload($device, ['exposes' => [
+            ['type' => 'cover', 'features' => [['type' => 'numeric', 'property' => 'position', 'access' => 3, 'unit' => '%']]],
+            ['type' => 'enum', 'property' => 'moving', 'access' => 1, 'values' => ['UP', 'STOP', 'DOWN']]
+        ], 'position' => 40]);
+        $position = $device->variableIDForTest('position');
+        foreach (['UP', 'STOP', 'DOWN', 'STOP'] as $movement) {
+            $this->receiveActionTestPayload($device, ['moving' => $movement]);
+            $moving = $device->variableIDForTest('moving');
+            $this->assertSame($movement, GetValue($moving));
+            $this->assertFalse(HasAction($moving));
+            $this->assertEquals(40, GetValue($position));
+        }
+        $this->assertSame([], $device->sentPayload);
+        $this->assertSame([], $device->missingTranslations);
+    }
+
+    public function testConverterReleaseThermostatModesKeepTheirIdsOnExposeUpdate(): void
+    {
+        $device = $this->createDeviceActionTestDouble();
+        $mode = ['type' => 'enum', 'property' => 'programming_operation_mode', 'access' => 7, 'values' => ['setpoint', 'schedule', 'eco']];
+        $system = ['type' => 'enum', 'property' => 'system_mode', 'access' => 1, 'values' => ['off', 'heat']];
+        $this->receiveActionTestPayload($device, [
+            'exposes'                    => [$mode, ['type' => 'climate', 'features' => [$system]]],
+            'programming_operation_mode' => 'eco', 'system_mode' => 'off'
+        ]);
+        $modeID = $device->variableIDForTest('programming_operation_mode');
+        $systemID = $device->variableIDForTest('system_mode');
+        $mode['values'][] = 'regulator';
+        $system['values'] = ['heat'];
+        $running = ['type' => 'enum', 'property' => 'running_state', 'access' => 1, 'values' => ['idle', 'heat']];
+        $this->receiveActionTestPayload($device, [
+            'exposes'                    => [$mode, ['type' => 'climate', 'features' => [$system, $running]]],
+            'programming_operation_mode' => 'regulator', 'system_mode' => 'heat', 'running_state' => 'idle'
+        ]);
+        foreach ([$modeID => $mode, $systemID => $system, $device->variableIDForTest('running_state') => $running] as $id => $feature) {
+            $this->assertSame($id, $device->variableIDForTest($feature['property']));
+            $options = IPS_GetVariable($id)['VariablePresentation']['OPTIONS'];
+            $this->assertSame($feature['values'], array_column(json_decode($options, true), 'Value'));
+            $this->assertSame($id === $modeID, HasAction($id));
+        }
+        $this->assertSame('regulator', GetValue($modeID));
+        $this->assertSame('heat', GetValue($systemID));
+        $this->assertSame('idle', GetValue($device->variableIDForTest('running_state')));
+        $device->RequestAction('programming_operation_mode', 'regulator');
+        $this->assertSame(['programming_operation_mode' => 'regulator'], $device->sentPayload);
+        $this->assertSame([], $device->missingTranslations);
+    }
+
+    public function testTuyaInchingMapsReportedControlAndSendsACompletePair(): void
+    {
+        $device = $this->createInchingDevice();
+        $control = 'inching_control_set__inching_control_1';
+        $time = 'inching_control_set__inching_time_1';
+        $controlID = $device->variableIDForTest($control);
+        $timeID = $device->variableIDForTest($time);
+        $this->assertTrue(HasAction($controlID));
+        $this->assertTrue(HasAction($timeID));
+        foreach (['ENABLE' => true, 'DISABLE' => false] as $mode => $expected) {
+            $this->receiveActionTestPayload($device, [
+                'inching_control_set' => ['inching_control_1' => $mode, 'inching_time_1' => 45]
+            ]);
+            $this->assertSame($expected, GetValue($controlID));
+            $this->assertSame(45, GetValue($timeID));
+            $this->assertSame([], $device->sentPayload);
+        }
+        $device->RequestAction($control, true);
+        $this->assertSame(['inching_control_set' => ['inching_control_1' => 'ENABLE', 'inching_time_1' => 45]], $device->sentPayload);
+        $device->RequestAction($time, 65535);
+        $this->assertSame(['inching_control_set' => ['inching_control_1' => 'ENABLE', 'inching_time_1' => 65535]], $device->sentPayload);
+        $this->assertSame([], $device->missingTranslations);
+    }
+
+    public function testTuyaInchingWaitsForBothInputsAndRejectsInvalidDurations(): void
+    {
+        $control = 'inching_control_set__inching_control_1';
+        $time = 'inching_control_set__inching_time_1';
+        foreach ([[$control => true, $time => 1], [$time => 1, $control => false]] as $inputs) {
+            $device = $this->createInchingDevice();
+            $first = array_key_first($inputs);
+            $second = array_key_last($inputs);
+            $device->RequestAction($first, $inputs[$first]);
+            $this->assertSame([], $device->sentPayload);
+            $this->assertSame(0, IPS_GetVariable($device->variableIDForTest($first))['VariableUpdated']);
+            $device->RequestAction($second, $inputs[$second]);
+            $this->assertSame(['inching_control_set' => [
+                'inching_control_1' => $inputs[$control] ? 'ENABLE' : 'DISABLE', 'inching_time_1' => 1
+            ]], $device->sentPayload);
+            $device->sentPayload = [];
+            foreach ([0, -1, 65536, 1.5, true, 'invalid'] as $duration) {
+                $device->RequestAction($time, $duration);
+                $this->assertSame([], $device->sentPayload);
+            }
+            $device->failSend = true;
+            $device->RequestAction($time, 15);
+            $this->assertSame(1, GetValue($device->variableIDForTest($time)));
+        }
+    }
+
+    public function testTuyaInchingUsesPendingInputUntilADeviceUpdate(): void
+    {
+        $control = 'inching_control_set__inching_control_1';
+        $time = 'inching_control_set__inching_time_1';
+        $device = $this->createInchingDevice();
+        $this->receiveActionTestPayload($device, ['inching_control_set' => ['inching_control_1' => 'DISABLE', 'inching_time_1' => 0]]);
+        $device->RequestAction($control, true);
+        $this->assertSame([], $device->sentPayload);
+        $device->RequestAction($time, 12);
+        $this->assertSame(['inching_control_set' => ['inching_control_1' => 'ENABLE', 'inching_time_1' => 12]], $device->sentPayload);
+
+        $device = $this->createInchingDevice();
+        $this->receiveActionTestPayload($device, ['inching_control_set' => ['inching_control_1' => 'DISABLE']]);
+        $device->RequestAction($control, true);
+        $this->receiveActionTestPayload($device, ['inching_control_set' => ['inching_control_1' => 'DISABLE', 'inching_time_1' => 15]]);
+        $this->assertSame([], $device->sentPayload);
+        $device->RequestAction($time, 30);
+        $this->assertSame(['inching_control_set' => ['inching_control_1' => 'DISABLE', 'inching_time_1' => 30]], $device->sentPayload);
+    }
+
+    public function testTuyaInchingLeavesOtherCompositeCommandsAlone(): void
+    {
+        $device = $this->createDeviceActionTestDouble();
+        $device->setExposesForTest([['property' => 'inching_control_set', 'type' => 'composite', 'features' => [
+            ['property' => 'inching_control', 'type' => 'binary', 'access' => 3, 'value_on' => true, 'value_off' => false]
+        ]]]);
+        $device->RequestAction('inching_control_set__inching_control', true);
+        $this->assertSame(['inching_control_set' => ['inching_control' => true]], $device->sentPayload);
+    }
+
     public function testLightSwitchUsesSamePowerSymbolForBothStates(): void
     {
         $device = $this->createDeviceActionTestDouble();
@@ -4148,11 +4279,39 @@ class DevicesTest extends DumpInclude
         return $device;
     }
 
+    private function receiveActionTestPayload(Zigbee2MQTTDevice $device, array $payload): void
+    {
+        $device->BUFFER_MQTT_SUSPENDED = false;
+        $device->ReceiveData(self::buildMqttRequest('zigbee2mqtt/Wohnbereich/Beschattung/Terrassenfenster', $payload));
+    }
+
+    private function createInchingDevice(): Zigbee2MQTTDevice
+    {
+        $device = $this->createDeviceActionTestDouble();
+        $this->receiveActionTestPayload($device, [
+            'exposes' => [[
+                'property' => 'inching_control_set', 'type' => 'composite', 'access' => 2,
+                'features' => [
+                    ['name' => 'inching_control', 'property' => 'inching_control_1', 'type' => 'binary', 'access' => 2, 'value_on' => 'ENABLE', 'value_off' => 'DISABLE'],
+                    ['name' => 'inching_time', 'property' => 'inching_time_1', 'type' => 'numeric', 'access' => 2, 'unit' => 'seconds', 'value_min' => 1, 'value_max' => 65535, 'value_step' => 1]
+                ]
+            ]]
+        ]);
+        return $device;
+    }
+
     private function createDeviceActionTestDouble(): Zigbee2MQTTDevice
     {
         $instanceID = IPS_CreateInstance('{E5BB36C6-A70B-EB23-3716-9151A09AC8A2}');
         $device = new class($instanceID) extends Zigbee2MQTTDevice {
             public bool $failIdentifyRegistration = false;
+            public bool $failSend = false;
+
+            public function variableIDForTest(string $ident): int
+            {
+                return $this->GetIDForIdent($ident);
+            }
+
             protected function RegisterVariableString(string $Ident, string $Name, string|array $ProfileOrPresentation = '', int $Position = 0): bool
             {
                 if ($this->failIdentifyRegistration && $Ident === 'identify') {
@@ -4167,7 +4326,7 @@ class DevicesTest extends DumpInclude
             {
                 $this->sentTopic = $Topic;
                 $this->sentPayload = $Payload;
-                return true;
+                return !$this->failSend;
             }
 
             protected function ReadPropertyString(string $Name): string

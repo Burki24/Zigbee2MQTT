@@ -147,6 +147,17 @@ Targets are restricted to the same MQTT splitter and base topic, including devic
 
 Repeated reports with the same value still update the corresponding status variable. Use an update trigger for each report and a change trigger for value transitions. The last update time and the last change time remain independent.
 
+**Tuya TS0001 inching**
+
+On variants with a single-channel `inching_control_set`, Zigbee2MQTT requires both the enable setting and the duration. Enter a duration of 1 to 65535 whole seconds. You can start with either setting. If the other value is unknown, the module holds the first input and leaves the display unchanged until it sends the command. A device report for the same field replaces the pending input without triggering a command.
+
+When you enter the second value, the module sends both settings together. Subsequent changes reuse the last reported or successfully sent value of the other setting. A duration of 0 counts as unknown.
+
+**Status changes in converter 26.143.0**
+
+- On the **Moes AM43-0.45/40-ES-EB**, the read-only `moving` variable indicates direction (`UP`, `DOWN`) or a stopped motor (`STOP`). Position remains available separately.
+- On the **Tuya TS0601_thermostat_4**, `system_mode` stays at `heat`. Use `running_state` with `heat` (heating) and `idle` (currently idle) in automations that track heating activity.
+
 **SONOFF TRVZB timer target**
 
 For devices with the numeric `timer_mode_target_temp` expose, the first reported target or explicit `null` creates the read-only boolean `timer_mode_target_temp_valid`. It indicates whether the stored target is valid. It does not indicate whether the timer is running.
