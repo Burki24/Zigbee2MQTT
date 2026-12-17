@@ -481,6 +481,13 @@ trait VariableCatalogHelper
             return false;
         }
 
+        if ($ident === self::TIMER_TARGET_VALID && ($entry['source'] ?? '') === 'derived') {
+            if ($this->GetObjectIDByIdent($ident) === false && $this->GetTimerTargetFeature() !== null) {
+                $this->UpdateTimerTargetValidity(($entry['lastValue'] ?? false) && $this->GetObjectIDByIdent(self::TIMER_TARGET) !== false);
+            }
+            return $this->GetObjectIDByIdent($ident) !== false;
+        }
+
         if (isset($entry['feature']) && \is_array($entry['feature'])) {
             if (str_ends_with($ident, '_presets')
                 && isset($entry['feature']['presets'])
@@ -745,6 +752,9 @@ trait VariableCatalogHelper
             return false;
         }
 
+        if ($ident === self::TIMER_TARGET_VALID) {
+            return $this->GetTimerTargetFeature() !== null;
+        }
         if ($ident === 'color_temp_kelvin') {
             return isset($validIdents['color_temp']);
         }

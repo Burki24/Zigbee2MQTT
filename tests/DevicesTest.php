@@ -1901,6 +1901,99 @@ class DevicesTest extends DumpInclude
         $this->assertCount(0, self::getExportDebugData($iid)['missingTranslations'], 'Fehlende übersetzungen gefunden:' . var_export(self::getExportDebugData($iid)['missingTranslations'], true));
     }
 
+    public function testTRVZBTimerTargetValidityUsesTheVariableCatalog(): void
+    {
+        [$iid, $debug] = $this->createTestInstance('TRVZB.json');
+        $device = IPS\InstanceManager::getInstanceInterface($iid);
+        $topic = $debug['Config']['MQTTBaseTopic'] . '/' . $debug['Config']['MQTTTopic'];
+        $send = static fn (array $payload) => $device->ReceiveData(self::buildMqttRequest($topic, $payload));
+        $target = 'timer_mode_target_temp';
+        $valid = $target . '_valid';
+        $this->writeStubAttributeString($iid, 'Model', 'TRVZB');
+        $send([$target => null]);
+        $this->assertFalse(@IPS_GetObjectIDByIdent($valid, $iid));
+        $send(['exposes' => [...$debug['Exposes'], [
+            'property'  => $target, 'type' => 'numeric', 'unit' => '°C', 'access' => 7,
+            'value_min' => 4, 'value_max' => 35, 'value_step' => 0.5
+        ]], $target => null]);
+        $temperatureID = IPS_GetObjectIDByIdent($target, $iid);
+        $this->assertSame(VARIABLETYPE_FLOAT, IPS_GetVariable($temperatureID)['VariableType']);
+        $this->assertTrue(HasAction($temperatureID));
+        $this->assertSame(0, IPS_GetVariable($temperatureID)['VariableUpdated']);
+        $validID = @IPS_GetObjectIDByIdent($valid, $iid);
+        $this->assertNotFalse($validID);
+        $this->assertFalse(GetValue($validID));
+        $this->assertGreaterThan(0, IPS_GetVariable($validID)['VariableUpdated']);
+        $this->assertFalse(HasAction($validID));
+        $this->assertSame(VARIABLE_PRESENTATION_VALUE_PRESENTATION, IPS_GetVariable($validID)['VariablePresentation']['PRESENTATION']);
+        $send([$target => 21.5]);
+        $this->assertTrue(GetValue($validID));
+        $updated = IPS_GetVariable($temperatureID)['VariableUpdated'];
+        $this->assertGreaterThan(0, $updated);
+        $send([$target => null]);
+        $this->assertFalse(GetValue($validID));
+        $this->assertSame(21.5, GetValue($temperatureID));
+        $this->assertSame($updated, IPS_GetVariable($temperatureID)['VariableUpdated']);
+        $send([$target => 21.5]);
+        $send(['battery' => 75]);
+        IPS_RequestAction($iid, 'RefreshVariableSelection', true);
+        IPS_ApplyChanges($iid);
+        $this->assertSame($validID, IPS_GetObjectIDByIdent($valid, $iid));
+        $this->assertTrue(GetValue($validID));
+        $scan = \Zigbee2MQTT\Maintenance\StaleVariableCleanupHelper::ScanInstance($iid);
+        $this->assertSame([], $scan['errors']);
+        $this->assertNotContains($valid, array_column(array_merge($scan['clearCandidates'], $scan['reviewCandidates']), 'ident'));
+
+        IPS_RequestAction($iid, 'ToggleVariableCreation', $valid);
+        IPS_DeleteVariable($validID);
+        $send([$target => null]);
+        $send(['battery' => 74]);
+        IPS_RequestAction($iid, 'RefreshVariableSelection', true);
+        $send([$target => 23]);
+        $this->assertFalse(@IPS_GetObjectIDByIdent($valid, $iid));
+        IPS_RequestAction($iid, 'ToggleVariableCreation', $valid);
+        $restored = IPS_GetObjectIDByIdent($valid, $iid);
+        $this->assertTrue(GetValue($restored));
+        $this->assertFalse(HasAction($restored));
+        $this->assertSame('derived', $this->readStubAttributeArray($iid, 'VariableCatalog')[$valid]['source']);
+        IPS_DeleteVariable($restored);
+        $send([$target => null]);
+        $this->assertFalse(@IPS_GetObjectIDByIdent($valid, $iid));
+        IPS_RequestAction($iid, 'ToggleVariableCreation', $valid);
+        $this->assertFalse(GetValue(IPS_GetObjectIDByIdent($valid, $iid)));
+        $this->assertSame($temperatureID, IPS_GetObjectIDByIdent($target, $iid));
+        $this->assertSame(23.0, GetValue($temperatureID));
+        $this->assertTrue(HasAction($temperatureID));
+        $this->assertSame([], self::getExportDebugData($iid)['missingTranslations']);
+    }
+
+    public function testTRVZBValidityRespectsTheDeviceAndNativeExposes(): void
+    {
+        [$iid, $debug] = $this->createTestInstance('TRVZB.json');
+        $device = IPS\InstanceManager::getInstanceInterface($iid);
+        $topic = $debug['Config']['MQTTBaseTopic'] . '/' . $debug['Config']['MQTTTopic'];
+        $target = 'timer_mode_target_temp';
+        $valid = $target . '_valid';
+        $feature = ['property' => $target, 'type' => 'numeric', 'unit' => '°C', 'access' => 7];
+        $this->writeStubAttributeString($iid, 'Model', 'Other');
+        $device->ReceiveData(self::buildMqttRequest($topic, ['exposes' => [$feature], $target => 19]));
+        $this->assertFalse(@IPS_GetObjectIDByIdent($valid, $iid));
+        $this->writeStubAttributeString($iid, 'Model', 'TRVZB');
+        $native = ['property' => $valid, 'type' => 'binary', 'access' => 7];
+        $device->ReceiveData(self::buildMqttRequest($topic, ['exposes' => [$feature, $native], $valid => true, $target => null]));
+        $this->assertTrue(HasAction(IPS_GetObjectIDByIdent($valid, $iid)));
+        $this->assertTrue(GetValue(IPS_GetObjectIDByIdent($valid, $iid)));
+    }
+
+    public function testTRVZBValidityCannotSendDeviceCommands(): void
+    {
+        $device = $this->createDeviceActionTestDouble();
+        $device->setExposesForTest([['property' => 'timer_mode_target_temp', 'type' => 'numeric', 'access' => 7]]);
+        $device->registerBooleanVariableForTest('timer_mode_target_temp_valid');
+        $device->RequestAction('timer_mode_target_temp_valid', true);
+        $this->assertSame([], $device->sentPayload);
+    }
+
     public function testTS0601_thermostat()
     {
         [$iid,$Debug] = $this->createTestInstance('TS0601_thermostat.json');

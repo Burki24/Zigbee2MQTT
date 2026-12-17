@@ -9,6 +9,9 @@ namespace Zigbee2MQTT;
  */
 trait PayloadProcessingHelper
 {
+    private const TIMER_TARGET = 'timer_mode_target_temp';
+    private const TIMER_TARGET_VALID = 'timer_mode_target_temp_valid';
+
     /** Nur Einzelgeräte besitzen eine eindeutige IEEE-Zuordnung. */
     protected function AvailabilityScope(): array
     {
@@ -356,6 +359,10 @@ trait PayloadProcessingHelper
                 continue;
             }
 
+            if ($key === self::TIMER_TARGET_VALID && $this->GetTimerTargetFeature() !== null) {
+                // Nur der gemeldete Sollwert darf den lokalen Status ändern.
+                continue;
+            }
             $filteredPayload[$key] = $value;
         }
 
@@ -367,6 +374,10 @@ trait PayloadProcessingHelper
      */
     private function processPayloadEntry(string $key, mixed $value): void
     {
+        if ($key === self::TIMER_TARGET && ($feature = $this->GetTimerTargetFeature()) !== null) {
+            $this->ProcessTimerTarget($feature, $value);
+            return;
+        }
         if ($value === null) {
             $this->SendDebug('processPayload', \sprintf('Skip empty value for key=%s', $key), 0);
             return;
@@ -384,6 +395,69 @@ trait PayloadProcessingHelper
             $this->TraceHelperFailure($call, $exception, 'Ident=' . $key);
             throw $exception;
         }
+    }
+
+    /** Das Modell kann ohne lokal gespeichertes Gerätebild noch leer sein. */
+    private function GetTimerTargetFeature(): ?array
+    {
+        if (!$this instanceof \Zigbee2MQTTDevice || !\in_array($this->ReadAttributeString('Model'), ['', 'TRVZB'], true)) {
+            return null;
+        }
+        $feature = $this->findExposeFeatureByProperty(self::TIMER_TARGET);
+        if (($feature['type'] ?? '') !== 'numeric' || $this->HasExposeProperty(self::TIMER_TARGET_VALID)) {
+            return null;
+        }
+        return $feature;
+    }
+
+    /** Erst den Sollwert schreiben, danach die Gültigkeit für genau diesen Report. */
+    private function ProcessTimerTarget(array $feature, mixed $value): void
+    {
+        $valid = false;
+        if (\is_numeric($value) && \is_finite((float) $value)
+            && $value >= ($feature['value_min'] ?? 4) && $value <= ($feature['value_max'] ?? 35)
+        ) {
+            $id = $this->getOrRegisterVariable(self::TIMER_TARGET, $feature);
+            $valid = $id !== null && $this->WritePayloadVariable(self::TIMER_TARGET, $id, $value);
+            if ($valid) {
+                $this->RememberVariableDefinition(self::TIMER_TARGET, $feature, 'expose', $value);
+            }
+        } elseif ($value !== null) {
+            $this->SendDebug(__FUNCTION__, 'Invalid timer target temperature', 0);
+        }
+
+        $this->UpdateTimerTargetValidity($valid);
+    }
+
+    /** Auch bei manueller Wiederherstellung bleibt die Quelle eine abgeleitete Variable. */
+    private function UpdateTimerTargetValidity(bool $valid): void
+    {
+        $status = [
+            'property'  => self::TIMER_TARGET_VALID,
+            'label'     => 'Timer Mode Target Temp Valid',
+            'type'      => 'binary',
+            'access'    => 1,
+            'value_on'  => 'Valid',
+            'value_off' => 'Invalid'
+        ];
+        $id = $this->GetObjectIDByIdent(self::TIMER_TARGET_VALID);
+        if ($id !== false && ($this->ReadVariableCatalog()[self::TIMER_TARGET_VALID]['source'] ?? '') !== 'derived') {
+            $this->SendDebug(__FUNCTION__, 'Ident already in use: ' . self::TIMER_TARGET_VALID, 0);
+            return;
+        }
+        if (!$this->CanCreateVariable(self::TIMER_TARGET_VALID, $status, 'derived', $valid)) {
+            return;
+        }
+        if ($id === false) {
+            $this->RegisterVariableBoolean(
+                self::TIMER_TARGET_VALID,
+                $this->Translate($status['label']),
+                $this->BuildBinaryFeaturePresentation($status) ?? ''
+            );
+            $this->MarkVariableCreated(self::TIMER_TARGET_VALID);
+            $this->synchronizeVariableAction(self::TIMER_TARGET_VALID, $status);
+        }
+        $this->SetValue(self::TIMER_TARGET_VALID, $valid);
     }
 
     /**

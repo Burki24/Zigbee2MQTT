@@ -253,14 +253,21 @@ trait PayloadVariableHelper
             return false;
         }
 
+        $this->WritePayloadVariable($ident, $variableID, $value);
+        return true;
+    }
+
+    /** Liefert das Schreibergebnis der Hauptvariable für abgeleitete Statuswerte. */
+    private function WritePayloadVariable(string $ident, int $variableID, mixed $value): bool
+    {
         $this->payloadWriteVariable = $this->EnsureExistingPayloadVariablePresentation($ident, $variableID);
         try {
-            $this->SetValue($ident, $value);
+            $written = $this->SetValue($ident, $value);
         } finally {
             $this->payloadWriteVariable = null;
         }
         $this->updatePresetVariable($ident, $value);
-        return true;
+        return $written;
     }
 
     /**

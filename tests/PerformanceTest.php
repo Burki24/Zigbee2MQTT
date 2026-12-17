@@ -13,6 +13,7 @@ class PerformanceDevice extends Zigbee2MQTTDevice
     public array $tiles = [];
     public array $writes = [];
     public bool $abortWrite = false;
+    public string $failedIdent = '';
 
     protected function ReadAttributeString(string $Name): string
     {
@@ -31,7 +32,7 @@ class PerformanceDevice extends Zigbee2MQTTDevice
             throw new RuntimeException('cancel');
         }
         $this->writes[] = [$ident, $value];
-        return parent::SetValue($ident, $value);
+        return $ident !== $this->failedIdent && parent::SetValue($ident, $value);
     }
 }
 
@@ -108,6 +109,41 @@ class PerformanceTest extends DumpInclude
             $this->assertSame(1, $device->reads['Exposes'] ?? 0);
         }
         $this->assertSame([['occupancy', false], ['occupancy', true], ['occupancy', true], ['occupancy', false]], $device->writes);
+    }
+
+    public function testTRVZBTimerWritesOnlyReportedValuesAndPublishesValidityLast(): void
+    {
+        $device = $this->createRecorder(self::DEVICE, PerformanceDevice::class);
+        $target = 'timer_mode_target_temp';
+        $valid = $target . '_valid';
+        $device->ReceiveData($this->frame(['exposes' => [[
+            'property'  => $target, 'type' => 'numeric', 'unit' => '°C', 'access' => 7,
+            'value_min' => 4, 'value_max' => 35, 'value_step' => 0.5
+        ]]]));
+        $reports = [
+            [$target => null], [$target => 20.5], [$target => 20.5], ['battery' => null],
+            [$target => null], [$target => null], [$valid => true], [$target => 20.5]
+        ];
+        foreach ($reports as $report) {
+            $device->ReceiveData($this->frame($report));
+        }
+        $this->assertSame([
+            [$valid, false],
+            [$target, 20.5], [$valid, true],
+            [$target, 20.5], [$valid, true],
+            [$valid, false], [$valid, false],
+            [$target, 20.5], [$valid, true]
+        ], $device->writes);
+
+        $device->writes = [];
+        $device->failedIdent = $target;
+        $device->ReceiveData($this->frame([$target => 24]));
+        $this->assertSame([[$target, 24], [$valid, false]], $device->writes);
+        $device->writes = [];
+        foreach ([0, 36, 'invalid', false] as $invalid) {
+            $device->ReceiveData($this->frame([$target => $invalid]));
+        }
+        $this->assertSame(array_fill(0, 4, [$valid, false]), $device->writes);
     }
 
     public function testStateTilesRenderOncePerReportEvenForIdenticalValues(): void

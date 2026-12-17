@@ -11,6 +11,7 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## 7.0 compared with dev_V6
 
+- The new read-only SONOFF TRVZB variable `timer_mode_target_temp_valid` indicates whether the stored timer target is valid. A `null` report preserves the last numeric value. Automations should use it only while the status is true.
 - Clearing all bindings of a device uses the target payload key expected by Zigbee2MQTT.
 - Discovery reads earlier status reports from the local MQTT 5 snapshot. An empty result clears stale matches. Older clients continue to work without configuration changes.
 - Discovery uses local message observation on newer MQTT5Klient versions and remains compatible with older clients. New or reassigned devices can reuse the last availability received by their Bridge when the gateway, base topic, device topic and IEEE address match. Existing installations require no reconfiguration.

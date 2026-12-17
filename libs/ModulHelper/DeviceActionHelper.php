@@ -67,6 +67,9 @@ trait DeviceActionHelper
      */
     private function handleVariableRequestAction(string $ident, mixed $value): bool
     {
+        if ($ident === self::TIMER_TARGET_VALID && !$this->HasExposeProperty($ident)) {
+            return false;
+        }
         $identifyResult = $this->HandleIdentifyEnumAction($ident, $value);
         if ($identifyResult !== null) {
             return $identifyResult;

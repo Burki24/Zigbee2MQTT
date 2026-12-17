@@ -11,6 +11,7 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## 7.0 gegenüber dev_V6
 
+- Beim SONOFF TRVZB zeigt die neue schreibgeschützte Variable `timer_mode_target_temp_valid` an, ob die gespeicherte Timer-Solltemperatur noch gilt. Bei `null` bleibt der letzte Zahlenwert erhalten. Automationen sollten ihn nur bei gültigem Status verwenden.
 - Das Löschen aller Bindings eines Geräts verwendet den von Zigbee2MQTT erwarteten Payload-Schlüssel target.
 - Die Discovery liest bereits beobachtete Statusmeldungen über den lokalen MQTT-5-Snapshot. Eine leere Antwort entfernt veraltete Treffer. Ältere Klienten bleiben ohne Änderungen an der Konfiguration nutzbar.
 - Die Discovery nutzt die lokale Nachrichtenbeobachtung neuer MQTT5Klienten. Ältere Clients bleiben unterstützt. Neu angelegte oder neu zugeordnete Geräte übernehmen die zuletzt empfangene Verfügbarkeit aus ihrer Bridge, wenn Gateway, Basistopic, Gerätetopic und IEEE-Adresse übereinstimmen. Dafür ist kein Umbau bestehender Instanzen erforderlich.

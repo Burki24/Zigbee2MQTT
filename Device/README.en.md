@@ -147,6 +147,22 @@ Targets are restricted to the same MQTT splitter and base topic, including devic
 
 Repeated reports with the same value still update the corresponding status variable. Use an update trigger for each report and a change trigger for value transitions. The last update time and the last change time remain independent.
 
+**SONOFF TRVZB timer target**
+
+For devices with the numeric `timer_mode_target_temp` expose, the first reported target or explicit `null` creates the read-only boolean `timer_mode_target_temp_valid`. It indicates whether the stored target is valid. It does not indicate whether the timer is running.
+
+| Report | `timer_mode_target_temp` (°C) | `timer_mode_target_temp_valid` |
+| --- | --- | --- |
+| Valid temperature | Updated first, even for an identical value | Then `true` |
+| `null` | Value and timestamps preserved | `false` |
+| Field omitted | Unchanged | Unchanged |
+
+The temperature's last update time tells you when a target was last stored. Use a change trigger on the validity variable for transitions, or an update trigger on it for every explicit report. Read the temperature only when validity is `true`. Out-of-range values and failed temperature writes also set validity to `false`.
+
+The original temperature variable keeps its ID and controls. Older converters that omit the field when the target is cleared provide no explicit signal to invalidate it.
+
+**Variable catalog**
+
 The local catalog remembers definitions from exposes, payloads and system messages. **Refresh variables** rebuilds it from current data without deleting actual variables. Explicitly disabled/deleted definitions are retained while still relevant to the device. Composite exposes contribute their usable child variables, not an unusable composite parent.
 
 | Catalog state | Meaning and action |

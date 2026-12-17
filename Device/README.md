@@ -346,6 +346,22 @@ Die Endpoint-Liste wird aus den von Zigbee2MQTT gelieferten Geräteinformationen
 
 ### 4.9 Variablenverwaltung
 
+**SONOFF TRVZB – Timer-Solltemperatur**
+
+Sobald das Gerät mit dem numerischen Expose `timer_mode_target_temp` erstmals einen Timer-Sollwert oder `null` meldet, legt das Modul die schreibgeschützte Ja/Nein-Variable `timer_mode_target_temp_valid` an. Sie zeigt an, ob ein gültiger Sollwert vorliegt. Ob der Timer gerade läuft, lässt sich daraus allein nicht ableiten.
+
+| Meldung | `timer_mode_target_temp` (°C) | `timer_mode_target_temp_valid` |
+| --- | --- | --- |
+| Gültige Temperatur | Der Sollwert wird zuerst aktualisiert, auch bei gleichem Wert. | Danach `true` |
+| `null` | Wert und Zeitstempel bleiben erhalten. | `false` |
+| Feld fehlt | Unverändert | Unverändert |
+
+„Aktualisiert“ zeigt, wann Symcon den Sollwert zuletzt gespeichert hat. Der Zeitstempel sagt nicht, ob dieser Wert noch gilt. Verwende für Automationen **Bei Änderung** an der Gültigkeitsvariable, um zwischen gültig und ungültig zu unterscheiden. **Bei Aktualisierung** an derselben Variable erfasst auch wiederholte Meldungen. Lies den Sollwert nur bei `true`. Auch ein Wert außerhalb des gemeldeten Bereichs oder ein fehlgeschlagener Schreibversuch setzt den Status auf `false`.
+
+Die bisherige Temperaturvariable behält ihre ID und Bedienung. Ältere Converter, die das Feld beim Löschen weglassen, liefern kein eindeutiges Löschsignal.
+
+**Variablenkatalog**
+
 Die Instanz merkt sich alle aus Exposes, Payloads und Systemmeldungen bekannten Variablen in einem lokalen Variablenkatalog. In der Konfiguration erscheint dazu unter **Erweiterte Geräteeinstellungen** der Bereich **Variablen**. Dort kann pro Variable gesteuert werden, ob das Modul sie automatisch anlegen darf.
 
 ![Variablenverwaltung](imgs/variablenverwaltung.png)
