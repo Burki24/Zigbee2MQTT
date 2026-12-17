@@ -369,7 +369,7 @@ trait BridgeGroupSceneCommandHelper
     {
         return $this->SendCheckedBridgeRequest(
             '/bridge/request/device/binds/clear',
-            ['id' => $DeviceName],
+            ['target' => $DeviceName],
             self::TIMEOUT_ZIGBEE_BINDING_REQUEST
         ) !== false;
     }

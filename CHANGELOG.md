@@ -11,6 +11,7 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## 7.0 gegenüber dev_V6
 
+- Das Löschen aller Bindings eines Geräts verwendet den von Zigbee2MQTT erwarteten Payload-Schlüssel target.
 - Die Discovery liest bereits beobachtete Statusmeldungen über den lokalen MQTT-5-Snapshot. Eine leere Antwort entfernt veraltete Treffer. Ältere Klienten bleiben ohne Änderungen an der Konfiguration nutzbar.
 - Die Discovery nutzt die lokale Nachrichtenbeobachtung neuer MQTT5Klienten. Ältere Clients bleiben unterstützt. Neu angelegte oder neu zugeordnete Geräte übernehmen die zuletzt empfangene Verfügbarkeit aus ihrer Bridge, wenn Gateway, Basistopic, Gerätetopic und IEEE-Adresse übereinstimmen. Dafür ist kein Umbau bestehender Instanzen erforderlich.
 - Discovery und Bridge erkennen den MQTT 5 Client aus MQTT5Klient und dem früheren Mosquitto-Paket. Bestehende Gateways bleiben verbunden. Die Bridge berücksichtigt gespeicherte QoS- und Ablaufwerte jetzt auch beim eigenständigen Client.

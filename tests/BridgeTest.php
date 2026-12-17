@@ -1858,6 +1858,53 @@ class BridgeTest extends TestCase
         $this->assertSame(15000, $bridge->lastTimeout);
     }
 
+    public function testClearBindsUsesTargetAndBindingTimeout(): void
+    {
+        foreach (['remote/left', '0x00158d0000000012'] as $target) {
+            $bridge = $this->createBridgeTestDouble([
+                'status' => 'ok',
+                'data'   => ['target' => $target, 'ieee_list' => ['0xffffffffffffffff']]
+            ]);
+
+            $this->assertTrue($bridge->ClearBinds($target));
+            $this->assertSame('/bridge/request/device/binds/clear', $bridge->lastTopic);
+            $this->assertSame(['target' => $target], $bridge->lastPayload);
+            $this->assertSame(15000, $bridge->lastTimeout);
+        }
+    }
+
+    public function testClearBindsReturnsFalseAndReportsZigbee2MQTTError(): void
+    {
+        $error = "Failed to clear bindings (Status 'NOT_SUPPORTED')";
+        $bridge = $this->createBridgeTestDouble([
+            'status' => 'error',
+            'data'   => [],
+            'error'  => $error
+        ]);
+        $notice = '';
+        set_error_handler(static function (int $severity, string $message) use (&$notice): bool
+        {
+            $notice = $message;
+            return true;
+        }, E_USER_NOTICE);
+
+        try {
+            $this->assertFalse($bridge->ClearBinds('remote/left'));
+        } finally {
+            restore_error_handler();
+        }
+
+        $this->assertSame($error, $notice);
+    }
+
+    public function testClearBindsReturnsFalseWhenRequestTimesOut(): void
+    {
+        $bridge = $this->createBridgeTestDouble(false);
+
+        $this->assertFalse($bridge->ClearBinds('remote/left'));
+        $this->assertSame(15000, $bridge->lastTimeout);
+    }
+
     public function testConfigureReportingUsesReportingConfigureTopic(): void
     {
         $bridge = $this->createBridgeTestDouble([

@@ -3003,6 +3003,17 @@ class DevicesTest extends DumpInclude
         $this->assertTrue($device->updatedFields['BindingResult']['visible']);
     }
 
+    public function testClearBindingsFormCallsMatchingBridgeWithDeviceTopic(): void
+    {
+        $device = $this->createDeviceOptionFormTestDouble();
+        $device->bridgeFunctionResult = true;
+
+        $device->RequestAction('ClearBindings', true);
+
+        $this->assertSame('ClearBinds', $device->calledBridgeFunction);
+        $this->assertSame(['Flur/Beleuchtung/Unten'], $device->calledBridgeArguments);
+    }
+
     public function testBindingClusterSelectionUsesGroupMemberClusters(): void
     {
         $device = $this->createDeviceOptionFormTestDouble();
