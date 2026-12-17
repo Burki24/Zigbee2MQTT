@@ -11,6 +11,7 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## 7.0 compared with dev_V6
 
+- With Symcon Extension 6.14 or later, the FP400 zone editor can read device zones directly from the sensor, let you review them and save separate JSON backups in Symcon with names and a comment.
 - The FP400 zone editor rejects malformed zone lists in full. Saving or removing a zone is confirmed only when all other device zones also match the expected state.
 - With Symcon Extension 6.14 for Zigbee2MQTT 2.x, scripts can read native FP400 zones directly from the sensor. The device instance matches the result to the corresponding read request. Confirm the extension update manually in the Bridge.
 - Single-channel Tuya TS0001 inching now displays `ENABLE` and `DISABLE` correctly. The module sends the enable setting and duration together and waits for missing input.

@@ -58,6 +58,57 @@ function openEditor(software = null) {
     };
 }
 
+test('native backups require a direct preview and send only the confirmation and comment', () => {
+    const {element, commands, reply, zone} = openEditor();
+    element('backups').click();
+    assert.equal(element('backupDialog').open, true);
+    assert.equal(commands.length, 0);
+    element('startBackup').click();
+    assert.equal(commands[0][0], 'PreviewNativeZoneBackup');
+    reply({pending: true});
+    assert.equal(element('saveBackup').disabled, true);
+    reply({status: 'backup_ready', zones: [], backup: {token: 'a', zones: [{...zone, label: '<b>Desk</b>'}]}});
+    assert.match(element('backupZones').children[0].textContent, /<b>Desk<\/b>.*Active/);
+    element('backupComment').value = 'Before update';
+    element('saveBackup').click();
+    element('saveBackup').click();
+    assert.deepEqual(commands.slice(1), [['SaveNativeZoneBackup', {scope: 'device', token: 'a', comment: 'Before update', confirmEmpty: false}]]);
+    reply({status: 'backup_saved'});
+    assert.match(element('backupStatus').textContent, /saved/);
+    assert.equal(element('saveBackup').disabled, true);
+    assert.equal(openEditor({zones: []}).element('backups').hidden, true);
+});
+
+test('backup dialog protects drafts, handles timeouts and requires explicit approval for no zones', () => {
+    const {element, commands, reply, expire} = openEditor();
+    element('label').value = 'Draft';
+    element('label').handlers.input();
+    element('backups').click();
+    assert.equal(element('startBackup').disabled, true);
+    assert.match(element('backupStatus').textContent, /draft/);
+    element('closeBackup').click();
+    assert.equal(element('label').value, 'Draft');
+    element('discard').click();
+    element('backups').click();
+    element('startBackup').click();
+    reply({pending: true});
+    expire();
+    assert.match(element('backupStatus').textContent, /Extension/);
+    element('startBackup').click();
+    reply({status: 'backup_ready', backup: {token: 'b', zones: []}});
+    assert.equal(element('confirmEmptyField').hidden, false);
+    assert.equal(element('saveBackup').disabled, true);
+    element('confirmEmpty').checked = true;
+    element('confirmEmpty').handlers.change();
+    element('saveBackup').click();
+    assert.equal(commands.at(-1)[1].confirmEmpty, true);
+    reply({status: 'backup_failed'});
+    assert.equal(element('saveBackup').disabled, false);
+    element('closeBackup').click();
+    element('backups').click();
+    assert.equal(element('saveBackup').disabled, true);
+});
+
 for (const missingReply of [true, false]) {
     test(missingReply ? 'a missing final reply releases the native editor at its timeout'
         : 'a server timeout allows reading despite the unsaved native draft', () => {

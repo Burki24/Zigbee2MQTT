@@ -6,6 +6,7 @@ require_once dirname(__DIR__) . '/libs/AttributeArrayHelper.php';
 require_once dirname(__DIR__) . '/libs/ModuleConstants.php';
 require_once dirname(__DIR__) . '/libs/ModuleUpdateGuard.php';
 require_once __DIR__ . '/SoftwareZoneReferences.php';
+require_once __DIR__ . '/NativeZoneBackup.php';
 
 /**
  * Presents the FP400's native and software zones on an optional, calibrated floor plan.
@@ -14,6 +15,7 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
 {
     use \Zigbee2MQTT\AttributeArrayHelper;
     use \Zigbee2MQTT\Constants;
+    use \Zigbee2MQTT\NativeZoneBackup;
 
     private const TIMER = 'CheckZoneCommand';
     private const PLAN_LIMIT = 4 * 1024 * 1024;
@@ -118,6 +120,10 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
             $this->PublishEditorState($device, 'unavailable');
             return;
         }
+        if ($action === 'SaveNativeZoneBackup') {
+            $this->PublishEditorState($device, $this->SaveNativeZoneBackup($device, $request));
+            return;
+        }
         if ($action === 'SaveFloorPlanCalibration') {
             $status = $this->SaveCalibration($request, $device['identity']) ? 'calibrated' : 'invalid_calibration';
             $this->PublishEditorState($device, $status);
@@ -165,10 +171,11 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
             return;
         }
         $command = match ($action) {
-            'ReadNativeZones'  => 'read',
-            'WriteNativeZone'  => 'write',
-            'RemoveNativeZone' => 'remove',
-            default            => null
+            'PreviewNativeZoneBackup' => 'read_direct',
+            'ReadNativeZones'         => 'read',
+            'WriteNativeZone'         => 'write',
+            'RemoveNativeZone'        => 'remove',
+            default                   => null
         };
         if ($command === null) {
             $this->PublishEditorState($device, 'invalid');
@@ -182,6 +189,7 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
                 return;
             }
         }
+        $this->SetBuffer('NativeBackupPreview', '');
         $result = Z2M_RequestFP400ZoneCommand($this->ReadPropertyInteger('DeviceID'), $command, $request);
         $zoneId = $request['zone_id'] ?? null;
         $label = \is_string($request['label'] ?? null) ? trim($request['label']) : '';
@@ -218,7 +226,9 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
                 $status = 'unavailable';
             } elseif ($local['id'] === ($result['id'] ?? null)) {
                 $status = $result['status'];
-                if ($status === 'reported' && $local['command'] !== 'read') {
+                if ($local['command'] === 'read_direct' && $status === 'direct') {
+                    $status = $this->PrepareNativeZoneBackup($device);
+                } elseif ($status === 'reported' && \in_array($local['command'], ['write', 'remove'], true)) {
                     $this->SaveZoneLabel($device['identity'], $local['zone_id'], $local['command'] === 'remove' ? '' : $local['label']);
                 }
             } elseif ($local['deadline'] <= microtime(true)) {
@@ -251,6 +261,10 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
     private function PublishEditorState(array $device, string $status = '', string $statusMode = '', ?array $softwareRemoval = null): void
     {
         $state = $this->BuildEditorState($device, $status, false);
+        if ($status === 'backup_ready') {
+            $preview = json_decode($this->GetBuffer('NativeBackupPreview'), true, flags: JSON_THROW_ON_ERROR);
+            $state['backup'] = ['token' => $preview['token'], 'zones' => $preview['data']['zones']];
+        }
         $state['statusMode'] = $statusMode;
         if ($softwareRemoval !== null) {
             $state['softwareRemoval'] = $softwareRemoval;

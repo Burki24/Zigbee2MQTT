@@ -24,6 +24,19 @@ class FP400ZoneEditorWithClock extends Zigbee2MQTTFP400ZoneEditor
 {
     public const PLAN = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a66QAAAAASUVORK5CYII=';
     public array $lastVisualizationState = [];
+    public string $backupRoot = '';
+    public bool $corruptReadBack = false;
+
+    protected function ReadNativeZoneBackupFile(string $file): string|false
+    {
+        $bytes = parent::ReadNativeZoneBackupFile($file);
+        return $this->corruptReadBack ? substr($bytes, 0, -2) : $bytes;
+    }
+
+    protected function GetBackupKernelDirectory(): string
+    {
+        return $this->backupRoot;
+    }
 
     protected function UpdateVisualizationValue(mixed $value): void
     {
@@ -138,9 +151,142 @@ class FP400ZoneEditorTest extends TestCase
             ['Class' => FP400ZoneEditorWithClock::class]
         ));
         $this->editor = IPS\InstanceManager::getInstanceInterface($this->editorID);
+        $this->editor->backupRoot = sys_get_temp_dir() . '/fp400-' . bin2hex(random_bytes(8));
         IPS_SetProperty($this->editorID, 'DeviceID', $this->deviceID);
         IPS_ApplyChanges($this->editorID);
         $this->gateway->publications = [];
+    }
+
+    protected function tearDown(): void
+    {
+        if (!isset($this->editor) || $this->editor->backupRoot === '') {
+            return;
+        }
+        $root = $this->editor->backupRoot;
+        $folder = $root . '/IPSZigbee2MQTT/fp400/' . self::IEEE;
+        foreach (glob($folder . '/*.json') ?: [] as $file) {
+            unlink($file);
+        }
+        foreach ([$folder, dirname($folder), dirname($folder, 2), $root] as $path) {
+            if (is_dir($path)) {
+                rmdir($path);
+            }
+        }
+    }
+
+    public function testBackupPersistsOnlyTheConfirmedDirectPreviewAndKeepsEarlierFiles(): void
+    {
+        $zone = ['zone_id' => 3, 'mask_hex' => str_repeat('ac', 40), 'enabled' => false];
+        $this->publishReport(['native_zones' => [$zone], 'installation_mode' => 'wall', 'side_installation' => 'left_corner',
+            'installation_height'            => 2300, 'update' => ['installed_version' => 123], 'occupancy' => true]);
+        $this->backupAction('WriteNativeZone', $zone + ['revision' => $this->device->GetFP400ZoneState()['revision'], 'label' => 'Fenster']);
+        $this->backupAction('SaveSensorPlacement', ['mode' => 'wall', 'media' => 0, 'room' => [4, 5], 'points' => [[0, 0], [1, 0]]]);
+        $folder = $this->editor->backupRoot . '/IPSZigbee2MQTT/fp400/' . self::IEEE;
+        $preview = $this->previewBackup([$zone]);
+        $this->assertSame('backup_ready', $preview['status']);
+        $this->assertSame([$zone + ['label' => 'Fenster']], $preview['backup']['zones']);
+        $this->assertDirectoryDoesNotExist($folder);
+        $this->report([]);
+        $request = ['token' => $preview['backup']['token'], 'comment' => ' Küche 🌿 ', 'zones' => [], 'ieee' => '../', 'path' => '../'];
+        $this->assertSame('backup_saved', $this->backupAction('SaveNativeZoneBackup', $request)['status']);
+        $this->assertSame('backup_expired', $this->backupAction('SaveNativeZoneBackup', $request)['status']);
+        $files = glob($folder . '/*.json');
+        $this->assertCount(1, $files);
+        $bytes = file_get_contents($files[0]);
+        $data = json_decode($bytes, true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame('Zigbee2MQTT.FP400.NativeZones', $data['format']);
+        $this->assertSame(1, $data['version']);
+        $this->assertSame(self::IEEE, $data['device']['ieee']);
+        $this->assertSame('FP400', $data['device']['model']);
+        $this->assertSame(123, $data['device']['firmware']);
+        $this->assertSame('wall', $data['mounting']['mode']);
+        $this->assertSame('left_corner', $data['mounting']['side']);
+        $this->assertSame(2300, $data['mounting']['height']);
+        $this->assertSame([1, 0], $data['mounting']['direction']);
+        $this->assertSame('Küche 🌿', $data['comment']);
+        $this->assertSame($preview['backup']['zones'], $data['zones']);
+        $this->assertNotFalse(strtotime($data['created']));
+        $this->assertSame(['format', 'version', 'created', 'comment', 'device', 'mounting', 'zones', 'checksum'], array_keys($data));
+        $checksum = array_pop($data);
+        $this->assertSame(hash('sha256', json_encode($data, JSON_THROW_ON_ERROR)), $checksum);
+        $next = $this->previewBackup([]);
+        $save = ['token' => $next['backup']['token']];
+        $this->assertSame('backup_empty', $this->backupAction('SaveNativeZoneBackup', $save)['status']);
+        $this->assertCount(1, glob($folder . '/*.json'));
+        $this->assertSame('backup_saved', $this->backupAction('SaveNativeZoneBackup', $save + ['confirmEmpty' => true])['status']);
+        $this->assertCount(2, glob($folder . '/*.json'));
+        $this->assertSame($bytes, file_get_contents($files[0]));
+        $this->assertCount(2, $this->gateway->publications);
+    }
+
+    public function testBackupReadBackFailureRemovesOnlyTheNewFileAndAllowsRetry(): void
+    {
+        $zones = [];
+        for ($i = 8; $i > 0; --$i) {
+            $zones[] = ['zone_id' => $i, 'mask_hex' => str_repeat('AB', 40), 'enabled' => $i % 2 === 0];
+        }
+        $first = $this->previewBackup($zones);
+        $this->assertSame(range(1, 8), array_column($first['backup']['zones'], 'zone_id'));
+        $this->assertSame('backup_saved', $this->backupAction('SaveNativeZoneBackup', ['token' => $first['backup']['token']])['status']);
+        $pattern = $this->editor->backupRoot . '/IPSZigbee2MQTT/fp400/' . self::IEEE . '/*.json';
+        $original = glob($pattern);
+        $this->assertCount(1, $original);
+        $second = $this->previewBackup($zones);
+        $request = ['token' => $second['backup']['token']];
+        $this->editor->corruptReadBack = true;
+        $this->assertSame('backup_failed', $this->backupAction('SaveNativeZoneBackup', $request)['status']);
+        $this->assertSame($original, glob($pattern));
+        $this->editor->corruptReadBack = false;
+        $this->assertSame('backup_saved', $this->backupAction('SaveNativeZoneBackup', $request)['status']);
+        $this->assertCount(2, glob($pattern));
+    }
+
+    public function testBackupRejectsInvalidOrStaleConfirmationsAndFailedStorage(): void
+    {
+        $zone = ['zone_id' => 1, 'mask_hex' => str_repeat('ac', 40), 'enabled' => true];
+        $preview = $this->previewBackup([$zone]);
+        $request = ['token' => $preview['backup']['token']];
+        $this->assertSame('backup_expired', $this->backupAction('SaveNativeZoneBackup', ['token' => 'fake'])['status']);
+        foreach (["a\nb", str_repeat('ä', 201), []] as $comment) {
+            $this->assertSame('invalid_comment', $this->backupAction('SaveNativeZoneBackup', $request + ['comment' => $comment])['status']);
+        }
+        $blocked = $this->editor->backupRoot . '/IPSZigbee2MQTT';
+        file_put_contents($blocked, 'unchanged');
+        try {
+            $this->assertSame('backup_failed', $this->backupAction('SaveNativeZoneBackup', $request)['status']);
+            $this->assertSame('unchanged', file_get_contents($blocked));
+        } finally {
+            unlink($blocked);
+        }
+        $second = $this->previewBackup([$zone]);
+        $this->assertSame('backup_expired', $this->backupAction('SaveNativeZoneBackup', $request)['status']);
+        IPS_SetProperty($this->deviceID, 'IEEE', '0x00158d0000000013');
+        IPS_ApplyChanges($this->deviceID);
+        $this->assertSame('backup_expired', $this->backupAction('SaveNativeZoneBackup', ['token' => $second['backup']['token']])['status']);
+        $this->assertDirectoryDoesNotExist($blocked);
+    }
+
+    public function testBackupDoesNotAcceptInvalidRepliesTimeoutsOrConcurrentWrites(): void
+    {
+        $zone = ['zone_id' => 1, 'mask_hex' => str_repeat('ac', 40), 'enabled' => true];
+        $failed = $this->previewBackup([$zone, $zone]);
+        $this->assertSame('invalid_zones', $failed['status']);
+        $this->assertArrayNotHasKey('backup', $failed);
+        $this->backupAction('PreviewNativeZoneBackup');
+        $state = $this->device->GetFP400ZoneState();
+        $state['pending']['deadline'] = 1;
+        (new ReflectionMethod($this->device, 'SetBuffer'))->invoke($this->device, 'FP400ZoneState', json_encode($state));
+        $this->assertSame('unconfirmed', $this->backupAction('CheckZoneCommand')['status']);
+        $this->assertSame('backup_expired', $this->backupAction('SaveNativeZoneBackup', ['confirmEmpty' => true])['status']);
+        $this->assertCount(2, $this->gateway->publications);
+        $this->assertTrue($this->backupAction('ReadNativeZones')['pending']);
+        $this->report([]);
+        $read = $this->backupAction('CheckZoneCommand');
+        $this->assertTrue($this->backupAction('WriteNativeZone', $zone + ['revision' => $read['revision']])['pending']);
+        $this->assertSame('busy', $this->backupAction('PreviewNativeZoneBackup')['status']);
+        $this->assertSame('busy', $this->backupAction('SaveNativeZoneBackup')['status']);
+        $this->assertCount(4, $this->gateway->publications);
+        $this->assertDirectoryDoesNotExist($this->editor->backupRoot . '/IPSZigbee2MQTT');
     }
 
     public function testDirectReadOnlyAcceptsItsExtensionReplyAndKeepsTheVerifiedListSeparate(): void
@@ -857,6 +1003,28 @@ class FP400ZoneEditorTest extends TestCase
         (new ReflectionMethod($this->device, 'WriteAttributeString'))->invoke($this->device, 'Model', 'Other');
         $this->assertContains('occupancy_1', $publish($p));
         $this->assertContains('occupancy_1', $publish($p));
+    }
+
+    private function backupAction(string $action, array $fields = []): array
+    {
+        $fields['scope'] = $this->device->GetFP400ZoneState()['scope'];
+        $this->editor->RequestAction($action, json_encode($fields, JSON_THROW_ON_ERROR));
+        return $this->editor->lastVisualizationState;
+    }
+
+    private function previewBackup(array $zones): array
+    {
+        if (!is_dir($this->editor->backupRoot)) {
+            mkdir($this->editor->backupRoot, 0700);
+        }
+        $this->assertTrue($this->backupAction('PreviewNativeZoneBackup')['pending']);
+        $request = end($this->gateway->publications);
+        $this->assertSame('room/z2m/SymconExtension/request/getFP400Zones/' . self::IEEE, $request['Topic']);
+        $transaction = json_decode(hex2bin($request['Payload']), true)['transaction'];
+        $this->report([]);
+        $this->assertTrue($this->backupAction('CheckZoneCommand')['pending']);
+        $this->publishReport(['transaction' => $transaction, 'ieee_address' => self::IEEE, 'status' => 'ok', 'native_zones' => $zones], self::DIRECT_RESPONSE);
+        return $this->backupAction('CheckZoneCommand');
     }
 
     private function requestDirectRead(): string

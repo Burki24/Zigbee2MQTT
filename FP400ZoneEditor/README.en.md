@@ -38,6 +38,19 @@ After you save or remove a zone, the entire reported list must match the expecte
 
 Content validation alone cannot establish when the sensor sent the list. **Read zones** continues to use the regular MQTT device state. For a response tied to a specific request, use the [direct read through the device instance](../Device/README.en.md#read-fp400-device-zones-directly).
 
+## Back up device zones manually
+
+Backups require Zigbee2MQTT 2.x, Symcon Extension **6.14** or later and a device instance with its IEEE address configured. The Bridge displays the installed extension version.
+
+1. Select **Device zones**. Save or discard any draft and wait for pending zone commands to finish.
+2. Open **Backups** and select **Create new backup**. The editor requests zones directly from the FP400. An invalid list or 15 seconds without a matching response prevents the backup.
+3. Review each zone number, name, enabled state and cell count. An empty list requires separate confirmation. You can add a single-line comment of up to 200 characters.
+4. Select **Save backup**. The editor confirms success after reading the new file back and verifying its SHA-256 checksum. Closing the dialog before saving creates no file.
+
+Each backup gets its own JSON file in the private Symcon data directory under `IPSZigbee2MQTT/fp400/<IEEE address>/`. Earlier files remain available even if you delete the editor instance. Files contain full masks, enabled states and labels saved in the editor, plus the time, comment, model, IEEE address, device name and available firmware, mounting and orientation information. Only the zone list comes from the direct read. Symcon supplies the other details.
+
+Backups exclude software zones, occupancy data, floor plans and calibration. Creating a backup does not write to the sensor. Restoring from a file is not yet available.
+
 ## Software zones
 
 The **Software zones** mode appears when the FP400 converter advertises the `software_zones` device option, available from converter 26.141.0. After updating Zigbee2MQTT, refresh the device information if Symcon has yet to discover the option.

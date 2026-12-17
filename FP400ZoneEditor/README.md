@@ -38,6 +38,19 @@ Beim Speichern und Löschen muss die gesamte gemeldete Liste der erwarteten Änd
 
 Die Prüfung des Inhalts allein belegt nicht, wann der Sensor die Liste gesendet hat. **Zonen einlesen** verwendet weiterhin den normalen MQTT-Gerätestatus. Der [Direktabruf über die Geräteinstanz](../Device/README.md#fp400-gerätezonen-direkt-lesen) ordnet die Antwort einem bestimmten Leseauftrag zu.
 
+## Gerätezonen manuell sichern
+
+Für die Sicherung brauchst du Zigbee2MQTT 2.x, die Symcon Extension ab **6.14** und eine Geräteinstanz mit eingetragener IEEE-Adresse. Die Bridge zeigt die installierte Version der Extension an.
+
+1. Wähle **Gerätezonen**. Speichere oder verwirf einen offenen Entwurf und warte, bis laufende Zonenbefehle abgeschlossen sind.
+2. Öffne **Sicherungen** und wähle **Neue Sicherung erstellen**. Der Editor fordert die Zonen direkt beim FP400 an. Bei einer fehlerhaften Liste oder nach 15 Sekunden ohne passende Antwort entsteht keine Sicherung.
+3. Prüfe Nummer, Name, Aktivierungszustand und Anzahl der Rasterzellen jeder Zone. Eine leere Liste musst du zusätzlich bestätigen. Du kannst einen einzeiligen Kommentar mit bis zu 200 Zeichen ergänzen.
+4. Wähle **Sicherung speichern**. Der Editor bestätigt den Erfolg erst, wenn er die neue Datei wieder eingelesen und die SHA-256-Prüfsumme geprüft hat. Beim Schließen vor dem Speichern entsteht keine Datei.
+
+Jede Sicherung liegt als eigene JSON-Datei im privaten Symcon-Datenverzeichnis unter `IPSZigbee2MQTT/fp400/<IEEE-Adresse>/`. Ältere Dateien bleiben erhalten, auch wenn du die Editorinstanz löschst. Die Dateien enthalten die vollständigen Masken, Aktivierungszustände und im Editor gespeicherten Namen sowie Zeitpunkt, Kommentar, Modell, IEEE-Adresse, Gerätename und die verfügbaren Angaben zu Firmware, Montage und Ausrichtung. Nur die Zonenliste kommt aus dem Direktabruf. Die übrigen Angaben stammen aus Symcon.
+
+Die Sicherung umfasst keine Softwarezonen, Belegungsdaten, Grundrisse oder Kalibrierungen. Sie schreibt nichts auf den Sensor. Die Wiederherstellung aus einer Datei ist noch nicht verfügbar.
+
 ## Softwarezonen
 
 Mit einem Converter, der die FP400-Geräteoption `software_zones` meldet, steht der zusätzliche Modus **Softwarezonen** zur Verfügung. Die Option ist ab Converter 26.141.0 verfügbar. Aktualisiere nach einem Zigbee2MQTT-Update bei Bedarf zuerst die Geräteinformationen, damit Symcon die neue Option erkennt.

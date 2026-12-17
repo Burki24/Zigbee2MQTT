@@ -11,6 +11,7 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## 7.0 gegenüber dev_V6
 
+- Im FP400-Zoneneditor kannst du Gerätezonen mit der Symcon Extension ab 6.14 direkt vom Sensor lesen, prüfen und mit Namen und Kommentar als separate JSON-Dateien in Symcon sichern.
 - Der FP400-Zoneneditor verwirft fehlerhafte Zonenlisten vollständig. Speichern und Löschen werden erst bestätigt, wenn auch alle übrigen Gerätezonen dem erwarteten Stand entsprechen.
 - Mit der Symcon Extension 6.14 für Zigbee2MQTT 2.x können Skripte die nativen FP400-Zonen direkt am Sensor auslesen. Die Geräteinstanz ordnet das Ergebnis dem jeweiligen Leseauftrag zu. Das Update der Extension wird in der Bridge manuell bestätigt.
 - Die einkanalige Impulssteuerung des Tuya TS0001 zeigt `ENABLE` und `DISABLE` korrekt an. Das Modul sendet Aktivierung und Dauer gemeinsam und wartet bei fehlenden Werten auf die Eingabe.

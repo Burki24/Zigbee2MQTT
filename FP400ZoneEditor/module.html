@@ -121,7 +121,7 @@
         button:disabled, select:disabled, input:disabled { opacity: .55; }
         [hidden] { display: none !important; }
         .actions { margin-top: .75rem; justify-content: end; }
-        #softwareRemoval {
+        dialog {
             width: min(36rem, calc(100% - 2rem));
             max-height: calc(100dvh - 2rem);
             padding: 1rem;
@@ -130,11 +130,18 @@
             background: Canvas;
             color: CanvasText;
             overflow: auto;
+            overscroll-behavior: contain;
             overflow-wrap: anywhere;
         }
-        #softwareRemoval::backdrop { background: rgb(0 0 0 / 45%); }
-        #softwareRemoval button { background: ButtonFace; color: ButtonText; }
-        #softwareRemoval h2 { font-size: 1.15em; margin: 0; }
+        dialog::backdrop { background: rgb(0 0 0 / 45%); }
+        dialog button { background: ButtonFace; color: ButtonText; }
+        dialog h2 { font-size: 1.15em; margin: 0; }
+        #backupZones { padding: 0; list-style: none; }
+        #backupZones li { border-top: 1px solid var(--line); padding: .5rem 0; }
+        #backupComment { width: 100%; background: Field; color: FieldText; }
+        #confirmEmptyField { margin-bottom: .75rem; }
+        #backupDialog .actions { margin-top: 1rem; }
+        #backupDialog button, #backups { min-height: 44px; }
         #removalReferences { display: grid; gap: .55rem; margin: .55rem 0; padding-inline-start: 1.2rem; }
         #removalReferences span { display: block; font-size: .9em; }
         #removalCoverage { font-size: .9em; }
@@ -196,6 +203,7 @@
                     </label>
                     <button type="button" id="view" data-label="Room view" hidden></button>
                     <button type="button" id="position" data-label="Position sensor"></button>
+                    <button type="button" id="backups" data-label="Backups" aria-haspopup="dialog" hidden></button>
                 </div>
                 <button type="button" id="plan" aria-label="Zone grid">
                     <span id="planSurface">
@@ -273,6 +281,26 @@
             <button type="button" id="discard" data-label="Discard draft"></button>
             <button type="button" id="write" data-label="Send to sensor"></button>
         </footer>
+        <dialog id="backupDialog" aria-labelledby="backupTitle" aria-describedby="backupStatus">
+            <h2 id="backupTitle" data-label="Device zone backups"></h2>
+            <p id="backupDevice"></p>
+            <p id="backupStatus" role="status"></p>
+            <div id="backupPreview" hidden>
+                <ul id="backupZones"></ul>
+                <label id="confirmEmptyField" class="check" hidden>
+                    <input type="checkbox" id="confirmEmpty">
+                    <span data-label="I want to save an empty zone list."></span>
+                </label>
+                <label class="field"><span data-label="Comment (optional)"></span>
+                    <input type="text" id="backupComment" maxlength="200">
+                </label>
+            </div>
+            <div class="actions">
+                <button type="button" id="closeBackup" data-label="Close"></button>
+                <button type="button" id="startBackup" data-label="Create new backup"></button>
+                <button type="button" id="saveBackup" data-label="Save backup" hidden></button>
+            </div>
+        </dialog>
         <dialog id="softwareRemoval" aria-labelledby="removalTitle" aria-describedby="removalMove removalSummary">
             <h2 id="removalTitle"></h2>
             <p id="removalMove"></p>

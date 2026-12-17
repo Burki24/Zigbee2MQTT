@@ -240,6 +240,8 @@ With Symcon Extension **6.14** for Zigbee2MQTT 2.x, scripts can request native z
 2. Check the state again later. Use only `result.zones` and `result.revision` when `scope` is unchanged, `result.id` matches the command ID and `result.status` is `direct`. An empty list is valid. Ordinary MQTT updates can change the top-level `zones` field.
 3. Treat `unavailable`, `read_failed`, `invalid_zones` and a missing confirmation after 15 seconds (`unconfirmed`) as failed reads. Older extensions do not answer the request. The module never falls back to the MQTT cache.
 
+[Manual backups in the zone editor](../FP400ZoneEditor/README.en.md#back-up-device-zones-manually) use this direct read. The additional `firmware` field in `Z2M_GetFP400ZoneState` contains the last reported installed version or `null`.
+
 ## Actions and further information
 
 Writable variables support Symcon's standard “set value” action. Additional instance actions cover toggle, timed on/off, brightness/color-temperature steps and movement, transitions, color and scene recall. They appear only when their required idents exist. See the [complete action reference](../actions/README.en.md). Scenes must already exist and be supported by the target.

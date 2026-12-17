@@ -451,6 +451,8 @@ Mit der Symcon Extension **6.14** für Zigbee2MQTT 2.x kann ein Skript die nativ
 2. Lies den Zustand später erneut. Verwende ausschließlich `result.zones` und `result.revision`, wenn `scope` unverändert ist, `result.id` zur Auftrags-ID passt und `result.status` den Wert `direct` hat. Die Liste kann leer sein. Das Feld `zones` auf der obersten Ebene kann sich durch gewöhnliche MQTT-Meldungen ändern.
 3. Bei `unavailable`, `read_failed`, `invalid_zones` oder nach 15 Sekunden ohne Bestätigung (`unconfirmed`) liegt kein gesicherter Lesestand vor. Ältere Extensions beantworten den Auftrag nicht. Es gibt keinen automatischen Rückgriff auf den MQTT-Cache.
 
+Die [manuelle Sicherung im Zoneneditor](../FP400ZoneEditor/README.md#gerätezonen-manuell-sichern) verwendet diesen Direktabruf. Das zusätzliche Feld `firmware` in `Z2M_GetFP400ZoneState` enthält die zuletzt gemeldete installierte Version oder `null`.
+
 ### RequestAction <!-- omit in toc -->  
 
    ```php

@@ -21,6 +21,8 @@ trait FP400ZoneDevice
             return [];
         }
         $payload = $this->lastPayload;
+        $firmware = $payload['update']['installed_version'] ?? $payload['update__installed_version'] ?? null;
+        $state['firmware'] = \is_int($firmware) || \is_string($firmware) ? $firmware : null;
         $mode = $payload['installation_mode'] ?? null;
         $side = $payload['side_installation'] ?? null;
         $height = $payload['installation_height'] ?? null;

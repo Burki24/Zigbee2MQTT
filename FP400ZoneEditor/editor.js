@@ -7,6 +7,24 @@
     const surface = element('planSurface');
     const status = element('status');
     const removalDialog = element('softwareRemoval');
+    const backupDialog = element('backupDialog');
+    const backupMessages = {
+        start: 'The editor reads the zones directly from the FP400. Review them before saving.',
+        draft: 'Save or discard your draft before creating a backup.',
+        reading: 'Reading zones directly from the FP400…',
+        backup_ready: 'Check the zones and names before saving.',
+        backup_empty: 'The FP400 reported no zones.',
+        saving: 'Saving and verifying the backup…',
+        backup_saved: 'Backup saved and verified.',
+        backup_failed: 'Could not save or verify the backup. Check the storage location and try again.',
+        backup_expired: 'The preview is no longer valid. Read the zones again.',
+        invalid_comment: 'Enter a single line of up to 200 characters.',
+        invalid_zones: 'The FP400 returned an invalid zone list.',
+        read_failed: 'Direct read failed. Check the sensor and Symcon Extension 6.14 or later.',
+        save_unknown: 'No save confirmation received. Check the backup directory before trying again.'
+    };
+    let backup = null;
+    let backupStatus = '';
     const zoneCaption = element('zoneCaption');
     const canvas = plan.querySelector('canvas');
     const ctx = canvas.getContext('2d');
@@ -222,6 +240,9 @@
             ? text('Instance ID {id}').replace('{id}', state.deviceID) : '';
         element('deviceContext').hidden = !state.devicePath && !(state.deviceID > 0);
         element('read').disabled = locked || positioning !== null || (edited && !needsNativeRead);
+        element('backups').hidden = software || !state.native;
+        element('backups').disabled = locked || positioning !== null || removal;
+        if (backupDialog.open) renderBackup(locked);
         plan.disabled = positioning !== null ? locked : !editing || (software && !hasRoom);
 
         renderZones(!editing || edited);
@@ -758,9 +779,69 @@
     });
     plan.addEventListener('blur', redraw);
 
+    function renderBackup(locked) {
+        const empty = backup?.zones.length === 0;
+        const message = dirty() && !backup ? 'draft' : backupStatus;
+        element('backupStatus').textContent = text(backupMessages[message] || statusMessages[message] || backupMessages.read_failed);
+        element('backupPreview').hidden = !backup;
+        element('confirmEmptyField').hidden = !empty;
+        element('confirmEmpty').disabled = locked;
+        element('backupComment').disabled = locked;
+        element('startBackup').hidden = Boolean(backup);
+        element('startBackup').disabled = locked || dirty() || Boolean(backup);
+        element('saveBackup').hidden = !backup;
+        element('saveBackup').disabled = locked || !backup || (empty && !element('confirmEmpty').checked);
+    }
+
+    function receiveBackup(data, action) {
+        if (!backupDialog.open) return;
+        backupStatus = data.status;
+        if (action === 'PreviewNativeZoneBackup' && data.status === 'backup_ready' && data.backup) {
+            backup = data.backup;
+            if (!backup.zones.length) backupStatus = 'backup_empty';
+            const rows = backup.zones.map(zone => {
+                const row = document.createElement('li');
+                row.textContent = [defaultZoneLabel(zone.zone_id), zone.label, text(zone.enabled ? 'Active' : 'Inactive'),
+                    text('{count} cells').replace('{count}', decode(zone.mask_hex).size)].filter(Boolean).join(' · ');
+                return row;
+            });
+            element('backupZones').replaceChildren(...rows);
+        } else if (!['invalid_comment', 'backup_empty', 'backup_failed'].includes(data.status)) {
+            backup = null;
+            if (data.status === 'unconfirmed') backupStatus = 'read_failed';
+        }
+    }
+
+    element('backups').addEventListener('click', () => {
+        backup = null;
+        backupStatus = 'start';
+        element('backupDevice').textContent = [state.device, 'Aqara FP400'].filter(Boolean).join(' · ');
+        renderBackup(false);
+        backupDialog.showModal();
+    });
+    element('closeBackup').addEventListener('click', () => backupDialog.close());
+    element('startBackup').addEventListener('click', () => {
+        element('confirmEmpty').checked = false;
+        element('backupComment').value = '';
+        backupStatus = 'reading';
+        send('PreviewNativeZoneBackup', {});
+    });
+    element('confirmEmpty').addEventListener('change', render);
+    element('saveBackup').addEventListener('click', () => {
+        backupStatus = 'saving';
+        send('SaveNativeZoneBackup', {
+            token: backup.token, comment: element('backupComment').value, confirmEmpty: element('confirmEmpty').checked
+        });
+    });
+
     function handleResponseTimeout(action) {
         waitingFor = '';
-        if (['ReadNativeZones', 'WriteNativeZone', 'RemoveNativeZone', 'GetZoneEditorState'].includes(action)) {
+        if (action === 'PreviewNativeZoneBackup') backupStatus = 'read_failed';
+        if (action === 'SaveNativeZoneBackup') {
+            backup = null;
+            backupStatus = 'save_unknown';
+        }
+        if (['ReadNativeZones', 'WriteNativeZone', 'RemoveNativeZone', 'GetZoneEditorState', 'PreviewNativeZoneBackup'].includes(action)) {
             nativeSyncRequired = true;
             state.pending = false;
             state.status = 'unconfirmed';
@@ -784,6 +865,7 @@
 
     function send(action, value) {
         if (typeof requestAction !== 'function') {
+            backupStatus = 'unavailable';
             state.status = 'unavailable';
             render();
             return;
@@ -840,6 +922,7 @@
         if (!data || typeof data.scope !== 'string') return;
         if (data.scope !== initial.scope || data.media !== initial.media) {
             contextChanged = true;
+            if (backupDialog.open) backupDialog.close();
             if (removalDialog.open) removalDialog.close();
             render();
             return;
@@ -866,6 +949,9 @@
 
         const hadDraft = dirty();
         const response = waitingFor;
+        if (!data.pending && data.status && !data.statusMode && ['PreviewNativeZoneBackup', 'SaveNativeZoneBackup'].includes(response)) {
+            receiveBackup(data, response);
+        }
         const relevant = !data.statusMode || data.statusMode === zoneMode;
         const reportedNativeState = !data.pending && !data.statusMode && data.status === 'reported' && Boolean(data.revision);
         const recoveredByRead = reportedNativeState && nativeSyncRequired && response === 'ReadNativeZones';
