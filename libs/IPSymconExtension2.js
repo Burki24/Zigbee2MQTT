@@ -1,9 +1,27 @@
 /*
  IPSymconExtension
- Version: 6.13
+ Version: 6.14
 */
 
 const OBSERVED_ROUTE_REFRESH_MS = 60_000;
+
+// FP400 cluster 0xfc0a, attribute 0x0010. A missing or truncated record invalidates the entire read.
+function decodeFP400Zones(records) {
+    if (!Array.isArray(records) || records.length > 8) return null;
+    const zones = [];
+    for (const record of records) {
+        if (!Array.isArray(record) || record.length < 4) return null;
+        const [id, type, mask, enabled] = record;
+        // ZCL UINT8, ENUM8, OCTET_STR, BOOLEAN. Herdsman decodes BOOLEAN as 0 or 1.
+        if (id?.elmType !== 0x20 || type?.elmType !== 0x30 || mask?.elmType !== 0x41 || enabled?.elmType !== 0x10
+            || !Number.isInteger(id.elmVal) || id.elmVal < 1 || id.elmVal > 8
+            || zones.some(zone => zone.zone_id === id.elmVal)
+            || !Buffer.isBuffer(mask.elmVal) || mask.elmVal.length !== 40 || !mask.elmVal.some(byte => byte !== 0)
+            || ![0, 1, false, true].includes(enabled.elmVal)) return null;
+        zones.push({zone_id: id.elmVal, mask_hex: mask.elmVal.toString('hex'), enabled: Boolean(enabled.elmVal)});
+    }
+    return zones;
+}
 
 class MyLogger {
     constructor(logger) {
@@ -165,6 +183,18 @@ class IPSymconExtension {
         }
     }
 
+    async #readFP400Zones(ieee) {
+        const device = this.zigbee.resolveEntity(ieee);
+        if (device?.ieeeAddr?.toLowerCase() !== ieee || (device.definition ?? device._definition)?.model !== 'FP400') {
+            return {status: 'error', error: 'unavailable'};
+        }
+        const endpoint = device.zh.getEndpoint(1);
+        if (!endpoint) return {status: 'error', error: 'unavailable'};
+        const reply = await endpoint.read('aqaraFp400Config', ['zones'], {manufacturerCode: 0x115f});
+        const zones = decodeFP400Zones(reply?.zones);
+        return zones === null ? {status: 'error', error: 'invalid_zones'} : {status: 'ok', native_zones: zones};
+    }
+
     async onMQTTMessage(data) {
         if (!data || typeof data.topic !== 'string') {
             return;
@@ -172,7 +202,10 @@ class IPSymconExtension {
         const extensionPrefix = `${this.baseTopic}/SymconExtension/`;
         const deviceRequestPrefix = `${extensionPrefix}request/getDeviceInfo/`;
         const groupRequestPrefix = `${extensionPrefix}request/getGroupInfo/`;
+        const zonesPrefix = `${extensionPrefix}request/getFP400Zones/`;
+        const zoneDevice = data.topic.startsWith(zonesPrefix) ? data.topic.slice(zonesPrefix.length) : '';
         const isExtensionRequest = (data.topic.startsWith(deviceRequestPrefix) && data.topic.length > deviceRequestPrefix.length)
+            || /^0x(?!0{16}$)[a-f0-9]{16}$/.test(zoneDevice)
             || (data.topic.startsWith(groupRequestPrefix) && data.topic.length > groupRequestPrefix.length)
             || ['getDevices', 'getDevicesLight', 'getGroups'].some(name => data.topic === `${extensionPrefix}lists/request/${name}`);
         if (!isExtensionRequest) {
@@ -191,6 +224,18 @@ class IPSymconExtension {
         let message = {};
         const transaction = request.transaction;
         const topic = (data.topic.slice(this.baseTopic.length + 1)).replace('request', 'response');
+        if (zoneDevice) {
+            if (typeof transaction !== 'string' || !/^[a-f0-9]{24}$/.test(transaction)) return;
+            try {
+                message = await this.#readFP400Zones(zoneDevice);
+            } catch {
+                message = {status: 'error', error: 'read_failed'};
+            }
+            await this.mqtt.publish(topic, JSON.stringify({...message, transaction, ieee_address: zoneDevice}), {
+                clientOptions: {retain: false}
+            });
+            return;
+        }
         try {
             if (data.topic.startsWith(deviceRequestPrefix)) {
                 this.logger.info('Symcon: request/getDeviceInfo');

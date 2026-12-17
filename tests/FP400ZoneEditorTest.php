@@ -96,6 +96,8 @@ class FP400ZoneEditorTest extends TestCase
     private const EDITOR_MODULE = '{F341517B-5DB8-461F-8666-26B80633C396}';
     private const MQTT_CLIENT = '{7B0A22DD-3D1D-4812-A178-64F11B37A17D}';
     private const TOPIC = 'room/z2m/Hall/FP400';
+    private const IEEE = '0x00158d0000000012';
+    private const DIRECT_RESPONSE = 'room/z2m/SymconExtension/response/getFP400Zones/' . self::IEEE;
     private FP400SoftwareDevice $device;
     private Zigbee2MQTTFP400ZoneEditor $editor;
     private FP400MqttRecorder $gateway;
@@ -139,6 +141,86 @@ class FP400ZoneEditorTest extends TestCase
         IPS_SetProperty($this->editorID, 'DeviceID', $this->deviceID);
         IPS_ApplyChanges($this->editorID);
         $this->gateway->publications = [];
+    }
+
+    public function testDirectReadOnlyAcceptsItsExtensionReplyAndKeepsTheVerifiedListSeparate(): void
+    {
+        $zone = ['zone_id' => 3, 'mask_hex' => str_repeat('ab', 40), 'enabled' => false];
+        $this->report([]);
+        $id = $this->requestDirectRead();
+        $state = $this->device->GetFP400ZoneState();
+        $this->assertSame('busy', $this->device->RequestFP400ZoneCommand('read', ['scope' => $state['scope']]));
+        $reply = ['transaction' => $id, 'ieee_address' => self::IEEE, 'status' => 'ok', 'native_zones' => [$zone]];
+        $this->publishReport(['occupancy' => true, 'native_zones' => []]);
+        $this->publishReport($reply, self::DIRECT_RESPONSE, true);
+        $this->publishReport($reply, self::DIRECT_RESPONSE . '1');
+        $this->publishReport(['transaction' => 'unrelated'] + $reply, self::DIRECT_RESPONSE);
+        $this->publishReport(['ieee_address' => '0x00158d0000000021'] + $reply, self::DIRECT_RESPONSE);
+        $this->assertSame($id, $this->device->GetFP400ZoneState()['pending']['id']);
+        $this->publishReport($reply, self::DIRECT_RESPONSE);
+        $state = $this->device->GetFP400ZoneState();
+        $this->assertNull($state['pending']);
+        $this->assertSame($id, $state['result']['id']);
+        $this->assertSame('direct', $state['result']['status']);
+        $this->assertSame([$zone], $state['result']['zones']);
+        $this->assertSame($state['revision'], $state['result']['revision']);
+        $this->assertArrayNotHasKey('transaction', $this->device->GetVariableMaintenanceInputs()['LatestPayload']);
+        $this->report([]);
+        $this->assertSame($state['result'], $this->device->GetFP400ZoneState()['result']);
+        $this->assertCount(1, $this->gateway->publications);
+    }
+
+    public function testDirectReadRequiresTheConfiguredDeviceAndRejectsChangedScope(): void
+    {
+        $id = $this->requestDirectRead();
+        $scope = $this->device->GetFP400ZoneState()['scope'];
+        IPS_SetProperty($this->deviceID, 'MQTTTopic', 'Hall/NewFP400');
+        IPS_ApplyChanges($this->deviceID);
+        $this->publishReport(['transaction' => $id, 'ieee_address' => self::IEEE, 'status' => 'ok', 'native_zones' => []], self::DIRECT_RESPONSE);
+        $this->assertNull($this->device->GetFP400ZoneState()['revision']);
+        $this->assertSame('unavailable', $this->device->RequestFP400ZoneCommand('read_direct', ['scope' => $scope]));
+        IPS_SetProperty($this->deviceID, 'IEEE', '');
+        IPS_ApplyChanges($this->deviceID);
+        $state = $this->device->GetFP400ZoneState();
+        $this->assertSame('unavailable', $this->device->RequestFP400ZoneCommand('read_direct', ['scope' => $state['scope']]));
+        $this->assertCount(1, $this->gateway->publications);
+    }
+
+    public function testDirectReadDoesNotTurnFailuresOrMalformedResponsesIntoEmptyZones(): void
+    {
+        foreach ([
+            [['status' => 'error', 'error' => 'read_failed'], 'read_failed'],
+            [['status' => 'error', 'error' => 'unavailable'], 'unavailable'],
+            [['status' => 'ok'], 'invalid_zones'],
+            [['status' => 'ok', 'native_zones' => (object) []], 'invalid_zones'],
+            [['status' => 'ok', 'native_zones' => [['zone_id' => 1]]], 'invalid_zones'],
+            [['status' => 'ok', 'native_zones' => []], 'direct']
+        ] as [$reply, $expected]) {
+            $id = $this->requestDirectRead();
+            $this->publishReport($reply + ['transaction' => $id, 'ieee_address' => self::IEEE], self::DIRECT_RESPONSE);
+            $state = $this->device->GetFP400ZoneState();
+            $this->assertNull($state['pending']);
+            $this->assertSame($expected, $state['result']['status']);
+            $this->assertSame($expected === 'direct' ? [] : null, $state['result']['zones'] ?? null);
+        }
+    }
+
+    public function testDirectReadTimeoutAndRetryNeverFallBackToDeviceStatus(): void
+    {
+        $id = $this->requestDirectRead();
+        $state = $this->device->GetFP400ZoneState();
+        $state['pending']['deadline'] = microtime(true) + 2;
+        $set = new ReflectionMethod($this->device, 'SetBuffer');
+        $set->invoke($this->device, 'FP400ZoneState', json_encode($state));
+        $this->assertFalse($this->device->VerifyPendingFP400ZoneCommand($state['scope'], $id));
+        $state['pending']['deadline'] = 1;
+        $set->invoke($this->device, 'FP400ZoneState', json_encode($state));
+        $this->assertSame('unconfirmed', $this->device->GetFP400ZoneState()['result']['status']);
+        $retry = $this->requestDirectRead();
+        $this->publishReport(['transaction' => $id, 'ieee_address' => self::IEEE, 'status' => 'ok', 'native_zones' => []], self::DIRECT_RESPONSE);
+        $this->report([]);
+        $this->assertSame($retry, $this->device->GetFP400ZoneState()['pending']['id']);
+        $this->assertCount(2, $this->gateway->publications);
     }
 
     public function testEditorWaitsForReportedStateAndPersistsTheLabelAfterConfirmation(): void
@@ -655,6 +737,17 @@ class FP400ZoneEditorTest extends TestCase
         (new ReflectionMethod($this->device, 'WriteAttributeString'))->invoke($this->device, 'Model', 'Other');
         $this->assertContains('occupancy_1', $publish($p));
         $this->assertContains('occupancy_1', $publish($p));
+    }
+
+    private function requestDirectRead(): string
+    {
+        $state = $this->device->GetFP400ZoneState();
+        $id = $this->device->RequestFP400ZoneCommand('read_direct', ['scope' => $state['scope']]);
+        $this->assertMatchesRegularExpression('/^[a-f0-9]{24}$/', $id);
+        $request = end($this->gateway->publications);
+        $this->assertSame('room/z2m/SymconExtension/request/getFP400Zones/' . self::IEEE, $request['Topic']);
+        $this->assertSame(['transaction' => $id], json_decode(hex2bin($request['Payload']), true));
+        return $id;
     }
 
     private function enableSoftwareZones(): int

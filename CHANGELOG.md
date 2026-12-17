@@ -11,6 +11,7 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## 7.0 gegenüber dev_V6
 
+- Mit der Symcon Extension 6.14 für Zigbee2MQTT 2.x können Skripte die nativen FP400-Zonen direkt am Sensor auslesen. Die Geräteinstanz ordnet das Ergebnis dem jeweiligen Leseauftrag zu. Das Update der Extension wird in der Bridge manuell bestätigt.
 - Die einkanalige Impulssteuerung des Tuya TS0001 zeigt `ENABLE` und `DISABLE` korrekt an. Das Modul sendet Aktivierung und Dauer gemeinsam und wartet bei fehlenden Werten auf die Eingabe.
 - Deutsche Bezeichnungen für Impulssteuerung, Tastenaktionen, Reglerbetrieb, Abwesenheitsverzögerung und Efekta-Lufterfrischer ergänzt.
 - Beim SONOFF TRVZB zeigt die neue schreibgeschützte Variable `timer_mode_target_temp_valid` an, ob die gespeicherte Timer-Solltemperatur noch gilt. Bei `null` bleibt der letzte Zahlenwert erhalten. Automationen sollten ihn nur bei gültigem Status verwenden.

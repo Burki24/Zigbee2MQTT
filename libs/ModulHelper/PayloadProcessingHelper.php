@@ -110,6 +110,11 @@ trait PayloadProcessingHelper
                 return [explode('/', $topic), ['state' => $rawPayload]];
             }
         }
+        if (str_starts_with('/' . $topic, self::SYMCON_EXTENSION_RESPONSE . self::FP400_ZONE_QUERY)) {
+            // Preserve JSON object/list types: an empty object is not a confirmed empty zone list.
+            $reply = json_decode($rawPayload);
+            return !$retained && \is_object($reply) ? [explode('/', $topic), (array) $reply] : [false, false];
+        }
         $payloadData = json_decode($rawPayload, true);
         if (json_last_error() !== JSON_ERROR_NONE || !\is_array($payloadData)) {
             $this->SendDebug(__FUNCTION__, 'Ignored invalid MQTT payload: expected a JSON object or array', 0);

@@ -232,6 +232,14 @@ Z2M_SetColorExt(23456, 0xFFAA00, 2);
 
 In XY/HS/HSV modes with a separate brightness feature, changing color preserves brightness. Black (`0x000000`) has no hue, so that call succeeds without sending MQTT or changing brightness/color. Switch off using state/brightness. Without separate brightness, brightness can be derived from the color. The same semantics apply to actions on the color variable.
 
+### Read FP400 device zones directly
+
+With Symcon Extension **6.14** for Zigbee2MQTT 2.x, scripts can request native zones directly from the FP400. The device instance needs its IEEE address and native zone exposes. Confirm the extension update manually in the Bridge. **Read zones** in the [zone editor](../FP400ZoneEditor/README.en.md) continues to use the existing read path.
+
+1. Get the device context with `Z2M_GetFP400ZoneState($id)`. Check `native` and pass the current `scope` to `Z2M_RequestFP400ZoneCommand($id, 'read_direct', ['scope' => $state['scope']])`. A 24-digit hexadecimal command ID indicates dispatch. Other return values such as `busy` or `offline` indicate failure.
+2. Check the state again later. Use only `result.zones` and `result.revision` when `scope` is unchanged, `result.id` matches the command ID and `result.status` is `direct`. An empty list is valid. Ordinary MQTT updates can change the top-level `zones` field.
+3. Treat `unavailable`, `read_failed`, `invalid_zones` and a missing confirmation after 15 seconds (`unconfirmed`) as failed reads. Older extensions do not answer the request. The module never falls back to the MQTT cache.
+
 ## Actions and further information
 
 Writable variables support Symcon's standard “set value” action. Additional instance actions cover toggle, timed on/off, brightness/color-temperature steps and movement, transitions, color and scene recall. They appear only when their required idents exist. See the [complete action reference](../actions/README.en.md). Scenes must already exist and be supported by the target.

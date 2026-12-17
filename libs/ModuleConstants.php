@@ -25,6 +25,7 @@ trait Constants
     protected const SYMCON_EXTENSION_REQUEST = '/SymconExtension/request/';
     /** @var string Topic für die Extension-Antworten */
     protected const SYMCON_EXTENSION_RESPONSE = '/SymconExtension/response/';
+    protected const FP400_ZONE_QUERY = 'getFP400Zones/';
     /** @var string Topic für Extension Listen-Anfragen */
     protected const SYMCON_EXTENSION_LIST_REQUEST = '/SymconExtension/lists/request/';
     /** @var string Topic für Extension Listen-Anfragen */

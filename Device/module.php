@@ -466,12 +466,20 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
 
     protected function GetAdditionalMqttResponseTopics(): array
     {
-        $topic = $this->GetObservedRouteTopic();
-        return $topic === '' ? [self::ROUTING_TABLE_RESPONSE_TOPIC] : [self::ROUTING_TABLE_RESPONSE_TOPIC, $topic];
+        $ieee = $this->GetConfiguredIEEE();
+        return $ieee === '' ? [self::ROUTING_TABLE_RESPONSE_TOPIC] : [
+            self::ROUTING_TABLE_RESPONSE_TOPIC,
+            self::OBSERVED_ROUTE_TOPIC . $ieee,
+            self::SYMCON_EXTENSION_RESPONSE . self::FP400_ZONE_QUERY . $ieee
+        ];
     }
 
     protected function HandleAdditionalMqttResponse(string $topic, array $payload): void
     {
+        if (str_starts_with($topic, self::SYMCON_EXTENSION_RESPONSE . self::FP400_ZONE_QUERY)) {
+            $this->ReceiveDirectFP400Zones($payload);
+            return;
+        }
         if ($topic === self::ROUTING_TABLE_RESPONSE_TOPIC) {
             $this->ReceiveRoutingTableResponse($payload);
             return;
@@ -578,10 +586,16 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
         return json_encode($this->PrepareLocalVariableMaintenanceForm($form));
     }
 
-    private function GetObservedRouteTopic(): string
+    private function GetConfiguredIEEE(): string
     {
         $ieee = strtolower(trim($this->ReadPropertyString('IEEE')));
-        return preg_match('/^0x(?!0{16}$)[a-f0-9]{16}$/D', $ieee) ? self::OBSERVED_ROUTE_TOPIC . $ieee : '';
+        return preg_match('/^0x(?!0{16}$)[a-f0-9]{16}$/D', $ieee) ? $ieee : '';
+    }
+
+    private function GetObservedRouteTopic(): string
+    {
+        $ieee = $this->GetConfiguredIEEE();
+        return $ieee === '' ? '' : self::OBSERVED_ROUTE_TOPIC . $ieee;
     }
 
     private function GetObservedRouteScope(): array

@@ -11,6 +11,7 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## 7.0 compared with dev_V6
 
+- With Symcon Extension 6.14 for Zigbee2MQTT 2.x, scripts can read native FP400 zones directly from the sensor. The device instance matches the result to the corresponding read request. Confirm the extension update manually in the Bridge.
 - Single-channel Tuya TS0001 inching now displays `ENABLE` and `DISABLE` correctly. The module sends the enable setting and duration together and waits for missing input.
 - Added German labels for inching, button actions, regulator mode, occupancy timeout and Efekta air freshener settings.
 - The new read-only SONOFF TRVZB variable `timer_mode_target_temp_valid` indicates whether the stored timer target is valid. A `null` report preserves the last numeric value. Automations should use it only while the status is true.

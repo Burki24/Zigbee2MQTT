@@ -35,6 +35,86 @@ function createHarness(filename, baseTopic, devices = [], adapter = {}) {
     return {extension, mqtt, published, errors, resolved};
 }
 
+const fp400Address = '0x00158d0000000012';
+const fp400Request = 'house/z2m/SymconExtension/request/getFP400Zones/' + fp400Address;
+const fp400Transaction = '0123456789abcdef01234567';
+
+function zoneRecord(id, enabled = 1) {
+    return [
+        {elmType: 0x20, elmVal: id}, {elmType: 0x30, elmVal: 0},
+        {elmType: 0x41, elmVal: Buffer.alloc(40, id)}, {elmType: 0x10, elmVal: enabled}
+    ];
+}
+
+function fp400Harness(read, model = 'FP400') {
+    const calls = [];
+    const device = {
+        ieeeAddr: fp400Address, definition: {model},
+        zh: {getEndpoint(id) {
+            assert.equal(id, 1);
+            return {async read(...args) { calls.push(args); return read(); }};
+        }}
+    };
+    const h = createHarness('IPSymconExtension2.js', 'house/z2m', [device]);
+    h.extension.state = {get() { throw new Error('must not read the cache'); }};
+    const request = (transaction = fp400Transaction, topic = fp400Request) =>
+        h.extension.onMQTTMessage({topic, message: JSON.stringify({transaction})});
+    return {...h, request, calls};
+}
+
+test('FP400 direct read uses endpoint 1 and publishes only the returned records for this transaction', async () => {
+    const h = fp400Harness(() => ({zones: [zoneRecord(8, 0), zoneRecord(1)]}));
+    await h.request();
+    assert.deepEqual(h.calls, [['aqaraFp400Config', ['zones'], {manufacturerCode: 0x115f}]]);
+    assert.deepEqual(h.published, [{
+        topic: 'SymconExtension/response/getFP400Zones/' + fp400Address,
+        payload: {
+            transaction: fp400Transaction, ieee_address: fp400Address, status: 'ok',
+            native_zones: [
+                {zone_id: 8, mask_hex: '08'.repeat(40), enabled: false},
+                {zone_id: 1, mask_hex: '01'.repeat(40), enabled: true}
+            ]
+        },
+        options: {clientOptions: {retain: false}}
+    }]);
+    const empty = fp400Harness(() => ({zones: []}));
+    await empty.request();
+    assert.deepEqual(empty.published[0].payload.native_zones, []);
+});
+
+test('FP400 direct read rejects incomplete or ambiguous results without publishing a partial list', async () => {
+    const badMask = zoneRecord(2);
+    badMask[2].elmVal = Buffer.alloc(39);
+    const badType = zoneRecord(2);
+    badType[3].elmType = 0x20;
+    const emptyMask = zoneRecord(1);
+    emptyMask[2].elmVal.fill(0);
+    for (const zones of [undefined, {}, [zoneRecord(1), badMask], [emptyMask], [badType], [zoneRecord(2, 255)],
+        [zoneRecord(1), zoneRecord(1)], [zoneRecord(9)], [zoneRecord(0)], [[]]]) {
+        const h = fp400Harness(() => ({zones}));
+        await h.request();
+        assert.deepEqual(h.published[0].payload, {
+            transaction: fp400Transaction, ieee_address: fp400Address, status: 'error', error: 'invalid_zones'
+        });
+    }
+    const failed = fp400Harness(() => { throw new Error('radio timeout'); });
+    await failed.request();
+    assert.equal(failed.published[0].payload.error, 'read_failed');
+    assert.equal(failed.published[0].payload.native_zones, undefined);
+});
+
+test('FP400 direct read requires a known FP400, exact route and valid command ID', async () => {
+    const h = fp400Harness(() => ({zones: []}), 'FP1E');
+    for (const tx of [null, 123, [], 'invalid']) await h.request(tx);
+    await h.request(fp400Transaction, fp400Request + '/other');
+    await h.request(fp400Transaction, fp400Request.replace('house/', 'wrong/'));
+    assert.equal(h.resolved.length, 0);
+    assert.equal(h.published.length, 0);
+    await h.request();
+    assert.equal(h.published[0].payload.error, 'unavailable');
+    assert.equal(h.calls.length, 0);
+});
+
 test('IPSymconExtension2.js publishes Z-Stack paths in device-to-coordinator order', async () => {
     const znp = new EventEmitter();
     const ieee = '0x00124b0000000123';
@@ -458,7 +538,7 @@ for (const filename of ['IPSymconExtension.js', 'IPSymconExtension2.js']) {
             topic: 'SymconExtension/lists/response/getDevicesLight',
             payload: {list: [], transaction: 42}
         }]);
-        const expectedVersion = filename === 'IPSymconExtension2.js' ? /Version: 6\.13\r?\n/ : /Version: 6\.10\r?\n/;
+        const expectedVersion = filename === 'IPSymconExtension2.js' ? /Version: 6\.14\r?\n/ : /Version: 6\.10\r?\n/;
         assert.match(fs.readFileSync(path.join(__dirname, '..', 'libs', filename), 'utf8'), expectedVersion);
     });
 }

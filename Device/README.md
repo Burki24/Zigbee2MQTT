@@ -443,6 +443,14 @@ Auch wenn ein Gerät denselben Wert erneut meldet, aktualisiert das Modul die zu
 
 `InstanzId` bezeichnet die Geräte- bzw. Gruppeninstanz, `VariablenID` dagegen die Statusvariable. Leseanfragen werden asynchron gesendet: Der Rückgabewert ist kein synchron gelesener Messwert; Antworten werden später per MQTT verarbeitet. `Z2M_SendGetCommand` fragt ausschließlich laut Exposes lesbare, nicht gefilterte Eigenschaften ab und liefert `false`, wenn keine vorhanden sind. `Z2M_WriteValue*` ruft die Modulaktion unter Umgehung einer benutzerdefinierten Variablenaktion auf; der Rückgabewert bestätigt nicht den physischen Gerätezustand. `Z2M_Command` und `Z2M_CommandExt` erwarten JSON-Objekte oder JSON-Arrays, keine skalaren JSON-Werte.
 
+### FP400-Gerätezonen direkt lesen <!-- omit in toc -->
+
+Mit der Symcon Extension **6.14** für Zigbee2MQTT 2.x kann ein Skript die nativen Zonen direkt am FP400 abfragen. Die Geräteinstanz benötigt die IEEE-Adresse und die Exposes für native Zonen. Das Update der Extension wird in der Bridge manuell bestätigt. **Zonen einlesen** im [Zoneneditor](../FP400ZoneEditor/README.md) verwendet weiterhin den bisherigen Leseweg.
+
+1. Lies mit `Z2M_GetFP400ZoneState($id)` den Gerätekontext. Prüfe `native` und übergib den aktuellen `scope` an `Z2M_RequestFP400ZoneCommand($id, 'read_direct', ['scope' => $state['scope']])`. Eine 24-stellige hexadezimale Auftrags-ID bestätigt den Versand. Andere Rückgabewerte wie `busy` oder `offline` bezeichnen einen Fehler.
+2. Lies den Zustand später erneut. Verwende ausschließlich `result.zones` und `result.revision`, wenn `scope` unverändert ist, `result.id` zur Auftrags-ID passt und `result.status` den Wert `direct` hat. Die Liste kann leer sein. Das Feld `zones` auf der obersten Ebene kann sich durch gewöhnliche MQTT-Meldungen ändern.
+3. Bei `unavailable`, `read_failed`, `invalid_zones` oder nach 15 Sekunden ohne Bestätigung (`unconfirmed`) liegt kein gesicherter Lesestand vor. Ältere Extensions beantworten den Auftrag nicht. Es gibt keinen automatischen Rückgriff auf den MQTT-Cache.
+
 ### RequestAction <!-- omit in toc -->  
 
    ```php

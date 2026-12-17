@@ -35,7 +35,7 @@ trait FP400ZoneDevice
 
     public function RequestFP400ZoneCommand(string $action, array $request): string
     {
-        if (!\in_array($action, ['read', 'write', 'remove'], true)) {
+        if (!\in_array($action, ['read', 'read_direct', 'write', 'remove'], true)) {
             return 'invalid';
         }
 
@@ -54,7 +54,10 @@ trait FP400ZoneDevice
 
             $zone = null;
             $zoneId = null;
-            if ($action !== 'read') {
+            if ($action === 'read_direct' && $this->GetConfiguredIEEE() === '') {
+                return 'unavailable';
+            }
+            if ($action === 'write' || $action === 'remove') {
                 if ($state['revision'] === null || ($request['revision'] ?? null) !== $state['revision']) {
                     return 'refresh';
                 }
@@ -91,14 +94,9 @@ trait FP400ZoneDevice
             return $operation ?? 'busy';
         }
 
-        [$topic, $payload] = match ($action) {
-            'read'   => ['get', self::FP400_ZONE_READ_PAYLOAD],
-            'write'  => ['set', ['native_zone' => $operation['zone']]],
-            'remove' => ['set', ['native_zone_remove' => $operation['zone_id']]]
-        };
         $context = $this->GetFP400ZoneContext();
         if (($context['native'] ?? false) && ($context['scope'] ?? '') === ($request['scope'] ?? null)
-            && $this->Command($topic, json_encode($payload, JSON_THROW_ON_ERROR))) {
+            && $this->SendFP400ZoneCommand($operation)) {
             return $operation['id'];
         }
 
@@ -124,7 +122,7 @@ trait FP400ZoneDevice
             $state = $this->ReadFP400ZoneState();
             $pending = $state['pending'] ?? null;
             if (($state['scope'] ?? null) !== $scope || !($state['native'] ?? false)
-                || $pending === null || $pending['id'] !== $commandID || $pending['action'] === 'read'
+                || $pending === null || $pending['id'] !== $commandID || !\in_array($pending['action'], ['write', 'remove'], true)
                 || ($pending['readBackRequested'] ?? false)
                 || $pending['deadline'] - microtime(true) > self::FP400_ZONE_TIMEOUT - self::FP400_ZONE_READ_BACK_DELAY
                 || !$this->HasActiveParent()
@@ -145,19 +143,9 @@ trait FP400ZoneDevice
 
     protected function HandleNativeZonesReport(mixed $report, bool $retained): void
     {
-        if ($retained || !\is_array($report) || !array_is_list($report) || \count($report) > 8) {
+        if ($retained || ($zones = $this->NormalizeFP400Zones($report, false)) === null) {
             return;
         }
-        $zones = [];
-        foreach ($report as $entry) {
-            $zone = \is_array($entry) ? $this->NormalizeFP400Zone($entry) : null;
-            if ($zone === null || isset($zones[$zone['zone_id']])) {
-                return;
-            }
-            $zones[$zone['zone_id']] = $zone;
-        }
-        ksort($zones);
-        $zones = array_values($zones);
 
         $this->WithFP400ZoneLock(function () use ($zones): void
         {
@@ -167,6 +155,9 @@ trait FP400ZoneDevice
             }
 
             $pending = $state['pending'];
+            if (($pending['action'] ?? null) === 'read_direct') {
+                return;
+            }
             $previous = $state;
             if ($pending === null && $state['revision'] === null && $state['result']['status'] === 'unconfirmed') {
                 // Cached MQTT fields can reappear with unrelated device reports after a timeout.
@@ -185,6 +176,75 @@ trait FP400ZoneDevice
                 $this->StoreFP400ZoneState($state);
             }
         });
+    }
+
+    private function SendFP400ZoneCommand(array $operation): bool
+    {
+        if ($operation['action'] === 'read_direct') {
+            // The async command ID also correlates the extension response. Never fall back to /get.
+            $ieee = $this->GetConfiguredIEEE();
+            return $ieee !== '' && $this->SendData(
+                self::SYMCON_EXTENSION_REQUEST . self::FP400_ZONE_QUERY . $ieee,
+                ['transaction' => $operation['id']],
+                0
+            ) === true;
+        }
+        [$topic, $payload] = match ($operation['action']) {
+            'read'   => ['get', self::FP400_ZONE_READ_PAYLOAD],
+            'write'  => ['set', ['native_zone' => $operation['zone']]],
+            'remove' => ['set', ['native_zone_remove' => $operation['zone_id']]]
+        };
+        return $this->Command($topic, json_encode($payload, JSON_THROW_ON_ERROR));
+    }
+
+    private function ReceiveDirectFP400Zones(array $reply): void
+    {
+        $this->WithFP400ZoneLock(function () use ($reply): void
+        {
+            $state = $this->ReadFP400ZoneState();
+            $pending = $state['pending'] ?? null;
+            if (($pending['action'] ?? '') !== 'read_direct' || ($reply['transaction'] ?? null) !== $pending['id']
+                || ($reply['ieee_address'] ?? null) !== $this->GetConfiguredIEEE()) {
+                return;
+            }
+
+            $state['pending'] = null;
+            $zones = ($reply['status'] ?? '') === 'ok' ? $this->NormalizeFP400Zones($reply['native_zones'] ?? null, true) : null;
+            if ($zones === null) {
+                $error = $reply['error'] ?? null;
+                $state['result'] = [
+                    'id'     => $pending['id'],
+                    'status' => \in_array($error, ['unavailable', 'read_failed'], true) ? $error : 'invalid_zones'
+                ];
+                $state['revision'] = null;
+            } else {
+                $state['zones'] = $zones;
+                $state['revision'] = hash('sha256', json_encode($zones, JSON_THROW_ON_ERROR));
+                // Later ordinary MQTT reports may update the display, never the correlated snapshot.
+                $state['result'] = ['id' => $pending['id'], 'status' => 'direct', 'zones' => $zones, 'revision' => $state['revision']];
+            }
+            $this->StoreFP400ZoneState($state);
+        });
+    }
+
+    private function NormalizeFP400Zones(mixed $report, bool $direct): ?array
+    {
+        if (!\is_array($report) || !array_is_list($report) || \count($report) > 8) {
+            return null;
+        }
+        $zones = [];
+        foreach ($report as $entry) {
+            if ($direct && $entry instanceof \stdClass) {
+                $entry = (array) $entry;
+            }
+            $zone = \is_array($entry) ? $this->NormalizeFP400Zone($entry) : null;
+            if ($zone === null || isset($zones[$zone['zone_id']]) || ($direct && $zone['mask_hex'] === str_repeat('0', 80))) {
+                return null;
+            }
+            $zones[$zone['zone_id']] = $zone;
+        }
+        ksort($zones);
+        return array_values($zones);
     }
 
     private function GetFP400ZoneContext(): array
