@@ -72,6 +72,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
 
         // Führe parent::ApplyChanges zuerst aus
         parent::ApplyChanges();
+        $this->SynchronizeFP400ListContext();
         $this->SynchronizeDeviceAvailability();
         $this->WithRoutingTableLock(fn () => $this->ClearRoutingTableRefresh());
         $this->MigratePersistedDeviceIconToCache();
@@ -97,9 +98,13 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
         }
         switch ($Message) {
             case FM_CONNECT:
+                $this->SynchronizeFP400ListContext();
                 $this->SynchronizeDeviceAvailability();
                 return;
             case IM_CHANGEATTRIBUTE:
+                if (\in_array($Data[0] ?? null, ['Model', 'IEEE', self::ATTRIBUTE_EXPOSES], true)) {
+                    $this->SynchronizeFP400ListContext();
+                }
                 if (($Data[0] == 'IEEE') && (!empty($Data[1])) && ($this->GetStatus() == IS_CREATING)) {
                     $this->UpdateDeviceInfo();
                 }

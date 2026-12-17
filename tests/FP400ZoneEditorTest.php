@@ -82,6 +82,11 @@ class FP400SoftwareDevice extends Zigbee2MQTTDevice
     public array $writes = [];
     public int $tileChecks = 0;
 
+    public function listState(string $path = 'native_zones'): ?array
+    {
+        return $this->GetDynamicListState($path);
+    }
+
     public function GetFP400ZoneState(): array
     {
         $state = parent::GetFP400ZoneState();
@@ -1107,6 +1112,213 @@ class FP400ZoneEditorTest extends TestCase
         $this->assertCount(2, $this->gateway->publications);
     }
 
+    public function testDynamicListTracksOnlySupportedListsAndKeepsMqttPositionsSeparate(): void
+    {
+        $this->assertNull($this->device->listState('samples'));
+        $initial = $this->device->listState();
+        $this->assertFalse($initial['valid']);
+        $this->assertNull($initial['confirmedAt']);
+        $this->assertNull($initial['mqttSlots']);
+        $this->assertSame(array_fill(1, 8, 'unknown'), $initial['presence']);
+
+        $a = ['zone_id' => 2, 'mask_hex' => str_repeat('aa', 40), 'enabled' => true];
+        $b = ['zone_id' => 7, 'mask_hex' => str_repeat('bb', 40), 'enabled' => false];
+        $this->report([$b, $a]);
+        $reported = $this->device->listState();
+        $this->assertSame('mqtt', $reported['source']);
+        $this->assertFalse($reported['valid']);
+        $this->assertSame([7, 2], array_column($reported['mqttSlots'], 'id'));
+        $this->assertSame(['zone_id', 'mask_hex', 'enabled'], $reported['mqttSlots'][0]['fields']);
+        $this->assertSame([2, 7], $reported['ids']);
+        $this->assertSame('unknown', $reported['presence'][2]);
+        $this->assertStringNotContainsString($b['mask_hex'], json_encode($reported));
+        $this->assertArrayNotHasKey('listState', $this->device->GetFP400ZoneState());
+
+        $this->confirmList([$a, $b]);
+        $confirmed = $this->device->listState();
+        $this->assertTrue($confirmed['valid']);
+        $this->assertSame('direct', $confirmed['source']);
+        $this->assertGreaterThan(0, $confirmed['confirmedAt']);
+        $this->assertTrue($confirmed['mqttMatches']);
+        $this->assertSame('present', $confirmed['presence'][7]);
+        $this->assertSame('absent', $confirmed['presence'][1]);
+        $this->assertSame($reported['mqttSlots'], $confirmed['mqttSlots']);
+
+        $this->report([$a, $b]);
+        $reordered = $this->device->listState();
+        $this->assertSame([2, 7], array_column($reordered['mqttSlots'], 'id'));
+        $this->assertTrue($reordered['valid']);
+        $this->assertSame($confirmed['confirmedAt'], $reordered['confirmedAt']);
+        $this->assertSame($confirmed['presence'], $reordered['presence']);
+    }
+
+    public function testDynamicListConflictingCacheCannotReconfirmAPreviousRevision(): void
+    {
+        $zone = ['zone_id' => 5, 'mask_hex' => str_repeat('55', 40), 'enabled' => false];
+        $this->confirmList([$zone]);
+        $confirmed = $this->device->listState();
+        $this->assertNull($confirmed['mqttSlots']);
+        $this->assertFalse($confirmed['mqttMatches']);
+        $this->publishReport(['linkquality' => 91]);
+        $this->report([], true);
+        $this->publishReport(['native_zones' => (object) []]);
+        $this->publishReport(['native_zones' => null]);
+        $this->report([['zone_id' => 5, 'enabled' => false]]);
+        $this->assertSame($confirmed, $this->device->listState());
+
+        $this->report([]);
+        $empty = $this->device->listState();
+        $this->assertFalse($empty['valid']);
+        $this->assertSame([], $empty['mqttSlots']);
+        $this->assertSame('unknown', $empty['presence'][5]);
+        $this->report([$zone]);
+        $this->assertFalse($this->device->listState()['valid']);
+        $this->assertSame('direct', $this->device->GetFP400ZoneState()['result']['status']);
+
+        $this->device->writes = [];
+        $this->confirmList([]);
+        $cleared = $this->device->listState();
+        $this->assertTrue($cleared['valid']);
+        $this->assertSame([], $cleared['ids']);
+        $this->assertSame(array_fill(1, 8, 'absent'), $cleared['presence']);
+        $this->assertFalse($cleared['mqttMatches']);
+        $this->assertSame([5], array_column($cleared['mqttSlots'], 'id'));
+        $this->assertSame([$zone], $this->device->lastPayload['native_zones']);
+        $this->assertSame([], $this->device->writes);
+    }
+
+    public function testDynamicListTracksRemovalAndReturnByZoneIDRatherThanPosition(): void
+    {
+        $first = ['zone_id' => 2, 'mask_hex' => str_repeat('ba', 40), 'enabled' => true];
+        $second = ['zone_id' => 5, 'mask_hex' => str_repeat('cd', 40), 'enabled' => false];
+        $this->report([$first, $second]);
+        $this->confirmList([$first, $second]);
+        $this->report([$second]);
+        $this->assertSame('unknown', $this->device->listState()['presence'][2]);
+        $this->confirmList([$second]);
+        $short = $this->device->listState();
+        $this->assertSame('absent', $short['presence'][2]);
+        $this->assertSame('present', $short['presence'][5]);
+        $this->assertSame([5], array_column($short['mqttSlots'], 'id'));
+        $this->assertTrue($short['mqttMatches']);
+
+        $this->confirmList([$second, $first]);
+        $returned = $this->device->listState();
+        $this->assertSame('present', $returned['presence'][2]);
+        $this->assertFalse($returned['mqttMatches']);
+        $this->assertSame($short['mqttSlots'], $returned['mqttSlots']);
+        $this->report([$second, $first]);
+        $this->assertTrue($this->device->listState()['mqttMatches']);
+        $this->assertSame([5, 2], array_column($this->device->listState()['mqttSlots'], 'id'));
+    }
+
+    public function testDynamicListTracksFieldRemovalAndDetectsChangedContentsAtEqualLength(): void
+    {
+        $zone = ['zone_id' => 4, 'mask_hex' => str_repeat('ac', 40), 'enabled' => false];
+        $this->report([$zone + ['optional' => 'previous']]);
+        $this->assertContains('optional', $this->device->listState()['mqttSlots'][0]['fields']);
+        $this->confirmList([$zone]);
+        $this->report([$zone]);
+        $state = $this->device->listState();
+        $this->assertNotContains('optional', $state['mqttSlots'][0]['fields']);
+        $this->assertTrue($state['valid']);
+        $this->assertSame('previous', GetValue(IPS_GetObjectIDByIdent('native_zones__0__optional', $this->deviceID)));
+
+        $this->report([['mask_hex' => str_repeat('ca', 40)] + $zone]);
+        $this->assertFalse($this->device->listState()['valid']);
+        $this->confirmList([$zone]);
+        $this->assertFalse($this->device->listState()['mqttMatches']);
+        $this->report([['enabled' => true] + $zone]);
+        $this->assertFalse($this->device->listState()['valid']);
+    }
+
+    public function testDynamicListReadFailureAndUnconfirmedRemovalNeverProveAbsence(): void
+    {
+        $zone = ['zone_id' => 6, 'mask_hex' => str_repeat('ab', 40), 'enabled' => false];
+        $this->confirmList([$zone]);
+        $state = $this->device->GetFP400ZoneState();
+        $this->device->RequestFP400ZoneCommand('remove', [
+            'scope' => $state['scope'], 'revision' => $state['revision'], 'zone_id' => 6
+        ]);
+        $this->assertFalse($this->device->listState()['valid']);
+        $this->report([]);
+        $this->assertSame('reported', $this->device->GetFP400ZoneState()['result']['status']);
+        $this->assertSame('unknown', $this->device->listState()['presence'][6]);
+
+        $this->confirmList([$zone]);
+        $confirmed = $this->device->listState();
+        $id = $this->requestDirectRead();
+        $this->report([]);
+        $this->publishReport(['transaction' => 'other', 'ieee_address' => self::IEEE, 'status' => 'ok', 'native_zones' => []], self::DIRECT_RESPONSE);
+        $this->assertSame($confirmed, $this->device->listState());
+        $this->publishReport(['transaction' => $id, 'ieee_address' => self::IEEE, 'error' => 'read_failed'], self::DIRECT_RESPONSE);
+        $failed = $this->device->listState();
+        $this->assertFalse($failed['valid']);
+        $this->assertSame('unknown', $failed['presence'][6]);
+        $this->assertSame([6], $failed['ids']);
+        $this->assertSame($confirmed['confirmedAt'], $failed['confirmedAt']);
+    }
+
+    public function testDynamicListNeverReusesConfirmationAcrossDeviceChangesOrLegacyBuffers(): void
+    {
+        $this->confirmList([]);
+        $before = $this->device->listState();
+        IPS_ApplyChanges($this->deviceID);
+        $this->assertSame($before, $this->device->listState());
+
+        IPS_SetProperty($this->deviceID, 'MQTTTopic', 'Hall/Replacement');
+        IPS_ApplyChanges($this->deviceID);
+        $this->assertNotSame($before['scope'], $this->device->listState()['scope']);
+        $this->assertFalse($this->device->listState()['valid']);
+        IPS_SetProperty($this->deviceID, 'MQTTTopic', 'Hall/FP400');
+        IPS_ApplyChanges($this->deviceID);
+        $this->assertFalse($this->device->listState()['valid']);
+
+        $this->confirmList([]);
+        $legacy = $this->device->GetFP400ZoneState();
+        $set = new ReflectionMethod($this->device, 'SetBuffer');
+        $set->invoke($this->device, 'FP400ZoneState', json_encode($legacy, JSON_THROW_ON_ERROR));
+        $this->assertFalse($this->device->listState()['valid']);
+        $this->assertNull($this->device->listState()['confirmedAt']);
+        $set->invoke($this->device, 'FP400ZoneState', '');
+        $this->assertSame(array_fill(1, 8, 'unknown'), $this->device->listState()['presence']);
+    }
+
+    public function testDynamicListTimeoutKeepsTheLastIDsWithoutTrustingLateReplies(): void
+    {
+        $zone = ['zone_id' => 8, 'mask_hex' => str_repeat('88', 40), 'enabled' => true];
+        $this->confirmList([$zone]);
+        $id = $this->requestDirectRead();
+        $raw = (new ReflectionMethod($this->device, 'GetBuffer'))->invoke($this->device, 'FP400ZoneState');
+        $pending = json_decode($raw, true, flags: JSON_THROW_ON_ERROR);
+        $pending['pending']['deadline'] = 1;
+        (new ReflectionMethod($this->device, 'SetBuffer'))->invoke($this->device, 'FP400ZoneState', json_encode($pending));
+        $expired = $this->device->listState();
+        $this->assertFalse($expired['valid']);
+        $this->assertSame([8], $expired['ids']);
+        $this->assertSame('unknown', $expired['presence'][8]);
+        $this->publishReport(['transaction' => $id, 'ieee_address' => self::IEEE, 'status' => 'ok', 'native_zones' => []], self::DIRECT_RESPONSE);
+        $this->assertSame($expired, $this->device->listState());
+        $this->confirmList([]);
+        $this->assertSame('absent', $this->device->listState()['presence'][8]);
+    }
+
+    public function testDynamicListRequiresNativeSupportAndConfiguredIdentityForConfirmation(): void
+    {
+        $this->confirmList([]);
+        IPS_SetProperty($this->deviceID, 'IEEE', '');
+        IPS_ApplyChanges($this->deviceID);
+        $this->assertFalse($this->device->listState()['valid']);
+        $this->report([]);
+        $this->assertSame('mqtt', $this->device->listState()['source']);
+        IPS_ApplyChanges($this->deviceID);
+        $this->assertSame([], $this->device->listState()['mqttSlots']);
+
+        $this->enableSoftwareZones();
+        $this->assertNull($this->device->listState());
+        $this->assertNull($this->device->listState('software_zones'));
+    }
+
     public function testNativeListShrinkPreservesAllSixOmittedVariablesWithoutWritingThem(): void
     {
         $zones = [];
@@ -1253,6 +1465,7 @@ class FP400ZoneEditorTest extends TestCase
     public function testOtherModelsKeepTheirOwnNativeZonesPayload(): void
     {
         (new ReflectionMethod($this->device, 'WriteAttributeString'))->invoke($this->device, 'Model', 'Other');
+        $this->assertNull($this->device->listState());
         $payload = ['native_zones' => ['custom' => true]];
         $this->publishReport($payload);
         $this->assertSame($payload, $this->device->latestPayload);
@@ -1834,6 +2047,16 @@ class FP400ZoneEditorTest extends TestCase
         (new ReflectionMethod($this->device, 'WriteAttributeString'))->invoke($this->device, 'Model', 'Other');
         $this->assertContains('occupancy_1', $publish($p));
         $this->assertContains('occupancy_1', $publish($p));
+    }
+
+    private function confirmList(array $zones): void
+    {
+        $this->publishReport([
+            'transaction'  => $this->requestDirectRead(),
+            'ieee_address' => self::IEEE,
+            'status'       => 'ok',
+            'native_zones' => $zones
+        ], self::DIRECT_RESPONSE);
     }
 
     private function restoreSelection(array $data, array $zones, array $selection): array

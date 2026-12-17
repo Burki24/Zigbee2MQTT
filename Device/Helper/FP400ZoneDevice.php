@@ -22,6 +22,7 @@ trait FP400ZoneDevice
         if ($state === []) {
             return [];
         }
+        unset($state['listState']);
         $payload = $this->lastPayload;
         $firmware = $payload['update']['installed_version'] ?? $payload['update__installed_version'] ?? null;
         $state['firmware'] = \is_int($firmware) || \is_string($firmware) ? $firmware : null;
@@ -156,17 +157,56 @@ trait FP400ZoneDevice
             && $this->Command('get', json_encode(self::FP400_ZONE_READ_PAYLOAD, JSON_THROW_ON_ERROR));
     }
 
+    /**
+     * Only explicitly supported complete lists have membership semantics.
+     * IDs describe the latest accepted list. Only a verified list proves presence
+     * or absence. MQTT slots describe the positional variables, even after a
+     * direct read, which never writes those variables.
+     */
+    protected function GetDynamicListState(string $path): ?array
+    {
+        if ($path !== 'native_zones') {
+            return null;
+        }
+        $state = $this->WithFP400ZoneLock(fn (): array => $this->ReadFP400ZoneState());
+        if (!($state['native'] ?? false)) {
+            return null;
+        }
+
+        $list = $state['listState'] ?? [];
+        $valid = ($list['valid'] ?? false) && isset($list['confirmedAt'], $state['revision']);
+        $ids = array_column($state['zones'] ?? [], 'zone_id');
+        $presence = array_fill(1, 8, $valid ? 'absent' : 'unknown');
+        if ($valid) {
+            foreach ($ids as $id) {
+                $presence[$id] = 'present';
+            }
+        }
+        return [
+            'path'        => $path,
+            'scope'       => $state['scope'],
+            'source'      => $list['source'] ?? null,
+            'valid'       => $valid,
+            'confirmedAt' => $list['confirmedAt'] ?? null,
+            'ids'         => $ids,
+            'presence'    => $presence,
+            'mqttSlots'   => $list['mqttSlots'] ?? null,
+            'mqttMatches' => $valid && ($list['mqttRevision'] ?? null) === $state['revision']
+        ];
+    }
+
     protected function AcceptNativeZonesReport(string $rawPayload, bool $retained): bool
     {
         if ($this->ReadAttributeString('Model') !== 'FP400') {
             return true;
         }
         // Associative JSON decoding loses the distinction between [] and {} (also {"0": ...}).
-        $zones = $retained ? null : $this->NormalizeFP400Zones(json_decode($rawPayload)->native_zones ?? null);
+        $entries = $retained ? null : (json_decode($rawPayload)->native_zones ?? null);
+        $zones = $this->NormalizeFP400Zones($entries);
         if ($zones === null) {
             return false;
         }
-        return $this->WithFP400ZoneLock(function () use ($zones): bool
+        return $this->WithFP400ZoneLock(function () use ($zones, $entries): bool
         {
             $state = $this->ReadFP400ZoneState();
             if ($state === [] || !$state['native']) {
@@ -196,8 +236,7 @@ trait FP400ZoneDevice
                     return false;
                 }
             }
-            $state['zones'] = $zones;
-            $state['revision'] = hash('sha256', json_encode($zones, JSON_THROW_ON_ERROR));
+            $this->UpdateFP400ZoneList($state, $zones, $entries);
 
             if ($pending !== null) {
                 $state['pending'] = null;
@@ -208,6 +247,30 @@ trait FP400ZoneDevice
             }
             return true;
         }) === true;
+    }
+
+    /** Called under the zone lock. Keep metadata in the same volatile buffer as the list. */
+    private function UpdateFP400ZoneList(array &$state, array $zones, ?array $mqttEntries): void
+    {
+        $revision = hash('sha256', json_encode($zones, JSON_THROW_ON_ERROR));
+        $list = $state['listState'] ?? [];
+        if ($mqttEntries === null) {
+            $list['source'] = 'direct';
+            $list['valid'] = true;
+            $list['confirmedAt'] = time();
+        } else {
+            $list['source'] = 'mqtt';
+            // Once contradicted, even a replay of the original report cannot restore trust.
+            $list['valid'] = ($list['valid'] ?? false) && $revision === $state['revision'];
+            $list['mqttRevision'] = $revision;
+            $list['mqttSlots'] = array_map(static fn (\stdClass $entry): array => [
+                'id'     => $entry->zone_id,
+                'fields' => array_keys((array) $entry)
+            ], $mqttEntries);
+        }
+        $state['listState'] = $list;
+        $state['zones'] = $zones;
+        $state['revision'] = $revision;
     }
 
     private function SendFP400ZoneCommand(array $operation): bool
@@ -251,8 +314,7 @@ trait FP400ZoneDevice
                 ];
                 $state['revision'] = null;
             } else {
-                $state['zones'] = $zones;
-                $state['revision'] = hash('sha256', json_encode($zones, JSON_THROW_ON_ERROR));
+                $this->UpdateFP400ZoneList($state, $zones, null);
                 // Later ordinary MQTT reports may update the display, never the correlated snapshot.
                 $state['result'] = ['id' => $pending['id'], 'status' => 'direct', 'zones' => $zones, 'revision' => $state['revision']];
             }
@@ -302,6 +364,26 @@ trait FP400ZoneDevice
         ];
     }
 
+    /** A change away from and back to the same device must not revive an old confirmation. */
+    private function SynchronizeFP400ListContext(): void
+    {
+        if ($this->GetBuffer(self::FP400_ZONE_BUFFER) === '') {
+            return;
+        }
+        $this->WithFP400ZoneLock(function (): void
+        {
+            $state = json_decode($this->GetBuffer(self::FP400_ZONE_BUFFER), true);
+            $context = $this->GetFP400ZoneContext();
+            if (!($context['native'] ?? false) || ($state['scope'] ?? null) !== $context['scope']) {
+                $this->SetBuffer(self::FP400_ZONE_BUFFER, '');
+            } elseif ($this->GetConfiguredIEEE() === '' && isset($state['listState']['confirmedAt'])) {
+                // The legacy scope can still contain the last IEEE from the device attributes.
+                unset($state['listState']);
+                $this->StoreFP400ZoneState($state);
+            }
+        });
+    }
+
     private function ReadFP400ZoneState(): array
     {
         $context = $this->GetFP400ZoneContext();
@@ -333,6 +415,11 @@ trait FP400ZoneDevice
 
     private function StoreFP400ZoneState(array $state): void
     {
+        if (isset($state['listState']) && ($state['revision'] === null
+            || \in_array($state['pending']['action'] ?? null, ['write', 'remove'], true)
+            || ($state['result']['status'] ?? '') === 'send_failed')) {
+            $state['listState']['valid'] = false;
+        }
         $this->SetBuffer(self::FP400_ZONE_BUFFER, json_encode($state, JSON_THROW_ON_ERROR));
     }
 
