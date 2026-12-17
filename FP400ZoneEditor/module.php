@@ -7,6 +7,7 @@ require_once dirname(__DIR__) . '/libs/ModuleConstants.php';
 require_once dirname(__DIR__) . '/libs/ModuleUpdateGuard.php';
 require_once __DIR__ . '/SoftwareZoneReferences.php';
 require_once __DIR__ . '/NativeZoneBackup.php';
+require_once __DIR__ . '/NativeZoneComparison.php';
 
 /**
  * Presents the FP400's native and software zones on an optional, calibrated floor plan.
@@ -16,6 +17,7 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
     use \Zigbee2MQTT\AttributeArrayHelper;
     use \Zigbee2MQTT\Constants;
     use \Zigbee2MQTT\NativeZoneBackup;
+    use \Zigbee2MQTT\NativeZoneComparison;
 
     private const TIMER = 'CheckZoneCommand';
     private const PLAN_LIMIT = 4 * 1024 * 1024;
@@ -49,11 +51,12 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
             $theme = file_get_contents(dirname(__DIR__) . '/libs/Visualization/tiles/theme_support.html');
             $state = $this->BuildEditorState($this->ReadDeviceZoneState(), '', true);
             return strtr($template, [
-                '__FP400_THEME__'   => $theme,
-                '__FP400_STATE__'   => json_encode($state, self::JSON),
-                '__FP400_GRID__'    => $grid,
-                '__FP400_BACKUPS__' => file_get_contents(__DIR__ . '/backupManager.js'),
-                '__FP400_EDITOR__'  => $editor
+                '__FP400_THEME__'      => $theme,
+                '__FP400_STATE__'      => json_encode($state, self::JSON),
+                '__FP400_GRID__'       => $grid,
+                '__FP400_COMPARISON__' => file_get_contents(__DIR__ . '/zoneComparison.js'),
+                '__FP400_BACKUPS__'    => file_get_contents(__DIR__ . '/backupManager.js'),
+                '__FP400_EDITOR__'     => $editor
             ]);
         }, '');
     }
@@ -222,6 +225,7 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
     {
         $local = json_decode($this->GetBuffer('ZoneCommand'), true);
         $result = $device['result'] ?? [];
+        $comparison = null;
         $status = '';
         if (\is_array($local)) {
             if ($local['scope'] !== ($device['scope'] ?? null)) {
@@ -237,6 +241,9 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
                 $status = 'unconfirmed';
             }
             if ($status !== '') {
+                if ($local['command'] === 'compare') {
+                    $comparison = $local['target'];
+                }
                 $this->SetBuffer('ZoneCommand', '');
                 $local = null;
             }
@@ -247,7 +254,11 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
             $this->SetTimerInterval(self::TIMER, 0);
         }
         if ($publish) {
-            $this->PublishEditorState($device, $status);
+            $this->PublishEditorState($device, $comparison !== null && $status === 'direct' ? '' : $status);
+        }
+        if ($comparison !== null) {
+            $reply = $status === 'direct' ? $this->FinishNativeZoneComparison($device, $comparison) : ['status' => $status];
+            $this->PublishBackupResponse($device, $comparison, $reply);
         }
     }
 

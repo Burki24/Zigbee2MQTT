@@ -11,6 +11,7 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## 7.0 gegenüber dev_V6
 
+- Der FP400-Zoneneditor vergleicht eine Sicherung mit den direkt ausgelesenen Gerätezonen. Er zeigt fehlende und zusätzliche Zonen, geänderte Namen und Aktivierungszustände sowie Maskenunterschiede im Raster an.
 - Der FP400-Zoneneditor zeigt vorhandene Sicherungen an. Du kannst sie als JSON exportieren, nach Prüfung importieren und einzeln nach Bestätigung löschen. Der Import verändert keine Sensorzonen.
 - Im FP400-Zoneneditor kannst du Gerätezonen mit der Symcon Extension ab 6.14 direkt vom Sensor lesen, prüfen und mit Namen und Kommentar als separate JSON-Dateien in Symcon sichern.
 - Der FP400-Zoneneditor verwirft fehlerhafte Zonenlisten vollständig. Speichern und Löschen werden erst bestätigt, wenn auch alle übrigen Gerätezonen dem erwarteten Stand entsprechen.

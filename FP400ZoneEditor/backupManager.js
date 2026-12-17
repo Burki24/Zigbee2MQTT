@@ -6,6 +6,7 @@ function createBackupManager(element, text, scope, redraw, zoneSummary) {
     const list = element('backupList');
     const notice = element('backupFileStatus');
     const file = element('backupFile');
+    const comparison = createZoneComparison(element, text);
     const messages = {
         backup_invalid: 'Invalid FP400 backup. Check the format, zone data and checksum.',
         backup_expired: 'The import preview expired. Select the file again.',
@@ -16,6 +17,11 @@ function createBackupManager(element, text, scope, redraw, zoneSummary) {
         backup_deleted: 'Backup deleted.',
         backup_imported: 'Backup imported. The sensor is unchanged.',
         busy: 'Another zone command is in progress.',
+        unconfirmed: 'No direct response. Check the FP400 and Symcon Extension 6.14 or later.',
+        read_failed: 'Direct read failed. Check the sensor and Symcon Extension 6.14 or later.',
+        invalid_zones: 'The FP400 returned an invalid zone list.',
+        offline: 'The MQTT connection is offline.',
+        send_failed: 'The MQTT command could not be sent.',
         unavailable: 'The configured FP400 is unavailable.'
     };
     let page = 1;
@@ -30,7 +36,9 @@ function createBackupManager(element, text, scope, redraw, zoneSummary) {
         // Symcon pushes replies to all open tiles. Only the requesting tile may download a file.
         const requestId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
         pending = {action, requestId, id: fields.id};
-        if (action !== 'ListNativeZoneBackups') {
+        if (action === 'CompareNativeZoneBackup') {
+            notice.textContent = text('Reading zones directly from the FP400…');
+        } else if (action !== 'ListNativeZoneBackups') {
             notice.textContent = text(action === 'PreviewNativeZoneImport' ? 'Checking file…' : 'Processing request…');
         }
         timer = window.setTimeout(failed, 20000);
@@ -44,9 +52,10 @@ function createBackupManager(element, text, scope, redraw, zoneSummary) {
 
     function failed() {
         window.clearTimeout(timer);
+        const comparing = pending?.action === 'CompareNativeZoneBackup';
         pending = null;
         review = null;
-        notice.textContent = text('No confirmation received. Refresh the list before trying again.');
+        notice.textContent = text(comparing ? messages.unconfirmed : 'No confirmation received. Refresh the list before trying again.');
         redraw();
     }
 
@@ -88,8 +97,13 @@ function createBackupManager(element, text, scope, redraw, zoneSummary) {
         element('backupPage').textContent = page + ' / ' + pages;
     }
 
-    function render(locked, creating) {
+    function render(locked, creating, dirty) {
         const busy = locked || Boolean(pending);
+        const comparing = review?.kind === 'compare';
+        element('compareBackup').disabled = busy || !selection?.valid || dirty;
+        element('comparison').hidden = !comparing;
+        element('repeatComparison').disabled = busy || dirty;
+        dialog.dataset.comparing = String(comparing);
         const importing = review?.kind === 'import';
         const deleting = review?.kind === 'delete';
         element('backupLibrary').hidden = creating || Boolean(review);
@@ -102,7 +116,7 @@ function createBackupManager(element, text, scope, redraw, zoneSummary) {
         element('deleteBackup').disabled = busy || !selection?.digest;
         element('importBackup').hidden = creating || Boolean(review);
         element('importBackup').disabled = busy;
-        element('backupReview').hidden = !review;
+        element('backupReview').hidden = !importing && !deleting;
         element('importReview').hidden = !importing;
         element('deleteReview').hidden = !deleting;
         element('cancelBackupReview').disabled = busy;
@@ -132,9 +146,14 @@ function createBackupManager(element, text, scope, redraw, zoneSummary) {
     function receive(data) {
         if (!dialog.open || !pending || data.requestId !== pending.requestId) return;
         const {action, id} = pending;
+        if (data.status === 'comparison_pending' && action === 'CompareNativeZoneBackup') return;
         window.clearTimeout(timer);
         pending = null;
-        if (data.status === 'backup_list') {
+        if (data.status === 'comparison_ready' && action === 'CompareNativeZoneBackup') {
+            review = {kind: 'compare'};
+            notice.textContent = '';
+            comparison.show(data.comparison);
+        } else if (data.status === 'backup_list') {
             showList(data);
         } else if (data.status === 'export_ready' && action === 'ExportNativeZoneBackup') {
             try {
@@ -160,9 +179,24 @@ function createBackupManager(element, text, scope, redraw, zoneSummary) {
             }
         }
         redraw();
+        if (review?.kind === 'compare') {
+            dialog.scrollTop = 0;
+            element('comparisonHeading').focus();
+        }
     }
 
     const target = row => ({id: row.id, digest: row.digest});
+    function compare() {
+        review = null;
+        send('CompareNativeZoneBackup', target(selection));
+    }
+    element('compareBackup').addEventListener('click', compare);
+    element('repeatComparison').addEventListener('click', compare);
+    element('backToBackups').addEventListener('click', () => {
+        review = null;
+        redraw();
+        element('compareBackup').focus();
+    });
     element('previousBackups').addEventListener('click', () => refresh(page - 1));
     element('nextBackups').addEventListener('click', () => refresh(page + 1));
     element('refreshBackups').addEventListener('click', () => {

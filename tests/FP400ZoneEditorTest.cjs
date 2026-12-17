@@ -4,7 +4,7 @@ const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const {runInNewContext} = require('node:vm');
 
-const source = ['grid.js', 'backupManager.js', 'editor.js'].map(file =>
+const source = ['grid.js', 'zoneComparison.js', 'backupManager.js', 'editor.js'].map(file =>
     readFileSync(join(__dirname, '../FP400ZoneEditor', file), 'utf8')).join('\n');
 
 function openEditor(software = null) {
@@ -65,6 +65,85 @@ function openEditor(software = null) {
         expire: () => responseTimeout()
     };
 }
+
+test('comparison shows only the requested mask and never selects sensor-only or identical rows', () => {
+    const {openBackups, element, commands, reply, zone} = openEditor();
+    const saved = {...zone, label: '<b>Desk</b>'};
+    openBackups([{valid: true, id: 'one', digest: 'exact', created: '2026-01-01T10:00:00Z', count: 3}]);
+    assert.equal(element('compareBackup').disabled, true);
+    const radio = element('backupList').children[0].children[0];
+    radio.checked = true;
+    radio.handlers.change();
+    element('compareBackup').click();
+    const [action, fields] = commands[0];
+    assert.equal(action, 'CompareNativeZoneBackup');
+    assert.deepEqual(fields, {scope: 'device', id: 'one', digest: 'exact', requestId: fields.requestId});
+    const data = {requestId: fields.requestId, statusMode: 'backups'};
+    reply({...data, status: 'comparison_pending'});
+    assert.equal(element('compareBackup').disabled, true);
+    const ready = {...data, status: 'comparison_ready', comparison: {
+        rows: [
+            {zone_id: 1, saved, current: {...zone, mask_hex: '40' + '00'.repeat(39)}, changes: ['mask', 'label']},
+            {zone_id: 2, saved, current: null, changes: ['missing']},
+            {zone_id: 3, saved: null, current: zone, changes: ['sensor_only']},
+            {zone_id: 4, saved, current: saved, changes: []}
+        ],
+        mountingChanges: ['direction'], mountingUnknown: ['height'], foreign: true,
+        created: '2026-01-01T10:00:00Z', checked: '2026-01-02T10:00:00Z'
+    }};
+    reply({...ready, requestId: 'other'});
+    assert.equal(element('comparison').hidden, true);
+    reply(ready);
+    assert.equal(element('comparison').hidden, false);
+    assert.match(element('comparisonWarning').textContent, /another FP400[\s\S]*Direction/);
+    assert.match(element('comparisonZone').textContent, /<b>Desk<\/b>/);
+    const rows = element('comparisonRows').children;
+    const flags = () => Array.from(rows, tr => tr.children[0].children[0].children[0].checked);
+    const cells = () => element('comparisonGrid').children;
+    assert.equal(cells().length, 320);
+    assert.equal(cells()[319].dataset.cell, 'added');
+    assert.equal(cells()[318].dataset.cell, 'removed');
+    assert.deepEqual(flags(), [false, false, false, false]);
+    element('selectMissing').click();
+    assert.deepEqual(flags(), [false, true, false, false]);
+    element('selectChanged').click();
+    assert.deepEqual(flags(), [true, true, false, false]);
+    rows[2].children[3].children[0].click();
+    assert.equal(cells()[319].dataset.cell, 'kept');
+    element('clearComparison').click();
+    assert.deepEqual(flags(), [false, false, false, false]);
+    assert.equal(commands.length, 1);
+    element('selectChanged').click();
+    element('repeatComparison').click();
+    assert.equal(element('comparison').hidden, true);
+    reply(ready);
+    assert.equal(element('comparison').hidden, true);
+    reply({...ready, requestId: commands[1][1].requestId});
+    assert.match(element('comparisonCount').textContent, /0$/);
+    element('backToBackups').click();
+    assert.equal(element('backupLibrary').hidden, false);
+    assert.equal(commands.length, 2);
+});
+
+test('comparison timeout, changed file and empty comparisons never show old rows', () => {
+    const {openBackups, element, commands, reply, expire} = openEditor();
+    openBackups([{valid: true, id: 'one', digest: 'a', created: '2026-01-01T10:00:00Z', count: 0}]);
+    const radio = element('backupList').children[0].children[0];
+    radio.checked = true;
+    radio.handlers.change();
+    element('compareBackup').click();
+    expire();
+    assert.match(element('backupFileStatus').textContent, /No direct response/);
+    element('compareBackup').click();
+    reply({statusMode: 'backups', status: 'comparison_ready', requestId: commands.at(-1)[1].requestId,
+        comparison: {rows: [], mountingChanges: [], mountingUnknown: []}});
+    assert.equal(element('comparisonLayout').hidden, true);
+    assert.match(element('comparisonSummary').textContent, /empty/);
+    element('repeatComparison').click();
+    reply({statusMode: 'backups', status: 'backup_changed', requestId: commands.at(-1)[1].requestId});
+    assert.equal(element('comparison').hidden, true);
+    assert.equal(commands.at(-1)[0], 'ListNativeZoneBackups');
+});
 
 test('backup selection, cancellation and deletion bind confirmation to one unchanged file', () => {
     const {openBackups, element, commands, reply} = openEditor();

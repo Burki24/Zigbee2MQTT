@@ -151,6 +151,49 @@
         #confirmEmptyField { margin-bottom: .75rem; }
         #backupDialog .actions { margin-top: 1rem; }
         #backupDialog button, #backups { min-height: 44px; }
+        #backupDialog[data-comparing=true] { width: min(72rem, calc(100% - 1rem)); }
+        #comparison { container: comparison / inline-size; }
+        #comparisonHeading { margin: 0; font-size: 1.15em; }
+        #comparisonMeta, #comparisonWarning { white-space: pre-line; }
+        #comparisonWarning { border-inline-start: .25rem solid #ce8b21; padding: .5rem .75rem; }
+        #comparisonUnknown { font-size: .9em; }
+        #comparison .actions { justify-content: start; margin: .55rem 0; }
+        #comparisonLayout { display: grid; gap: 1.2rem; grid-template-columns: minmax(0, 1fr); align-items: start; }
+        #comparisonTable { width: 100%; table-layout: fixed; border-collapse: collapse; }
+        #comparisonTable th, #comparisonTable td { text-align: start; padding: .4rem; border-bottom: 1px solid var(--line); }
+        #comparisonTable th:first-child { width: 5rem; }
+        #comparisonTable th:last-child { width: 31%; }
+        #comparisonTable label { display: flex; align-items: center; gap: .45rem; min-height: 44px; }
+        #comparisonTable input { width: 1.15rem; height: 1.15rem; margin: 0; }
+        #comparisonTable td { white-space: pre-line; }
+        #comparisonTable button { text-align: start; width: 100%; }
+        #comparisonTable button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--editor-accent); background: var(--editor-selection); color: CanvasText; }
+        #comparisonTable button::before { content: '▦'; margin-inline-end: .4rem; }
+        #comparisonMap { margin: 0; text-align: center; scroll-margin-block: .75rem; }
+        #comparisonMap h4 { margin: .4rem 0; }
+        #comparisonGrid { display: grid; grid-template-columns: repeat(16, 1fr); gap: 1px; margin: .6rem auto;
+            width: min(100%, 19rem); aspect-ratio: 4 / 5; grid-template-rows: repeat(20, 1fr); }
+        #comparisonGrid span, #comparisonLegend i { display: grid; place-items: center; font: bold .8rem/1 sans-serif; color: white; }
+        #comparisonLegend { list-style: none; text-align: start; padding: 0; margin: .75rem auto; max-width: 22rem; }
+        #comparisonLegend li { display: flex; gap: .5rem; margin-block: .35rem; align-items: center; }
+        #comparisonLegend i { width: 1.15rem; height: 1.15rem; flex-shrink: 0; }
+        #comparison [data-cell=both] { background: #197447; }
+        #comparison [data-cell=added] { background: #1468c4; }
+        #comparison [data-cell=removed] { background: #b9353d; }
+        #comparison [data-cell=empty] { background: #bec5cc; }
+        #comparison [data-cell=kept] { background: #526170; }
+        @container comparison (min-width: 53rem) {
+            #comparisonLayout { grid-template-columns: minmax(0, 1fr) 20rem; }
+            #comparisonMap { position: sticky; top: 0; }
+        }
+        @container comparison (max-width: 34rem) {
+            #comparisonTable thead { display: none; }
+            #comparisonTable, #comparisonRows { display: block; }
+            #comparisonTable tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--line); }
+            #comparisonTable th:first-child, #comparisonTable td:last-child { grid-column: 1 / -1; width: auto; }
+            #comparisonTable td, #comparisonTable th { border: 0; }
+            #comparisonTable td[data-heading]::before { content: attr(data-heading); display: block; font-weight: bold; margin-bottom: .3rem; }
+        }
         #removalReferences { display: grid; gap: .55rem; margin: .55rem 0; padding-inline-start: 1.2rem; }
         #removalReferences span { display: block; font-size: .9em; }
         #removalCoverage { font-size: .9em; }
@@ -304,8 +347,48 @@
                 </div>
                 <div class="actions">
                     <button type="button" id="refreshBackups" data-label="Refresh list"></button>
+                    <button type="button" id="compareBackup" data-label="Compare"></button>
                     <button type="button" id="exportBackup" data-label="Export JSON"></button>
                     <button type="button" id="deleteBackup" data-label="Delete backup"></button>
+                </div>
+            </section>
+            <section id="comparison" aria-labelledby="comparisonHeading" hidden>
+                <h3 id="comparisonHeading" tabindex="-1" data-label="Compare backup with sensor"></h3>
+                <p id="comparisonMeta"></p>
+                <p id="comparisonWarning" hidden></p>
+                <p id="comparisonUnknown" hidden></p>
+                <div class="actions">
+                    <button type="button" id="backToBackups" data-label="Back to backups"></button>
+                    <button type="button" id="repeatComparison" data-label="Compare again"></button>
+                </div>
+                <p id="comparisonSummary" role="status"></p>
+                <div id="comparisonLayout">
+                    <div>
+                        <p data-label="Choose a result to inspect its mask. Checkboxes only mark zones in this view."></p>
+                        <div class="actions">
+                            <button type="button" id="selectMissing" data-label="Select missing zones"></button>
+                            <button type="button" id="selectChanged" data-label="Select all differences"></button>
+                            <button type="button" id="clearComparison" data-label="Clear selection"></button>
+                            <span id="comparisonCount" role="status"></span>
+                        </div>
+                        <table id="comparisonTable" aria-labelledby="comparisonHeading">
+                            <thead><tr>
+                                <th scope="col" data-label="Zone"></th>
+                                <th scope="col" data-label="Backup"></th>
+                                <th scope="col" data-label="Sensor"></th>
+                                <th scope="col" data-label="Result"></th>
+                            </tr></thead>
+                            <tbody id="comparisonRows"></tbody>
+                        </table>
+                        <p data-label="Current names come from this editor. The sensor stores masks and enabled states."></p>
+                    </div>
+                    <figure id="comparisonMap" tabindex="-1" aria-labelledby="comparisonZone">
+                        <h4 id="comparisonZone"></h4>
+                        <div id="comparisonGrid" aria-hidden="true"></div>
+                        <figcaption data-label="FP400 ↑ · 8 m × 10 m · 50 cm per cell"></figcaption>
+                        <ul id="comparisonLegend" aria-live="polite"></ul>
+                        <button type="button" id="backToZones" data-label="Back to zone list"></button>
+                    </figure>
                 </div>
             </section>
             <div id="backupReview" hidden>
@@ -363,6 +446,7 @@
     </main>
     <script id="initialState" type="application/json">__FP400_STATE__</script>
     <script>__FP400_GRID__</script>
+    <script>__FP400_COMPARISON__</script>
     <script>__FP400_BACKUPS__</script>
     <script>__FP400_EDITOR__</script>
 </body>

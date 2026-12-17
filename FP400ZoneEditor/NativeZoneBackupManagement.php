@@ -8,7 +8,7 @@ trait NativeZoneBackupManagement
 {
     private const BACKUP_ACTIONS = [
         'SaveNativeZoneBackup', 'ListNativeZoneBackups', 'ExportNativeZoneBackup', 'DeleteNativeZoneBackup',
-        'PreviewNativeZoneImport', 'ImportNativeZoneBackup'
+        'PreviewNativeZoneImport', 'ImportNativeZoneBackup', 'CompareNativeZoneBackup'
     ];
     private const BACKUP_ID = '/\A[0-9]{8}-[0-9]{6}-[a-f0-9]{24}\z/';
     private const BACKUP_PAGE_SIZE = 10;
@@ -25,11 +25,12 @@ trait NativeZoneBackupManagement
             // Different editor instances for the same sensor share this directory.
             try {
                 $reply = match ($action) {
-                    'SaveNativeZoneBackup'   => ['status' => $this->SaveNativeZoneBackup($device, $request)],
-                    'ListNativeZoneBackups'  => $this->ListNativeZoneBackups($ieee, $request),
-                    'PreviewNativeZoneImport'=> $this->PreviewNativeZoneImport($ieee, $request),
-                    'ImportNativeZoneBackup' => $this->ImportNativeZoneBackup($ieee, $request),
-                    default                  => $this->SelectedNativeZoneBackup($ieee, $request, $action === 'DeleteNativeZoneBackup')
+                    'SaveNativeZoneBackup'    => ['status' => $this->SaveNativeZoneBackup($device, $request)],
+                    'ListNativeZoneBackups'   => $this->ListNativeZoneBackups($ieee, $request),
+                    'PreviewNativeZoneImport' => $this->PreviewNativeZoneImport($ieee, $request),
+                    'ImportNativeZoneBackup'  => $this->ImportNativeZoneBackup($ieee, $request),
+                    'CompareNativeZoneBackup' => $this->StartNativeZoneComparison($ieee, $device, $request),
+                    default                   => $this->SelectedNativeZoneBackup($ieee, $request, $action)
                 };
             } finally {
                 IPS_SemaphoreLeave($lock);
@@ -39,9 +40,14 @@ trait NativeZoneBackupManagement
             $this->PublishEditorState($device, $reply['status']);
             return;
         }
+        $this->PublishBackupResponse($device, $request, $reply);
+    }
+
+    private function PublishBackupResponse(array $device, array $request, array $reply): void
+    {
         // A file response must never replace a tile's current device state or draft.
         $this->UpdateVisualizationValue(json_encode($reply + [
-            'scope'      => $device['scope'],
+            'scope'      => $device['scope'] ?? '',
             'media'      => $this->ReadPropertyInteger('FloorPlanID'),
             'statusMode' => 'backups',
             'requestId'  => \is_string($request['requestId'] ?? null) && strlen($request['requestId']) <= 64 ? $request['requestId'] : ''
@@ -102,7 +108,7 @@ trait NativeZoneBackupManagement
         ];
     }
 
-    private function SelectedNativeZoneBackup(string $ieee, array $request, bool $delete): array
+    private function SelectedNativeZoneBackup(string $ieee, array $request, string $action): array
     {
         $id = $request['id'] ?? null;
         $directory = $this->NativeBackupDirectory($ieee, false);
@@ -114,14 +120,18 @@ trait NativeZoneBackupManagement
         if ($bytes === false || strlen($bytes) > NativeZoneBackupFormat::MAX_BYTES || hash('sha256', $bytes) !== ($request['digest'] ?? null)) {
             return ['status' => 'backup_changed'];
         }
-        if ($delete) {
+        if ($action === 'DeleteNativeZoneBackup') {
             if (($request['confirmed'] ?? null) !== true) {
                 return ['status' => 'delete_unconfirmed'];
             }
             return ['status' => @unlink($file) ? 'backup_deleted' : 'backup_access_failed'];
         }
-        return NativeZoneBackupFormat::Decode($bytes) === null
-            ? ['status' => 'backup_invalid']
+        $data = NativeZoneBackupFormat::Decode($bytes);
+        if ($data === null) {
+            return ['status' => 'backup_invalid'];
+        }
+        return $action === 'CompareNativeZoneBackup'
+            ? ['status' => 'comparison_source', 'data' => $data]
             : ['status' => 'export_ready', 'content' => $bytes];
     }
 

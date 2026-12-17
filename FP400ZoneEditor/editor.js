@@ -790,7 +790,7 @@
 
     function renderBackup(locked) {
         const creating = Boolean(backup) || waitingFor === 'PreviewNativeZoneBackup';
-        const managing = backupFiles.render(locked, creating);
+        const managing = backupFiles.render(locked, creating, dirty());
         element('backupStatus').hidden = managing && !creating;
         const empty = backup?.zones.length === 0;
         const message = dirty() && !backup ? 'draft' : backupStatus;

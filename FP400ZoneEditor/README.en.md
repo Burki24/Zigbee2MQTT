@@ -61,6 +61,25 @@ Open **Device zones → Backups** to see the selected FP400’s backups with dat
 
 An empty list and a backup from another FP400 each require separate confirmation. The editor stores a copy for the selected FP400 and preserves the original device identity in the file. The list marks such entries as **Other FP400**. Importing leaves both sensor zones and editor labels unchanged. Import and export require a view that supports file selection and downloads.
 
+## Compare a backup with the sensor
+
+1. Save or discard any draft. Under **Device zones → Backups**, choose a backup and select **Compare**.
+2. The editor checks the file and reads the zones directly from the FP400 through Symcon Extension 6.14 or later. It accepts only the reply to that request. If no matching reply arrives within 15 seconds or the file changes during the read, the editor shows no comparison.
+3. Review the name, enabled state and cell count for each zone ID. The **Result** column lists all differences. Masks can differ even when cell counts match. Current names come from this editor instance. The sensor stores masks and enabled states.
+4. Choose a result to inspect the zone on the 16 × 20 grid. **Compare again** starts a fresh direct read and clears the selection.
+
+| Marker | Meaning for a future restore |
+|---|---|
+| Green • | Cell in both masks |
+| Blue + | Cell from the backup would be added |
+| Red − | Cell would be removed from the existing zone |
+| Light grey | Cell outside both masks |
+| Dark grey ◆ | The entire zone exists only on the sensor and stays intact |
+
+The comparison shows the backup and read times. It warns if the IEEE address, mounting or direction differs. Mounting information comes from the last known device state and the placement saved in the editor. Missing details appear separately.
+
+No zones are selected initially. **Select missing zones** marks zones that exist only in the backup. **Select all differences** also includes changes to masks, enabled states and names. Identical zones and sensor-only zones cannot be selected. Selection is for preview only. The comparison leaves the sensor and backup unchanged.
+
 ## Software zones
 
 The **Software zones** mode appears when the FP400 converter advertises the `software_zones` device option, available from converter 26.141.0. After updating Zigbee2MQTT, refresh the device information if Symcon has yet to discover the option.

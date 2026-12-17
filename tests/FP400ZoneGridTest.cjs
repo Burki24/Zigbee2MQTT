@@ -1,6 +1,20 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {encode, decode, cellsBetween, fitRoom, roomTransform, snapDirection, rectangleBetween} = require('../FP400ZoneEditor/grid.js');
+const {encode, decode, compareMasks, cellsBetween, fitRoom, roomTransform, snapDirection, rectangleBetween} = require('../FP400ZoneEditor/grid.js');
+
+test('comparison maps the sensor corners and colors changes in the direction of a restore', () => {
+    const saved = '8001' + '00'.repeat(38);
+    const current = '80' + '00'.repeat(38) + '01';
+    const cells = compareMasks(saved, current);
+    assert.equal(cells.length, 320);
+    assert.equal(cells[319], 'both');
+    assert.equal(cells[304], 'added');
+    assert.equal(cells[0], 'removed');
+    assert.equal(cells.filter(cell => cell === 'empty').length, 317);
+    assert.ok(compareMasks('FF'.repeat(40), null).every(cell => cell === 'added'));
+    assert.ok(compareMasks(null, 'ff'.repeat(40)).every(cell => cell === 'kept'));
+    assert.ok(compareMasks('FF'.repeat(40), 'ff'.repeat(40)).every(cell => cell === 'both'));
+});
 
 test('software rectangles use centimetres on the rotated sensor axes', () => {
     const room = fitRoom(824, 624, 800, 400);

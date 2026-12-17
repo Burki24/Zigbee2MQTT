@@ -22,11 +22,11 @@ trait NativeZoneBackup
     }
 
     /** Keep the transaction snapshot separate from the display, which can change with any MQTT report. */
-    private function PrepareNativeZoneBackup(array $device): string
+    private function DirectNativeZoneSnapshot(array $device): array|string
     {
         $result = $device['result'];
         $zones = $result['zones'] ?? null;
-        if (!\is_array($zones) || !array_is_list($zones) || \count($zones) > 8
+        if (($result['status'] ?? '') !== 'direct' || !\is_array($zones) || !array_is_list($zones) || \count($zones) > 8
             || ($result['revision'] ?? null) !== hash('sha256', json_encode($zones, JSON_THROW_ON_ERROR))) {
             return 'invalid_zones';
         }
@@ -41,7 +41,7 @@ trait NativeZoneBackup
         // Only the direction in normalized editor coordinates, never plan, position or calibration.
         $points = $editor['placement']['points'] ?? array_slice($editor['calibration']['points'] ?? [], 2);
         $direction = \count($points) === 2 ? [$points[1][0] - $points[0][0], $points[1][1] - $points[0][1]] : null;
-        $data = [
+        return [
             'format'   => 'Zigbee2MQTT.FP400.NativeZones',
             'version'  => 1,
             'created'  => date(DATE_ATOM),
@@ -56,9 +56,17 @@ trait NativeZoneBackup
             ],
             'zones'    => $zones
         ];
+    }
+
+    private function PrepareNativeZoneBackup(array $device): string
+    {
+        $data = $this->DirectNativeZoneSnapshot($device);
+        if (\is_string($data)) {
+            return $data;
+        }
         $this->SetBuffer('NativeBackupPreview', json_encode([
             'scope'    => $device['scope'],
-            'id'       => $result['id'],
+            'id'       => $device['result']['id'],
             'token'    => bin2hex(random_bytes(16)),
             'data'     => $data
         ], self::JSON));

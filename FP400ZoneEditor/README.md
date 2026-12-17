@@ -61,6 +61,25 @@ Unter **Gerätezonen → Sicherungen** zeigt der Editor die Sicherungen des ausg
 
 Bei einer leeren Liste und bei einer Sicherung eines anderen FP400 ist jeweils eine zusätzliche Bestätigung erforderlich. Der Editor speichert eine Kopie beim ausgewählten FP400 und behält die ursprüngliche Gerätekennung in der Datei. Solche Einträge sind als **Anderer FP400** markiert. Ein Import ändert weder Sensorzonen noch Namen im Editor. Import und Export setzen eine Ansicht voraus, die Dateiauswahl und Downloads unterstützt.
 
+## Sicherung mit dem Sensor vergleichen
+
+1. Speichere oder verwirf einen offenen Entwurf. Wähle unter **Gerätezonen → Sicherungen** eine Sicherung und dann **Vergleichen**.
+2. Der Editor prüft die Datei und fragt die Zonen über die Symcon Extension ab Version 6.14 direkt beim FP400 ab. Er übernimmt nur die Antwort auf diesen Auftrag. Fehlt sie nach 15 Sekunden oder hat sich die Datei inzwischen geändert, erhältst du keinen Vergleich.
+3. Prüfe für jede Zonennummer den Namen, den Aktivierungszustand und die Anzahl der Zellen. Die Spalte **Ergebnis** nennt alle Unterschiede. Auch bei gleicher Zellanzahl können sich die Masken unterscheiden. Die aktuellen Namen stammen aus dieser Editorinstanz. Auf dem Sensor liegen die Masken und Aktivierungszustände.
+4. Wähle ein Ergebnis, um die zugehörige Zone im Raster mit 16 × 20 Zellen zu sehen. **Erneut vergleichen** startet eine neue Direktabfrage und hebt die Auswahl auf.
+
+| Markierung | Bedeutung bei einer späteren Wiederherstellung |
+|---|---|
+| Grün • | Zelle in beiden Masken |
+| Blau + | Zelle aus der Sicherung würde hinzukommen |
+| Rot − | Zelle würde aus der vorhandenen Zone entfernt |
+| Hellgrau | Zelle außerhalb beider Masken |
+| Dunkelgrau ◆ | Die gesamte Zone existiert nur auf dem Sensor und bleibt erhalten |
+
+Der Vergleich zeigt den Zeitpunkt der Sicherung und des Abrufs. Er warnt bei einer anderen IEEE-Adresse oder abweichender Montage und Ausrichtung. Die Montageangaben stammen aus dem letzten bekannten Gerätestand und der im Editor gespeicherten Positionierung. Fehlende Angaben werden separat ausgewiesen.
+
+Anfangs ist keine Zone ausgewählt. **Fehlende Zonen auswählen** markiert die Zonen, die nur in der Sicherung stehen. **Alle abweichenden Zonen auswählen** umfasst zusätzlich geänderte Masken, Aktivierungszustände und Namen. Identische Zonen und reine Sensorzonen sind nicht auswählbar. Die Auswahl gilt nur für die Vorschau. Der Vergleich schreibt weder auf den Sensor noch in die Sicherung.
+
 ## Softwarezonen
 
 Mit einem Converter, der die FP400-Geräteoption `software_zones` meldet, steht der zusätzliche Modus **Softwarezonen** zur Verfügung. Die Option ist ab Converter 26.141.0 verfügbar. Aktualisiere nach einem Zigbee2MQTT-Update bei Bedarf zuerst die Geräteinformationen, damit Symcon die neue Option erkennt.

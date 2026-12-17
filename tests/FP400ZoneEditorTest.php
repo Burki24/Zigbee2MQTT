@@ -174,6 +174,101 @@ class FP400ZoneEditorTest extends TestCase
         }
     }
 
+    public function testComparisonUsesOnlyTheRequestedSnapshotAndPreservesAllDifferences(): void
+    {
+        $zone = ['zone_id' => 1, 'mask_hex' => str_repeat('ac', 40), 'enabled' => false];
+        $current = [$zone, ['zone_id' => 3] + $zone, ['zone_id' => 4] + $zone, ['zone_id' => 6] + $zone];
+        $this->publishReport(['native_zones' => $current, 'installation_mode' => 'wall', 'installation_height' => 2300]);
+        $this->backupAction('WriteNativeZone', $zone + ['revision' => $this->device->GetFP400ZoneState()['revision'], 'label' => 'Desk']);
+        $saved = $this->backupDocument();
+        $saved['device']['ieee'] = '0x00158d0000000013';
+        $saved['zones'] = [
+            ['zone_id' => 6, 'label' => 'Old'] + $zone,
+            ['zone_id' => 4, 'label' => '', 'mask_hex' => str_repeat('AC', 40)] + $zone,
+            ['zone_id' => 2, 'label' => 'New'] + $zone,
+            ['label' => 'Old', 'enabled' => true, 'mask_hex' => str_repeat('ab', 40)] + $zone
+        ];
+        $target = $this->comparisonTarget($saved);
+        $pending = $this->backupAction('CompareNativeZoneBackup', $target);
+        $this->assertSame('comparison_pending', $pending['status']);
+        $this->assertSame('busy', $this->backupAction('CompareNativeZoneBackup', $target)['status']);
+        $this->assertSame('room/z2m/SymconExtension/request/getFP400Zones/' . self::IEEE, $this->gateway->publications[0]['Topic']);
+        $this->report([]);
+        $this->publishReport(['transaction' => 'unrelated', 'ieee_address' => self::IEEE, 'status' => 'ok', 'native_zones' => []], self::DIRECT_RESPONSE);
+        $this->assertNotNull($this->device->GetFP400ZoneState()['pending']);
+        $reply = $this->completeComparison($current);
+        $this->assertSame('comparison_ready', $reply['status']);
+        $this->assertSame('compare-1', $reply['requestId']);
+        $comparison = $reply['comparison'];
+        $this->assertTrue($comparison['foreign']);
+        $this->assertSame(['mode', 'height'], $comparison['mountingChanges']);
+        $this->assertSame([1, 2, 3, 4, 6], array_column($comparison['rows'], 'zone_id'));
+        $this->assertSame([['mask', 'enabled', 'label'], ['missing'], ['sensor_only'], [], ['label']], array_column($comparison['rows'], 'changes'));
+        $this->assertSame('Desk', $comparison['rows'][0]['current']['label']);
+        $this->assertSame('Old', $comparison['rows'][0]['saved']['label']);
+        $this->assertSame('Desk', $this->tileState()['labels'][1]);
+        $this->assertCount(1, $this->gateway->publications);
+        $this->assertSame('export_ready', $this->backupAction('ExportNativeZoneBackup', $target)['status']);
+    }
+
+    public function testComparisonChecksDirectionIndependentlyOfMarkerDistanceAndRejectsChangedScope(): void
+    {
+        $data = $this->backupDocument();
+        $data['mounting']['direction'] = [0.25, 0];
+        $target = $this->comparisonTarget($data);
+        $placement = ['mode' => 'wall', 'media' => 0, 'room' => [4, 5]];
+        $this->backupAction('SaveSensorPlacement', $placement + ['points' => [[0, 0], [1, 0]]]);
+        $this->backupAction('CompareNativeZoneBackup', $target);
+        $first = $this->completeComparison([])['comparison'];
+        $this->assertSame([], $first['mountingChanges']);
+        $this->assertContains('height', $first['mountingUnknown']);
+        $this->assertSame(['missing'], $first['rows'][0]['changes']);
+        $this->backupAction('SaveSensorPlacement', $placement + ['points' => [[1, 0], [0, 0]]]);
+        $this->backupAction('CompareNativeZoneBackup', $target);
+        $this->assertSame(['direction'], $this->completeComparison([])['comparison']['mountingChanges']);
+        $this->backupAction('CompareNativeZoneBackup', $target);
+        IPS_SetProperty($this->deviceID, 'IEEE', '0x00158d0000000013');
+        IPS_ApplyChanges($this->deviceID);
+        $reply = $this->backupAction('CheckZoneCommand');
+        $this->assertSame('unavailable', $reply['status']);
+        $this->assertArrayNotHasKey('comparison', $reply);
+    }
+
+    public function testComparisonRejectsStaleFilesBeforeAndDuringRead(): void
+    {
+        $target = $this->comparisonTarget($this->backupDocument());
+        $this->assertSame('backup_changed', $this->backupAction('CompareNativeZoneBackup', ['digest' => 'other'] + $target)['status']);
+        $this->assertSame([], $this->gateway->publications);
+        $this->assertSame('comparison_pending', $this->backupAction('CompareNativeZoneBackup', $target)['status']);
+        $file = $this->editor->backupRoot . '/IPSZigbee2MQTT/fp400/' . self::IEEE . '/' . $target['id'] . '.json';
+        file_put_contents($file, 'changed');
+        $reply = $this->completeComparison([]);
+        $this->assertSame('backup_changed', $reply['status']);
+        $this->assertArrayNotHasKey('comparison', $reply);
+        $this->assertSame('backup_invalid', $this->backupAction('CompareNativeZoneBackup', ['digest' => hash('sha256', 'changed')] + $target)['status']);
+        $this->assertCount(1, $this->gateway->publications);
+    }
+
+    public function testComparisonHandlesEmptyListsFailuresAndRetriesWithoutFallingBackToCache(): void
+    {
+        $target = $this->comparisonTarget(['zones' => []] + $this->backupDocument());
+        $this->backupAction('CompareNativeZoneBackup', $target);
+        $this->assertSame([], $this->completeComparison([])['comparison']['rows']);
+        $this->backupAction('CompareNativeZoneBackup', $target);
+        $this->assertSame('invalid_zones', $this->completeComparison([['zone_id' => 9]])['status']);
+        $this->backupAction('CompareNativeZoneBackup', $target);
+        $state = $this->device->GetFP400ZoneState();
+        $state['pending']['deadline'] = 1;
+        (new ReflectionMethod($this->device, 'SetBuffer'))->invoke($this->device, 'FP400ZoneState', json_encode($state));
+        $this->assertSame('unconfirmed', $this->backupAction('CheckZoneCommand')['status']);
+        $this->backupAction('CompareNativeZoneBackup', $target);
+        $this->assertSame('comparison_ready', $this->completeComparison([])['status']);
+        $this->assertCount(4, $this->gateway->publications);
+        foreach ($this->gateway->publications as $message) {
+            $this->assertStringContainsString('/request/getFP400Zones/', $message['Topic']);
+        }
+    }
+
     public function testBackupManagementExportsImportsAndDeletesOnlyTheConfirmedFile(): void
     {
         $preview = $this->previewBackup([['zone_id' => 2, 'mask_hex' => str_repeat('ac', 40), 'enabled' => false]]);
@@ -1142,6 +1237,22 @@ class FP400ZoneEditorTest extends TestCase
         (new ReflectionMethod($this->device, 'WriteAttributeString'))->invoke($this->device, 'Model', 'Other');
         $this->assertContains('occupancy_1', $publish($p));
         $this->assertContains('occupancy_1', $publish($p));
+    }
+
+    private function comparisonTarget(array $data): array
+    {
+        $preview = $this->backupAction('PreviewNativeZoneImport', ['content' => $this->backupJson($data)]);
+        $this->backupAction('ImportNativeZoneBackup', ['token' => $preview['preview']['token'], 'confirmEmpty' => true, 'confirmForeign' => true]);
+        $row = $this->backupAction('ListNativeZoneBackups')['items'][0];
+        return ['id' => $row['id'], 'digest' => $row['digest'], 'requestId' => 'compare-1'];
+    }
+
+    private function completeComparison(array $zones): array
+    {
+        $transaction = $this->device->GetFP400ZoneState()['pending']['id'];
+        $this->publishReport(['transaction' => $transaction, 'ieee_address' => self::IEEE, 'status' => 'ok', 'native_zones' => $zones], self::DIRECT_RESPONSE);
+        $this->report([]);
+        return $this->backupAction('CheckZoneCommand');
     }
 
     private function backupDocument(): array

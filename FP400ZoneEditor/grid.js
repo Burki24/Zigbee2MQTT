@@ -26,6 +26,17 @@ const FP400Grid = (() => {
         return cells;
     }
 
+    function compareMasks(savedMask, currentMask) {
+        const saved = decode(savedMask);
+        const current = decode(currentMask);
+        return Array.from({length: columns * rows}, (_, index) => {
+            if (saved.has(index)) return current.has(index) ? 'both' : 'added';
+            if (!current.has(index)) return 'empty';
+            // A whole zone that exists only on the sensor will never be removed.
+            return savedMask == null ? 'kept' : 'removed';
+        });
+    }
+
     function cellsBetween(start, end, tool) {
         const cells = [];
         if (tool === 'rectangle') {
@@ -139,7 +150,7 @@ const FP400Grid = (() => {
         return {x_min: x[0], x_max: x[1], y_min: y[0], y_max: y[1]};
     }
 
-    return {columns, rows, encode, decode, cellsBetween, fitRoom, roomTransform, snapDirection, rectangleBetween};
+    return {columns, rows, encode, decode, compareMasks, cellsBetween, fitRoom, roomTransform, snapDirection, rectangleBetween};
 })();
 
 if (typeof module !== 'undefined' && module.exports) {
