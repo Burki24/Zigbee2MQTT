@@ -4,7 +4,7 @@ const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const {runInNewContext} = require('node:vm');
 
-const source = ['grid.js', 'zoneComparison.js', 'backupManager.js', 'editor.js'].map(file =>
+const source = ['grid.js', 'zoneComparison.js', 'zoneRestore.js', 'backupManager.js', 'editor.js'].map(file =>
     readFileSync(join(__dirname, '../FP400ZoneEditor', file), 'utf8')).join('\n');
 
 function openEditor(software = null) {
@@ -65,6 +65,103 @@ function openEditor(software = null) {
         expire: () => responseTimeout()
     };
 }
+
+function reviewRestore(nameOnly = false) {
+    const editor = openEditor();
+    const {openBackups, element, commands, reply, zone} = editor;
+    openBackups([{valid: true, id: 'one', digest: 'exact', created: '2026-01-01T10:00:00Z', count: 2}]);
+    const radio = element('backupList').children[0].children[0];
+    radio.checked = true;
+    radio.handlers.change();
+    element('compareBackup').click();
+    const saved = {...zone, label: 'Desk'};
+    const rows = [{zone_id: 1, saved, current: zone, changes: ['label']}];
+    if (!nameOnly) rows.push({zone_id: 2, saved: {...saved, zone_id: 2}, current: null, changes: ['missing']});
+    reply({requestId: commands.pop()[1].requestId, statusMode: 'backups', status: 'comparison_ready', comparison: {
+        token: 'selection', rows, mountingChanges: nameOnly ? [] : ['direction'], mountingUnknown: [], foreign: !nameOnly,
+        sourceIEEE: 'abc', targetIEEE: 'def', created: '2026-01-01T10:00:00Z', checked: '2026-01-02T10:00:00Z'
+    }});
+    assert.equal(element('reviewRestore').disabled, true);
+    element('selectChanged').click();
+    element('reviewRestore').click();
+    assert.equal(element('restoreReview').hidden, false);
+    return editor;
+}
+
+test('restore requires separate confirmations, supports cancellation and excludes deselected labels', () => {
+    const {element, commands, reply} = reviewRestore();
+    assert.match(element('restoreWarning').textContent, /abc → def/);
+    assert.match(element('restoreSummary').textContent, /Zones 1, 2/);
+    element('cancelRestore').click();
+    assert.equal(element('comparison').hidden, false);
+    assert.equal(commands.length, 0);
+    element('reviewRestore').click();
+    const confirm = element('confirmRestore');
+    assert.equal(confirm.disabled, true);
+    element('restoreForeign').checked = true;
+    element('restoreForeign').handlers.change();
+    assert.equal(confirm.disabled, true);
+    element('restoreMounting').checked = true;
+    element('restoreMounting').handlers.change();
+    assert.equal(confirm.disabled, false);
+    element('restoreLabels').checked = false;
+    element('restoreLabels').handlers.change();
+    assert.match(element('restoreSummary').textContent, /^Zones 2\n/);
+    confirm.click();
+    confirm.click();
+    assert.equal(commands.length, 1);
+    const [action, fields] = commands.pop();
+    assert.equal(action, 'RestoreNativeZones');
+    assert.deepEqual(fields, {scope: 'device', requestId: fields.requestId, token: 'selection', zones: [2],
+        labels: false, confirmed: true, confirmForeign: true, confirmMounting: true});
+    const packet = {statusMode: 'backups', requestId: fields.requestId, status: 'restore_progress'};
+    reply({...packet, requestId: 'old', phase: 'preflight', zones: {2: 'waiting'}});
+    assert.equal(element('restoreReport').hidden, true);
+    reply({...packet, phase: 'preflight', zones: {2: 'waiting'}});
+    assert.equal(element('restoreReport').hidden, false);
+    assert.equal(element('closeBackup').disabled, true);
+    reply({...packet, phase: 'checking', zones: {2: 'checking'}});
+    assert.equal(element('restoreProgress').value, 0);
+    assert.match(element('restoreResult').textContent, /Checking the full zone list/);
+    reply({...packet, status: 'restore_finished', phase: 'done', zones: {2: 'restored'}});
+    assert.equal(element('closeBackup').disabled, false);
+    assert.equal(element('restoreProgress').value, 1);
+    element('compareAfterRestore').click();
+    assert.equal(commands[0][0], 'CompareNativeZoneBackup');
+});
+
+test('restore reports partial success and never retries after a missing confirmation', () => {
+    const {element, commands, reply} = reviewRestore();
+    for (const id of ['restoreForeign', 'restoreMounting']) {
+        element(id).checked = true;
+        element(id).handlers.change();
+    }
+    element('confirmRestore').click();
+    const requestId = commands.pop()[1].requestId;
+    reply({requestId, statusMode: 'backups', status: 'restore_finished', phase: 'stopped',
+        error: 'unconfirmed', zones: {1: 'restored', 2: 'unverified'}});
+    assert.equal(element('restoreProgress').value, 1);
+    assert.equal(element('restoreProgress').max, 2);
+    assert.match(element('restoreResult').textContent, /15 seconds/);
+    assert.match(element('restoreSteps').children[1].textContent, /Not confirmed/);
+    assert.equal(commands.length, 0);
+});
+
+test('restore blocks empty name-only selections and handles lost progress updates', () => {
+    const {element, commands, expire} = reviewRestore(true);
+    element('restoreLabels').checked = false;
+    element('restoreLabels').handlers.change();
+    assert.equal(element('confirmRestore').disabled, true);
+    element('restoreLabels').checked = true;
+    element('restoreLabels').handlers.change();
+    element('confirmRestore').click();
+    assert.equal(commands.length, 1);
+    expire();
+    assert.match(element('backupFileStatus').textContent, /may still be running/);
+    assert.equal(element('closeBackup').disabled, false);
+    assert.equal(element('restoreReview').hidden, true);
+});
+
 
 test('comparison shows only the requested mask and never selects sensor-only or identical rows', () => {
     const {openBackups, element, commands, reply, zone} = openEditor();

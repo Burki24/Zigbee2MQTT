@@ -11,6 +11,7 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## 7.0 compared with dev_V6
 
+- The FP400 zone editor restores selected device zones and optional names after confirmation. It shows progress for each zone and checks the full list directly on the sensor before the first write and after each transfer.
 - The FP400 zone editor compares a backup with zones read directly from the sensor. It lists missing and additional zones, changes to names and enabled states, and shows mask differences on the grid.
 - The FP400 zone editor lists saved backups. You can export JSON files, review and import them, and confirm deletion of individual backups. Importing leaves sensor zones unchanged.
 - With Symcon Extension 6.14 or later, the FP400 zone editor can read device zones directly from the sensor, let you review them and save separate JSON backups in Symcon with names and a comment.

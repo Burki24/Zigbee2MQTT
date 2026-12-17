@@ -35,6 +35,6 @@ The translation scanner is a manually executed Symcon script. By default it crea
 
   **Aqara FP400** – Compare a backup with a fresh direct read and display mask differences on the grid.
 
-- [ ] **Aqara FP400** – Vor der Wiederherstellung den Gerätestand erneut prüfen und nur ausdrücklich ausgewählte Zonen nach Bestätigung übertragen.
+- [x] **Aqara FP400** – Gerätestand erneut prüfen, ausgewählte Zonen nach Bestätigung wiederherstellen und Fortschritt pro Zone anzeigen.
 
-  **Aqara FP400** – Recheck the device state before restoring only the selected zones after confirmation.
+  **Aqara FP400** – Recheck the device state, restore selected zones after confirmation and show progress for each zone.

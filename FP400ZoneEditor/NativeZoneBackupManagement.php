@@ -8,7 +8,7 @@ trait NativeZoneBackupManagement
 {
     private const BACKUP_ACTIONS = [
         'SaveNativeZoneBackup', 'ListNativeZoneBackups', 'ExportNativeZoneBackup', 'DeleteNativeZoneBackup',
-        'PreviewNativeZoneImport', 'ImportNativeZoneBackup', 'CompareNativeZoneBackup'
+        'PreviewNativeZoneImport', 'ImportNativeZoneBackup', 'CompareNativeZoneBackup', 'RestoreNativeZones'
     ];
     private const BACKUP_ID = '/\A[0-9]{8}-[0-9]{6}-[a-f0-9]{24}\z/';
     private const BACKUP_PAGE_SIZE = 10;
@@ -30,6 +30,7 @@ trait NativeZoneBackupManagement
                     'PreviewNativeZoneImport' => $this->PreviewNativeZoneImport($ieee, $request),
                     'ImportNativeZoneBackup'  => $this->ImportNativeZoneBackup($ieee, $request),
                     'CompareNativeZoneBackup' => $this->StartNativeZoneComparison($ieee, $device, $request),
+                    'RestoreNativeZones'      => $this->StartNativeRestore($ieee, $device, $request),
                     default                   => $this->SelectedNativeZoneBackup($ieee, $request, $action)
                 };
             } finally {

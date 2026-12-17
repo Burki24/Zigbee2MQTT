@@ -49,7 +49,7 @@ Für die Sicherung brauchst du Zigbee2MQTT 2.x, die Symcon Extension ab **6.14**
 
 Jede Sicherung liegt als eigene JSON-Datei im privaten Symcon-Datenverzeichnis unter `IPSZigbee2MQTT/fp400/<IEEE-Adresse>/`. Ältere Dateien bleiben erhalten, auch wenn du die Editorinstanz löschst. Die Dateien enthalten die vollständigen Masken, Aktivierungszustände und im Editor gespeicherten Namen sowie Zeitpunkt, Kommentar, Modell, IEEE-Adresse, Gerätename und die verfügbaren Angaben zu Firmware, Montage und Ausrichtung. Nur die Zonenliste kommt aus dem Direktabruf. Die übrigen Angaben stammen aus Symcon.
 
-Die Sicherung umfasst keine Softwarezonen, Belegungsdaten, Grundrisse oder Kalibrierungen. Sie schreibt nichts auf den Sensor. Die Wiederherstellung aus einer Datei ist noch nicht verfügbar.
+Die Sicherung umfasst keine Softwarezonen, Belegungsdaten, Grundrisse oder Kalibrierungen. Sie schreibt nichts auf den Sensor.
 
 ## Sicherungen verwalten
 
@@ -68,7 +68,7 @@ Bei einer leeren Liste und bei einer Sicherung eines anderen FP400 ist jeweils e
 3. Prüfe für jede Zonennummer den Namen, den Aktivierungszustand und die Anzahl der Zellen. Die Spalte **Ergebnis** nennt alle Unterschiede. Auch bei gleicher Zellanzahl können sich die Masken unterscheiden. Die aktuellen Namen stammen aus dieser Editorinstanz. Auf dem Sensor liegen die Masken und Aktivierungszustände.
 4. Wähle ein Ergebnis, um die zugehörige Zone im Raster mit 16 × 20 Zellen zu sehen. **Erneut vergleichen** startet eine neue Direktabfrage und hebt die Auswahl auf.
 
-| Markierung | Bedeutung bei einer späteren Wiederherstellung |
+| Markierung | Bedeutung bei der Wiederherstellung |
 |---|---|
 | Grün • | Zelle in beiden Masken |
 | Blau + | Zelle aus der Sicherung würde hinzukommen |
@@ -78,7 +78,20 @@ Bei einer leeren Liste und bei einer Sicherung eines anderen FP400 ist jeweils e
 
 Der Vergleich zeigt den Zeitpunkt der Sicherung und des Abrufs. Er warnt bei einer anderen IEEE-Adresse oder abweichender Montage und Ausrichtung. Die Montageangaben stammen aus dem letzten bekannten Gerätestand und der im Editor gespeicherten Positionierung. Fehlende Angaben werden separat ausgewiesen.
 
-Anfangs ist keine Zone ausgewählt. **Fehlende Zonen auswählen** markiert die Zonen, die nur in der Sicherung stehen. **Alle abweichenden Zonen auswählen** umfasst zusätzlich geänderte Masken, Aktivierungszustände und Namen. Identische Zonen und reine Sensorzonen sind nicht auswählbar. Die Auswahl gilt nur für die Vorschau. Der Vergleich schreibt weder auf den Sensor noch in die Sicherung.
+Anfangs ist keine Zone ausgewählt. **Fehlende Zonen auswählen** markiert die Zonen, die nur in der Sicherung stehen. **Alle abweichenden Zonen auswählen** umfasst zusätzlich geänderte Masken, Aktivierungszustände und Namen. Identische Zonen und reine Sensorzonen sind nicht auswählbar. Der Vergleich schreibt weder auf den Sensor noch in die Sicherung.
+
+## Ausgewählte Gerätezonen wiederherstellen
+
+1. Vergleiche die Sicherung mit dem Sensor. Markiere die gewünschten Zonen und wähle **Ausgewählte Zonen prüfen**.
+2. Prüfe Zielgerät, Sicherungszeitpunkt, Zonennummern und die Anzahl neuer Zonen, überschriebener Masken und geänderter Aktivierungszustände. Bei einem anderen FP400 oder einer abweichenden Montage oder Ausrichtung musst du jeden Hinweis gesondert bestätigen. Der Editor dreht die Masken nicht.
+3. **Zonennamen wiederherstellen** ist vorausgewählt. Dabei ersetzt auch ein leerer gesicherter Name den bisherigen Namen. Deaktiviere die Option, um lokale Namen zu behalten. Zonen mit reinen Namensänderungen entfallen dann aus der Auswahl.
+4. Wähle **Jetzt wiederherstellen**. Bis dahin kannst du mit **Abbrechen** zur Auswahl zurückkehren. Verfolge danach im Dialog den Fortschritt für jede Zone.
+
+Der Editor prüft die Sicherung und liest vor dem ersten Schreiben die vollständige Zonenliste erneut direkt vom FP400. Stimmt der Stand noch mit dem Vergleich überein, überträgt er die ausgewählten Zonen einzeln in aufsteigender Nummernfolge. Er löscht keine Zone. Bei reinen Namensänderungen aktualisiert er nach der Prüfung nur den lokalen Namen.
+
+Fehlt die Rückmeldung zu einer übertragenen Zone, fragt der Editor nach fünf Sekunden einmal über `/get` nach. Nach der Rückmeldung prüft er die gesamte erwartete Liste über die Symcon Extension direkt am Sensor. Erst dann übernimmt er den Namen und fährt fort. Die letzte Direktprüfung ist zugleich der Abschlussvergleich.
+
+Bei einer Abweichung oder nach 15 Sekunden ohne passende Antwort auf einen Auftrag stoppt der Ablauf. Bisherige Änderungen bleiben erhalten. Eine unbestätigte Zone kann bereits auf dem Sensor angekommen sein. **Erneut vergleichen** zeigt den aktuellen Stand. Wähle dann nur die noch benötigten Zonen aus. Nach einem Neustart läuft die Wiederherstellung nicht automatisch weiter.
 
 ## Softwarezonen
 

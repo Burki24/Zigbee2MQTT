@@ -11,6 +11,7 @@ trait NativeZoneComparison
         if ($device['pending'] !== null || $this->GetBuffer('ZoneCommand') !== '') {
             return ['status' => 'busy'];
         }
+        $this->SetBuffer('NativeRestoreCandidate', '');
         $source = $this->SelectedNativeZoneBackup($ieee, $request, 'CompareNativeZoneBackup');
         if (!isset($source['data'])) {
             return $source;
@@ -92,7 +93,10 @@ trait NativeZoneComparison
                 $changed[] = $field;
             }
         }
-        return ['status' => 'comparison_ready', 'comparison' => [
+        $comparison = [
+            'token'           => bin2hex(random_bytes(16)),
+            'sourceIEEE'      => $saved['device']['ieee'],
+            'targetIEEE'      => $ieee,
             'created'         => $saved['created'],
             'checked'         => $current['created'],
             'comment'         => $saved['comment'],
@@ -102,6 +106,15 @@ trait NativeZoneComparison
             'mountingChanges' => $changed,
             'mountingUnknown' => $unknown,
             'rows'            => $rows
-        ]];
+        ];
+        $this->SetBuffer('NativeRestoreCandidate', json_encode([
+            'scope'      => $device['scope'],
+            'identity'   => $device['identity'],
+            'ieee'       => $ieee,
+            'media'      => $this->ReadPropertyInteger('FloorPlanID'),
+            'target'     => $target,
+            'comparison' => $comparison
+        ], self::JSON));
+        return ['status' => 'comparison_ready', 'comparison' => $comparison];
     }
 }

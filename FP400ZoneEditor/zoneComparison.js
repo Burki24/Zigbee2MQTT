@@ -1,5 +1,5 @@
 /* This view has no command transport. Selecting a zone never writes to the sensor. */
-function createZoneComparison(element, text) {
+function createZoneComparison(element, text, redraw) {
     'use strict';
 
     const changes = {
@@ -56,6 +56,7 @@ function createZoneComparison(element, text) {
         const count = entries.filter(entry => entry.check.checked).length;
         element('comparisonCount').textContent = text('Selected zones: {count}').replace('{count}', count);
         element('clearComparison').disabled = count === 0;
+        redraw();
     }
 
     function select(filter) {
@@ -138,5 +139,5 @@ function createZoneComparison(element, text) {
     element('selectChanged').addEventListener('click', () => select(() => true));
     element('clearComparison').addEventListener('click', () => select(() => false));
     element('backToZones').addEventListener('click', () => active?.button.focus());
-    return {show};
+    return {show, selected: () => entries.filter(entry => entry.check.checked && !entry.check.disabled).map(entry => entry.row)};
 }

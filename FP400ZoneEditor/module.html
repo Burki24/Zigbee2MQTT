@@ -157,6 +157,14 @@
         #comparisonMeta, #comparisonWarning { white-space: pre-line; }
         #comparisonWarning { border-inline-start: .25rem solid #ce8b21; padding: .5rem .75rem; }
         #comparisonUnknown { font-size: .9em; }
+        #restoreReview label { display: flex; align-items: center; gap: .6rem; min-height: 44px; }
+        #restoreReview input { flex: 0 0 auto; width: 1.15rem; height: 1.15rem; }
+        #restoreDetails, #restoreWarning, #restoreSummary, #restoreResult { white-space: pre-line; }
+        #restoreWarning, #restoreResult[data-stopped=true] { border-inline-start: .25rem solid #ce8b21; padding-inline-start: .75rem; }
+        #restoreProgress { width: 100%; accent-color: var(--editor-accent); }
+        #restoreSteps { list-style: none; padding: 0; }
+        #restoreSteps li { padding: .6rem; border-bottom: 1px solid var(--line); }
+        #restoreSteps [aria-current=step] { background: var(--editor-selection); font-weight: bold; }
         #comparison .actions { justify-content: start; margin: .55rem 0; }
         #comparisonLayout { display: grid; gap: 1.2rem; grid-template-columns: minmax(0, 1fr); align-items: start; }
         #comparisonTable { width: 100%; table-layout: fixed; border-collapse: collapse; }
@@ -364,7 +372,7 @@
                 <p id="comparisonSummary" role="status"></p>
                 <div id="comparisonLayout">
                     <div>
-                        <p data-label="Choose a result to inspect its mask. Checkboxes only mark zones in this view."></p>
+                        <p data-label="Choose a result to inspect its mask. Review your selection before restoring."></p>
                         <div class="actions">
                             <button type="button" id="selectMissing" data-label="Select missing zones"></button>
                             <button type="button" id="selectChanged" data-label="Select all differences"></button>
@@ -381,6 +389,7 @@
                             <tbody id="comparisonRows"></tbody>
                         </table>
                         <p data-label="Current names come from this editor. The sensor stores masks and enabled states."></p>
+                        <button type="button" id="reviewRestore" data-label="Review selected zones"></button>
                     </div>
                     <figure id="comparisonMap" tabindex="-1" aria-labelledby="comparisonZone">
                         <h4 id="comparisonZone"></h4>
@@ -390,6 +399,30 @@
                         <button type="button" id="backToZones" data-label="Back to zone list"></button>
                     </figure>
                 </div>
+            </section>
+            <section id="restoreReview" aria-labelledby="restoreHeading" hidden>
+                <h3 id="restoreHeading" tabindex="-1" data-label="Restore device zones"></h3>
+                <p id="restoreDetails"></p>
+                <p id="restoreWarning" hidden></p>
+                <label id="restoreForeignField" hidden><input type="checkbox" id="restoreForeign">
+                    <span data-label="I want to use zones from this other FP400."></span></label>
+                <label id="restoreMountingField" hidden><input type="checkbox" id="restoreMounting">
+                    <span data-label="I have checked the different mounting or direction."></span></label>
+                <label><input type="checkbox" id="restoreLabels"><span data-label="Restore zone names"></span></label>
+                <p id="restoreSummary" role="status"></p>
+                <p data-label="No zones will be deleted. If a step fails, the process stops. Previous changes are kept."></p>
+                <div class="actions">
+                    <button type="button" id="cancelRestore" data-label="Cancel"></button>
+                    <button type="button" id="confirmRestore" data-label="Restore now"></button>
+                </div>
+            </section>
+            <section id="restoreReport" aria-labelledby="restoreReportHeading" hidden>
+                <h3 id="restoreReportHeading" tabindex="-1" data-label="Restoring device zones"></h3>
+                <progress id="restoreProgress" aria-labelledby="restoreCount"></progress>
+                <p id="restoreCount"></p>
+                <p id="restoreResult" role="status"></p>
+                <ul id="restoreSteps"></ul>
+                <div class="actions"><button type="button" id="compareAfterRestore" data-label="Compare again"></button></div>
             </section>
             <div id="backupReview" hidden>
                 <div id="importReview" hidden>
@@ -447,6 +480,7 @@
     <script id="initialState" type="application/json">__FP400_STATE__</script>
     <script>__FP400_GRID__</script>
     <script>__FP400_COMPARISON__</script>
+    <script>__FP400_RESTORE__</script>
     <script>__FP400_BACKUPS__</script>
     <script>__FP400_EDITOR__</script>
 </body>

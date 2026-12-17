@@ -6,13 +6,16 @@ function createBackupManager(element, text, scope, redraw, zoneSummary) {
     const list = element('backupList');
     const notice = element('backupFileStatus');
     const file = element('backupFile');
-    const comparison = createZoneComparison(element, text);
+    const comparison = createZoneComparison(element, text, redraw);
+    const restore = createZoneRestore(element, text, redraw);
     const messages = {
         backup_invalid: 'Invalid FP400 backup. Check the format, zone data and checksum.',
         backup_expired: 'The import preview expired. Select the file again.',
         backup_failed: 'Could not save or verify the backup. Check the storage location and try again.',
         backup_access_failed: 'Cannot access the backup directory.',
         backup_changed: 'The selected backup has changed or is missing. Refresh the list.',
+        restore_expired: 'This selection is no longer valid. Compare the backup again.',
+        refresh: 'The sensor or placement changed. Compare the backup again.',
         backup_duplicate: 'This backup already exists. No copy was created.',
         backup_deleted: 'Backup deleted.',
         backup_imported: 'Backup imported. The sensor is unchanged.',
@@ -36,7 +39,9 @@ function createBackupManager(element, text, scope, redraw, zoneSummary) {
         // Symcon pushes replies to all open tiles. Only the requesting tile may download a file.
         const requestId = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
         pending = {action, requestId, id: fields.id};
-        if (action === 'CompareNativeZoneBackup') {
+        if (action === 'RestoreNativeZones') {
+            notice.textContent = text('Checking the sensor again…');
+        } else if (action === 'CompareNativeZoneBackup') {
             notice.textContent = text('Reading zones directly from the FP400…');
         } else if (action !== 'ListNativeZoneBackups') {
             notice.textContent = text(action === 'PreviewNativeZoneImport' ? 'Checking file…' : 'Processing request…');
@@ -53,9 +58,11 @@ function createBackupManager(element, text, scope, redraw, zoneSummary) {
     function failed() {
         window.clearTimeout(timer);
         const comparing = pending?.action === 'CompareNativeZoneBackup';
+        const restoring = pending?.action === 'RestoreNativeZones';
         pending = null;
         review = null;
-        notice.textContent = text(comparing ? messages.unconfirmed : 'No confirmation received. Refresh the list before trying again.');
+        notice.textContent = text(restoring ? 'Progress updates stopped. The restore may still be running. Compare again before retrying.'
+            : comparing ? messages.unconfirmed : 'No confirmation received. Refresh the list before trying again.');
         redraw();
     }
 
@@ -102,6 +109,13 @@ function createBackupManager(element, text, scope, redraw, zoneSummary) {
         const comparing = review?.kind === 'compare';
         element('compareBackup').disabled = busy || !selection?.valid || dirty;
         element('comparison').hidden = !comparing;
+        element('reviewRestore').disabled = busy || dirty || !comparing || !comparison.selected().length;
+        element('restoreReview').hidden = review?.kind !== 'restore';
+        element('restoreReport').hidden = review?.kind !== 'report';
+        element('closeBackup').disabled = pending?.action === 'RestoreNativeZones';
+        element('compareAfterRestore').disabled = busy || dirty;
+        element('compareAfterRestore').hidden = Boolean(pending);
+        if (review?.kind === 'restore') restore.render(busy || dirty);
         element('repeatComparison').disabled = busy || dirty;
         dialog.dataset.comparing = String(comparing);
         const importing = review?.kind === 'import';
@@ -148,9 +162,23 @@ function createBackupManager(element, text, scope, redraw, zoneSummary) {
         const {action, id} = pending;
         if (data.status === 'comparison_pending' && action === 'CompareNativeZoneBackup') return;
         window.clearTimeout(timer);
+        if (action === 'RestoreNativeZones' && ['restore_progress', 'restore_finished'].includes(data.status)) {
+            const first = review?.kind !== 'report';
+            review = {kind: 'report'};
+            notice.textContent = '';
+            if (data.status === 'restore_progress') timer = window.setTimeout(failed, 20000);
+            else pending = null;
+            restore.progress(data, messages);
+            redraw();
+            if (first) {
+                dialog.scrollTop = 0;
+                element('restoreReportHeading').focus();
+            }
+            return;
+        }
         pending = null;
         if (data.status === 'comparison_ready' && action === 'CompareNativeZoneBackup') {
-            review = {kind: 'compare'};
+            review = {kind: 'compare', data: data.comparison};
             notice.textContent = '';
             comparison.show(data.comparison);
         } else if (data.status === 'backup_list') {
@@ -192,6 +220,25 @@ function createBackupManager(element, text, scope, redraw, zoneSummary) {
     }
     element('compareBackup').addEventListener('click', compare);
     element('repeatComparison').addEventListener('click', compare);
+    element('compareAfterRestore').addEventListener('click', compare);
+    element('reviewRestore').addEventListener('click', () => {
+        restore.show(review.data, comparison.selected());
+        review.kind = 'restore';
+        redraw();
+        dialog.scrollTop = 0;
+        element('restoreHeading').focus();
+    });
+    element('cancelRestore').addEventListener('click', () => {
+        review.kind = 'compare';
+        redraw();
+        element('reviewRestore').focus();
+    });
+    element('confirmRestore').addEventListener('click', () => {
+        if (review?.kind === 'restore') send('RestoreNativeZones', restore.request());
+    });
+    dialog.addEventListener('cancel', event => {
+        if (pending?.action === 'RestoreNativeZones') event.preventDefault();
+    });
     element('backToBackups').addEventListener('click', () => {
         review = null;
         redraw();

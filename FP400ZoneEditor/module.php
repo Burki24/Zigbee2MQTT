@@ -8,6 +8,7 @@ require_once dirname(__DIR__) . '/libs/ModuleUpdateGuard.php';
 require_once __DIR__ . '/SoftwareZoneReferences.php';
 require_once __DIR__ . '/NativeZoneBackup.php';
 require_once __DIR__ . '/NativeZoneComparison.php';
+require_once __DIR__ . '/NativeZoneRestore.php';
 
 /**
  * Presents the FP400's native and software zones on an optional, calibrated floor plan.
@@ -18,6 +19,7 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
     use \Zigbee2MQTT\Constants;
     use \Zigbee2MQTT\NativeZoneBackup;
     use \Zigbee2MQTT\NativeZoneComparison;
+    use \Zigbee2MQTT\NativeZoneRestore;
 
     private const TIMER = 'CheckZoneCommand';
     private const PLAN_LIMIT = 4 * 1024 * 1024;
@@ -37,6 +39,8 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
     public function ApplyChanges(): void
     {
         parent::ApplyChanges();
+        $this->SetBuffer('NativeRestoreCandidate', '');
+        $this->SetBuffer('NativeRestore', '');
         $this->SetVisualizationType(INSTANCE_VISUALIZATION_TYPE_HTML_FULLSCREEN);
         $this->SetTimerInterval(self::TIMER, $this->GetBuffer('ZoneCommand') === '' ? 0 : 1000);
     }
@@ -55,6 +59,7 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
                 '__FP400_STATE__'      => json_encode($state, self::JSON),
                 '__FP400_GRID__'       => $grid,
                 '__FP400_COMPARISON__' => file_get_contents(__DIR__ . '/zoneComparison.js'),
+                '__FP400_RESTORE__'    => file_get_contents(__DIR__ . '/zoneRestore.js'),
                 '__FP400_BACKUPS__'    => file_get_contents(__DIR__ . '/backupManager.js'),
                 '__FP400_EDITOR__'     => $editor
             ]);
@@ -100,6 +105,15 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
     private function HandleEditorAction(string $action, mixed $input): void
     {
         $device = $this->ReadDeviceZoneState();
+        $restore = json_decode($this->GetBuffer('NativeRestore'), true);
+        if ($restore !== null && ($action === self::TIMER || $action === 'GetZoneEditorState')) {
+            if ($action === self::TIMER) {
+                $this->AdvanceNativeRestore($device, $restore);
+            } else {
+                $this->PublishEditorState($device);
+            }
+            return;
+        }
         if ($action === self::TIMER) {
             $pending = $device['pending'] ?? null;
             if ($pending !== null && Z2M_VerifyPendingFP400ZoneCommand(
@@ -120,9 +134,21 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
             return;
         }
         $limit = $action === 'PreviewNativeZoneImport' ? 2 * \Zigbee2MQTT\NativeZoneBackupFormat::MAX_BYTES + 1024 : 4096;
-        $request = \is_string($input) && strlen($input) <= $limit ? json_decode($input, true) : null;
+        // Keep the restore selection a JSON array. Numeric object keys must not become a list.
+        $request = \is_string($input) && strlen($input) <= $limit ? json_decode($input, $action !== 'RestoreNativeZones') : null;
+        if ($request instanceof \stdClass) {
+            $request = (array) $request;
+        }
         if (!\is_array($request) || $device === [] || ($request['scope'] ?? null) !== $device['scope']) {
             $this->PublishEditorState($device, 'unavailable');
+            return;
+        }
+        if ($restore !== null) {
+            if (\in_array($action, self::BACKUP_ACTIONS, true) && $action !== 'SaveNativeZoneBackup') {
+                $this->PublishBackupResponse($device, $request, ['status' => 'busy']);
+            } else {
+                $this->PublishEditorState($device, 'busy');
+            }
             return;
         }
         if (\in_array($action, self::BACKUP_ACTIONS, true)) {
@@ -194,6 +220,7 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
                 return;
             }
         }
+        $this->SetBuffer('NativeRestoreCandidate', '');
         $this->SetBuffer('NativeBackupPreview', '');
         $result = Z2M_RequestFP400ZoneCommand($this->ReadPropertyInteger('DeviceID'), $command, $request);
         $zoneId = $request['zone_id'] ?? null;
@@ -308,7 +335,7 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
             'revision'    => $device['revision'] ?? null,
             'native'      => $device['native'] ?? false,
             'software'    => $device['software'] ?? null,
-            'pending'     => ($device['pending'] ?? null) !== null,
+            'pending'     => ($device['pending'] ?? null) !== null || $this->GetBuffer('NativeRestore') !== '',
             'status'      => $status,
             'language'    => str_replace('_', '-', IPS_GetSystemLanguage()),
             'labels'      => ($labels['device'] ?? null) === $identity ? $labels['values'] : [],

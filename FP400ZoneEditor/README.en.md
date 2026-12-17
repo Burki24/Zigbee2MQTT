@@ -49,7 +49,7 @@ Backups require Zigbee2MQTT 2.x, Symcon Extension **6.14** or later and a device
 
 Each backup gets its own JSON file in the private Symcon data directory under `IPSZigbee2MQTT/fp400/<IEEE address>/`. Earlier files remain available even if you delete the editor instance. Files contain full masks, enabled states and labels saved in the editor, plus the time, comment, model, IEEE address, device name and available firmware, mounting and orientation information. Only the zone list comes from the direct read. Symcon supplies the other details.
 
-Backups exclude software zones, occupancy data, floor plans and calibration. Creating a backup does not write to the sensor. Restoring from a file is not yet available.
+Backups exclude software zones, occupancy data, floor plans and calibration. Creating a backup does not write to the sensor.
 
 ## Manage backups
 
@@ -68,7 +68,7 @@ An empty list and a backup from another FP400 each require separate confirmation
 3. Review the name, enabled state and cell count for each zone ID. The **Result** column lists all differences. Masks can differ even when cell counts match. Current names come from this editor instance. The sensor stores masks and enabled states.
 4. Choose a result to inspect the zone on the 16 × 20 grid. **Compare again** starts a fresh direct read and clears the selection.
 
-| Marker | Meaning for a future restore |
+| Marker | Meaning during a restore |
 |---|---|
 | Green • | Cell in both masks |
 | Blue + | Cell from the backup would be added |
@@ -78,7 +78,20 @@ An empty list and a backup from another FP400 each require separate confirmation
 
 The comparison shows the backup and read times. It warns if the IEEE address, mounting or direction differs. Mounting information comes from the last known device state and the placement saved in the editor. Missing details appear separately.
 
-No zones are selected initially. **Select missing zones** marks zones that exist only in the backup. **Select all differences** also includes changes to masks, enabled states and names. Identical zones and sensor-only zones cannot be selected. Selection is for preview only. The comparison leaves the sensor and backup unchanged.
+No zones are selected initially. **Select missing zones** marks zones that exist only in the backup. **Select all differences** also includes changes to masks, enabled states and names. Identical zones and sensor-only zones cannot be selected. The comparison leaves the sensor and backup unchanged.
+
+## Restore selected device zones
+
+1. Compare the backup with the sensor. Select the zones you want to restore and choose **Review selected zones**.
+2. Check the target device, backup time, zone numbers and counts of new zones, masks to overwrite and enabled states to change. Confirm each warning about another FP400 or different mounting or direction separately. The editor does not rotate masks.
+3. **Restore zone names** is selected by default. An empty name in the backup clears the existing name. Disable this option to keep local names. This excludes zones where only the name differs.
+4. Choose **Restore now**. Until then, **Cancel** returns to the selection. Follow the progress of each zone in the dialog.
+
+The editor checks the backup and reads the full zone list directly from the FP400 again before writing. If the state still matches the comparison, it sends the selected zones one at a time in ascending order. It never deletes a zone. For name-only changes, it updates the local name after verification without writing to the sensor.
+
+If a write has no matching report after five seconds, the editor requests one via `/get` once. After a matching report it verifies the entire expected list directly on the sensor through the Symcon Extension before updating the name and continuing. The last direct check also serves as the final comparison.
+
+A mismatch or 15 seconds without a matching response to a command stops the restore. Previous changes remain in place. An unconfirmed write may already have reached the sensor. Use **Compare again** to see the current state and select only the remaining differences. A restore does not resume automatically after a restart.
 
 ## Software zones
 
