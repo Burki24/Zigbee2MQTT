@@ -1107,6 +1107,107 @@ class FP400ZoneEditorTest extends TestCase
         $this->assertCount(2, $this->gateway->publications);
     }
 
+    public function testNativeListShrinkPreservesAllSixOmittedVariablesWithoutWritingThem(): void
+    {
+        $zones = [];
+        foreach (range(1, 6) as $id) {
+            $zones[] = ['zone_id' => $id, 'mask_hex' => str_repeat('0' . $id, 40), 'enabled' => $id <= 4];
+        }
+        $this->report($zones);
+        $omitted = [];
+        foreach ([5, 4] as $length) {
+            // The new length is the zero-based index of the first omitted entry.
+            foreach (['zone_id', 'mask_hex', 'enabled'] as $field) {
+                $ident = 'native_zones__' . $length . '__' . $field;
+                $variableID = IPS_GetObjectIDByIdent($ident, $this->deviceID);
+                $omitted[$ident] = [$variableID, GetValue($variableID)];
+            }
+            $remaining = array_slice($zones, 0, $length);
+            $this->device->writes = [];
+            $this->report($remaining);
+            $this->assertSame($remaining, $this->device->GetFP400ZoneState()['zones']);
+            $this->assertSame($remaining, $this->device->GetVariableMaintenanceInputs()['LastPayload']['native_zones']);
+            $written = array_column($this->device->writes, 0);
+            foreach ($omitted as $ident => [$variableID, $value]) {
+                $this->assertNotContains($ident, $written);
+                $this->assertSame($variableID, IPS_GetObjectIDByIdent($ident, $this->deviceID));
+                $this->assertSame($value, GetValue($variableID), $ident);
+            }
+        }
+
+        $this->device->writes = [];
+        $this->report($zones);
+        $written = array_column($this->device->writes, 0);
+        foreach ($omitted as $ident => [$variableID]) {
+            $this->assertSame($variableID, IPS_GetObjectIDByIdent($ident, $this->deviceID));
+            $this->assertContains($ident, $written);
+        }
+    }
+
+    public function testNativeListMiddleRemovalMovesPayloadValuesButKeepsZoneIdentity(): void
+    {
+        $first = ['zone_id' => 1, 'mask_hex' => str_repeat('11', 40), 'enabled' => true];
+        $middle = ['zone_id' => 2, 'mask_hex' => str_repeat('22', 40), 'enabled' => true];
+        $last = ['zone_id' => 7, 'mask_hex' => str_repeat('77', 40), 'enabled' => false];
+        $this->report([$first, $middle, $last]);
+        $slot = IPS_GetObjectIDByIdent('native_zones__1__zone_id', $this->deviceID);
+        $this->device->writes = [];
+        $this->report([$first, $last]);
+
+        $this->assertSame([$first, $last], $this->device->GetFP400ZoneState()['zones']);
+        $this->assertSame([$first, $last], $this->device->GetVariableMaintenanceInputs()['LastPayload']['native_zones']);
+        $this->assertSame($slot, IPS_GetObjectIDByIdent('native_zones__1__zone_id', $this->deviceID));
+        $this->assertSame(7, (int) GetValue($slot));
+        $this->assertSame($last['mask_hex'], GetValue(IPS_GetObjectIDByIdent('native_zones__1__mask_hex', $this->deviceID)));
+        $this->assertFalse(GetValue(IPS_GetObjectIDByIdent('native_zones__1__enabled', $this->deviceID)));
+        $this->assertNotContains('native_zones__2__zone_id', array_column($this->device->writes, 0));
+    }
+
+    public function testNativeListReorderingChangesPayloadPositionsButNotZoneRevision(): void
+    {
+        $first = ['zone_id' => 2, 'mask_hex' => str_repeat('12', 40), 'enabled' => true];
+        $second = ['zone_id' => 8, 'mask_hex' => str_repeat('34', 40), 'enabled' => false];
+        $this->report([$first, $second]);
+        $revision = $this->device->GetFP400ZoneState()['revision'];
+        $this->assertNotNull($revision);
+        $this->report([$second, $first]);
+
+        $state = $this->device->GetFP400ZoneState();
+        $this->assertSame([$first, $second], $state['zones']);
+        $this->assertSame($revision, $state['revision']);
+        $this->assertSame([$second, $first], $this->device->GetVariableMaintenanceInputs()['LastPayload']['native_zones']);
+        $this->assertSame(8, (int) GetValue(IPS_GetObjectIDByIdent('native_zones__0__zone_id', $this->deviceID)));
+        $this->assertSame(2, (int) GetValue(IPS_GetObjectIDByIdent('native_zones__1__zone_id', $this->deviceID)));
+    }
+
+    public function testNativeListOnlyExplicitEmptyReportClearsTheCurrentZones(): void
+    {
+        $zone = ['zone_id' => 3, 'mask_hex' => str_repeat('ab', 40), 'enabled' => true];
+        $this->report([$zone]);
+        $ident = 'native_zones__0__enabled';
+        $id = IPS_GetObjectIDByIdent($ident, $this->deviceID);
+        $this->device->writes = [];
+        $ignored = [
+            'missing key'  => [['linkquality' => 90], false],
+            'null'         => [['native_zones' => null], false],
+            'empty object' => [['native_zones' => (object) []], false],
+            'retained'     => [['native_zones' => []], true]
+        ];
+        foreach ($ignored as $case => [$payload, $retained]) {
+            $this->publishReport($payload, self::TOPIC, $retained);
+            $this->assertSame([$zone], $this->device->GetFP400ZoneState()['zones'], $case);
+            $this->assertSame([$zone], $this->device->GetVariableMaintenanceInputs()['LastPayload']['native_zones'], $case);
+            $this->assertNotContains($ident, array_column($this->device->writes, 0), $case);
+        }
+
+        $this->report([]);
+        $this->assertSame([], $this->device->GetFP400ZoneState()['zones']);
+        $this->assertSame([], $this->device->GetVariableMaintenanceInputs()['LastPayload']['native_zones']);
+        $this->assertNotContains($ident, array_column($this->device->writes, 0));
+        $this->assertSame($id, IPS_GetObjectIDByIdent($ident, $this->deviceID));
+        $this->assertTrue(GetValue($id));
+    }
+
     public function testMalformedNativeListsCannotReplaceZonesOrConfirmReads(): void
     {
         (new ReflectionMethod($this->device, 'RegisterVariableBoolean'))->invoke($this->device, 'occupancy_1', 'Occupancy');

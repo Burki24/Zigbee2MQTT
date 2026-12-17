@@ -1734,6 +1734,61 @@ class DevicesTest extends DumpInclude
         $this->assertSame(23.25, self::getExportDebugData($iid)['LastPayload']['temperature']);
     }
 
+    public function testPayloadListShrinkAndEmptyKeepVariableIDsUntilValuesReturn(): void
+    {
+        [$iid, $debug] = $this->createTestInstance('RTCGQ01LM.json');
+        $device = IPS\InstanceManager::getInstanceInterface($iid);
+        $topic = $debug['Config']['MQTTBaseTopic'] . '/' . $debug['Config']['MQTTTopic'];
+        $send = static fn (array $payload) => $device->ReceiveData(self::buildMqttRequest($topic, $payload));
+
+        $send(['samples' => ['first', 'second']]);
+        $first = IPS_GetObjectIDByIdent('samples__0', $iid);
+        $second = IPS_GetObjectIDByIdent('samples__1', $iid);
+        $send(['samples' => ['updated']]);
+        $this->assertSame(['updated'], $device->GetVariableMaintenanceInputs()['LastPayload']['samples']);
+        $this->assertSame('updated', GetValue($first));
+        $this->assertSame('second', GetValue($second));
+
+        $send(['linkquality' => 80]);
+        $inputs = $device->GetVariableMaintenanceInputs();
+        $this->assertArrayNotHasKey('samples', $inputs['LatestPayload']);
+        $this->assertSame(['updated'], $inputs['LastPayload']['samples']);
+
+        $send(['samples' => []]);
+        $inputs = $device->GetVariableMaintenanceInputs();
+        $this->assertSame([], $inputs['LatestPayload']['samples']);
+        $this->assertSame([], $inputs['LastPayload']['samples']);
+        $this->assertSame('updated', GetValue($first));
+        $this->assertSame('second', GetValue($second));
+
+        $send(['samples' => ['new first', 'new second']]);
+        $this->assertSame($first, IPS_GetObjectIDByIdent('samples__0', $iid));
+        $this->assertSame($second, IPS_GetObjectIDByIdent('samples__1', $iid));
+        $this->assertSame('new first', GetValue($first));
+        $this->assertSame('new second', GetValue($second));
+    }
+
+    public function testPayloadListMissingSubPropertyDoesNotMergeOldFieldsIntoNewEntries(): void
+    {
+        [$iid, $debug] = $this->createTestInstance('RTCGQ01LM.json');
+        $device = IPS\InstanceManager::getInstanceInterface($iid);
+        $topic = $debug['Config']['MQTTBaseTopic'] . '/' . $debug['Config']['MQTTTopic'];
+        $send = static fn (array $entries) => $device->ReceiveData(self::buildMqttRequest($topic, ['samples' => $entries]));
+
+        $send([['label' => 'A', 'active' => true], ['label' => 'B', 'active' => false]]);
+        $active = IPS_GetObjectIDByIdent('samples__0__active', $iid);
+        $next = [['label' => 'C'], ['label' => 'B', 'active' => true]];
+        $send($next);
+        $this->assertSame($next, $device->GetVariableMaintenanceInputs()['LastPayload']['samples']);
+        $this->assertSame('C', GetValue(IPS_GetObjectIDByIdent('samples__0__label', $iid)));
+        $this->assertTrue(GetValue(IPS_GetObjectIDByIdent('samples__1__active', $iid)));
+        $this->assertTrue(GetValue($active));
+
+        $send([['label' => 'C', 'active' => false]]);
+        $this->assertSame($active, IPS_GetObjectIDByIdent('samples__0__active', $iid));
+        $this->assertFalse(GetValue($active));
+    }
+
     public function testVariableSelectionCreatesBinaryAndEnumVariablesWithIncompleteFeatureIdentity(): void
     {
         [$iid] = $this->createTestInstance('RTCGQ01LM.json');
