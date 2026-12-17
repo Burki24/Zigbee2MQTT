@@ -40,7 +40,10 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
     {
         parent::ApplyChanges();
         $this->SetBuffer('NativeRestoreCandidate', '');
-        $this->SetBuffer('NativeRestore', '');
+        $restore = json_decode($this->GetBuffer('NativeRestore'), true);
+        if ($restore !== null) {
+            $this->FinishNativeRestore($restore, 'restore_interrupted');
+        }
         $this->SetVisualizationType(INSTANCE_VISUALIZATION_TYPE_HTML_FULLSCREEN);
         $this->SetTimerInterval(self::TIMER, $this->GetBuffer('ZoneCommand') === '' ? 0 : 1000);
     }
@@ -141,6 +144,10 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
         }
         if (!\is_array($request) || $device === [] || ($request['scope'] ?? null) !== $device['scope']) {
             $this->PublishEditorState($device, 'unavailable');
+            return;
+        }
+        if ($action === 'GetNativeRestoreStatus') {
+            $this->PublishBackupResponse($device, $request, $this->NativeRestoreStatus($request, $restore));
             return;
         }
         if ($restore !== null) {
@@ -433,11 +440,17 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
     {
         $stored = $this->ReadAttributeArray('ZoneLabels');
         $labels = ($stored['device'] ?? null) === $identity ? $stored['values'] : [];
+        $this->WriteZoneLabel($identity, $labels, $zoneId, $label);
+    }
+
+    private function WriteZoneLabel(string $identity, array $labels, int $zoneId, string $label): array
+    {
         if ($label === '') {
             unset($labels[$zoneId]);
         } else {
             $labels[$zoneId] = $label;
         }
         $this->WriteAttributeArray('ZoneLabels', ['device' => $identity, 'values' => $labels]);
+        return $labels;
     }
 }

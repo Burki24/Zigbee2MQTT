@@ -76,7 +76,7 @@ function reviewRestore(nameOnly = false) {
     element('compareBackup').click();
     const saved = {...zone, label: 'Desk'};
     const rows = [{zone_id: 1, saved, current: zone, changes: ['label']}];
-    if (!nameOnly) rows.push({zone_id: 2, saved: {...saved, zone_id: 2}, current: null, changes: ['missing']});
+    if (!nameOnly) rows.push({zone_id: 2, saved: {...saved, zone_id: 2, label: ''}, localLabel: 'Keep', current: null, changes: ['missing']});
     reply({requestId: commands.pop()[1].requestId, statusMode: 'backups', status: 'comparison_ready', comparison: {
         token: 'selection', rows, mountingChanges: nameOnly ? [] : ['direction'], mountingUnknown: [], foreign: !nameOnly,
         sourceIEEE: 'abc', targetIEEE: 'def', created: '2026-01-01T10:00:00Z', checked: '2026-01-02T10:00:00Z'
@@ -92,6 +92,8 @@ test('restore requires separate confirmations, supports cancellation and exclude
     const {element, commands, reply} = reviewRestore();
     assert.match(element('restoreWarning').textContent, /abc → def/);
     assert.match(element('restoreSummary').textContent, /Zones 1, 2/);
+    assert.match(element('restoreSummary').textContent, /Names to change · 2/);
+    assert.match(element('restoreSummary').textContent, /Zone 2 · Keep → —/);
     element('cancelRestore').click();
     assert.equal(element('comparison').hidden, false);
     assert.equal(commands.length, 0);
@@ -107,6 +109,7 @@ test('restore requires separate confirmations, supports cancellation and exclude
     element('restoreLabels').checked = false;
     element('restoreLabels').handlers.change();
     assert.match(element('restoreSummary').textContent, /^Zones 2\n/);
+    assert.doesNotMatch(element('restoreSummary').textContent, /Keep/);
     confirm.click();
     confirm.click();
     assert.equal(commands.length, 1);
@@ -157,11 +160,30 @@ test('restore blocks empty name-only selections and handles lost progress update
     element('confirmRestore').click();
     assert.equal(commands.length, 1);
     expire();
+    assert.deepEqual(commands[1], ['GetNativeRestoreStatus', {scope: 'device', requestId: commands[0][1].requestId}]);
+    expire();
     assert.match(element('backupFileStatus').textContent, /may still be running/);
     assert.equal(element('closeBackup').disabled, false);
     assert.equal(element('restoreReview').hidden, true);
 });
 
+
+test('restore recovers the last report without repeating a write after losing progress updates', () => {
+    const {element, commands, reply, expire} = reviewRestore(true);
+    element('confirmRestore').click();
+    const requestId = commands[0][1].requestId;
+    const packet = {requestId, statusMode: 'backups'};
+    reply({...packet, status: 'restore_progress', phase: 'preflight', zones: {1: 'waiting'}});
+    expire();
+    assert.deepEqual(commands.map(([action]) => action), ['RestoreNativeZones', 'GetNativeRestoreStatus']);
+    reply({...packet, status: 'restore_finished', phase: 'stopped', error: 'label_failed', zones: {1: 'label_failed'}});
+    assert.match(element('restoreSteps').children[0].textContent, /Name not verified/);
+    assert.match(element('restoreResult').textContent, /local name/);
+    assert.equal(element('restoreProgress').value, 0);
+    assert.equal(element('closeBackup').disabled, false);
+    reply({...packet, status: 'restore_progress', phase: 'preflight', zones: {1: 'waiting'}});
+    assert.equal(element('closeBackup').disabled, false);
+});
 
 test('comparison shows only the requested mask and never selects sensor-only or identical rows', () => {
     const {openBackups, element, commands, reply, zone} = openEditor();

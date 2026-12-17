@@ -55,8 +55,12 @@ trait NativeZoneRestore
             return $source;
         }
         unset($run['comparison']);
+        if (!$request['labels']) {
+            unset($run['labels']);
+        }
         $run['mounting'] = $comparison['currentMounting'];
         $run['requestId'] = $request['requestId'] ?? '';
+        $this->SetBuffer('NativeRestoreReceipt', '');
         $this->SetBuffer('NativeBackupPreview', '');
         return $this->RequestRestoreStep($run, 'preflight');
     }
@@ -65,11 +69,17 @@ trait NativeZoneRestore
     {
         $write = $phase === 'writing';
         $request = ['scope' => $run['scope']];
+        if (isset($run['id'])) {
+            $request['previousCommand'] = $run['id'];
+        }
         if ($write) {
             $request += ['revision' => $revision] + $run['jobs'][$zone]['zone'];
         }
         $id = Z2M_RequestFP400ZoneCommand($this->ReadPropertyInteger('DeviceID'), $write ? 'write' : 'read_direct', $request);
         if (!preg_match('/\A[0-9a-f]{24}\z/', $id)) {
+            if ($write && $id === 'send_failed') {
+                $run['jobs'][$zone]['status'] = 'unverified';
+            }
             return $this->FinishNativeRestore($run, $id);
         }
         if ($write) {
@@ -90,7 +100,13 @@ trait NativeZoneRestore
 
     private function AdvanceNativeRestore(array $device, array $run): void
     {
-        $reply = $this->CheckRestoreStep($device, $run);
+        try {
+            $reply = $this->CheckRestoreStep($device, $run);
+        } catch (\Throwable $error) {
+            // A timer must never replay a step after an exception with an uncertain outcome.
+            $reply = $this->FinishNativeRestore($run, 'restore_interrupted');
+            $this->SendDebug('FP400 restore interrupted', $error::class, 0);
+        }
         if ($reply === null) {
             return;
         }
@@ -107,7 +123,7 @@ trait NativeZoneRestore
         $this->PublishBackupResponse($device, $run, $reply);
     }
 
-    private function CheckRestoreStep(array $device, array $run): ?array
+    private function CheckRestoreStep(array $device, array &$run): ?array
     {
         if (!($device['native'] ?? false) || $device['scope'] !== $run['scope'] || $device['identity'] !== $run['identity']
             || $this->ReadPropertyInteger('FloorPlanID') !== $run['media']) {
@@ -147,8 +163,11 @@ trait NativeZoneRestore
         if (!isset($source['data'])) {
             return $this->FinishNativeRestore($run, $source['status']);
         }
-        if ($run['active'] !== null) {
-            $this->CompleteRestoreZone($run, $run['active']);
+        if (isset($run['labels']) && $this->ReadRestoreLabels($run['identity']) !== $run['labels']) {
+            return $this->FinishNativeRestore($run, 'labels_changed');
+        }
+        if ($run['active'] !== null && !$this->CompleteRestoreZone($run, $run['active'])) {
+            return $this->FinishNativeRestore($run, 'label_failed');
         }
         foreach ($run['jobs'] as $id => $job) {
             if ($job['status'] !== 'waiting') {
@@ -158,18 +177,48 @@ trait NativeZoneRestore
                 return $this->RequestRestoreStep($run, 'writing', $id, $result['revision']);
             }
             // Name-only differences are local and the full list has just been verified.
-            $this->CompleteRestoreZone($run, $id);
+            if (!$this->CompleteRestoreZone($run, $id)) {
+                return $this->FinishNativeRestore($run, 'label_failed');
+            }
         }
         return $this->FinishNativeRestore($run, '');
     }
 
-    private function CompleteRestoreZone(array &$run, int $id): void
+    // The usual attribute helper returns [] on a read error. Never treat that as permission to erase names.
+    private function ReadRestoreLabels(string $identity): ?array
+    {
+        try {
+            $json = DataCompressionHelper::Decode($this->ReadAttributeString('ZoneLabels'));
+            $stored = json_decode($json ?? '', true);
+        } catch (\Throwable) {
+            return null;
+        }
+        if ($stored === [] && trim($json) === '[]') {
+            return [];
+        }
+        if (!\is_string($stored['device'] ?? null) || !preg_match('/\A[0-9a-f]{64}\z/', $stored['device']) || !\is_array($stored['values'] ?? null)) {
+            return null;
+        }
+        foreach ($stored['values'] as $id => $label) {
+            if (!\is_int($id) || $id < 1 || $id > 8 || !\is_string($label)) {
+                return null;
+            }
+        }
+        return $stored['device'] === $identity ? $stored['values'] : [];
+    }
+
+    private function CompleteRestoreZone(array &$run, int $id): bool
     {
         $label = $run['jobs'][$id]['label'];
-        if ($label !== null) {
-            $this->SaveZoneLabel($run['identity'], $id, $label);
+        if ($label !== null && ($run['labels'][$id] ?? '') !== $label) {
+            $run['labels'] = $this->WriteZoneLabel($run['identity'], $run['labels'], $id, $label);
+            if ($this->ReadRestoreLabels($run['identity']) !== $run['labels']) {
+                $run['jobs'][$id]['status'] = 'label_failed';
+                return false;
+            }
         }
         $run['jobs'][$id]['status'] = 'restored';
+        return true;
     }
 
     private function RestoreProgress(array $run): array
@@ -181,13 +230,34 @@ trait NativeZoneRestore
         ];
     }
 
+    /** A lost visualization push may be recovered without starting or advancing a device command. */
+    private function NativeRestoreStatus(array $request, ?array $run): array
+    {
+        $record = $run ?? json_decode($this->GetBuffer('NativeRestoreReceipt'), true);
+        $id = $request['requestId'] ?? '';
+        if (!\is_string($id) || $id === '' || strlen($id) > 64 || ($record['requestId'] ?? null) !== $id
+            || ($run !== null && $run['deadline'] <= microtime(true))
+            || $record['scope'] !== $request['scope'] || $record['media'] !== $this->ReadPropertyInteger('FloorPlanID')) {
+            return ['status' => 'restore_unknown'];
+        }
+        return $run === null ? $record['reply'] : $this->RestoreProgress($run);
+    }
+
     private function FinishNativeRestore(array $run, string $error): array
     {
         $this->SetBuffer('NativeRestore', '');
         $this->SetTimerInterval(self::TIMER, 0);
-        if ($error !== '' && isset($run['active']) && $run['jobs'][$run['active']]['status'] !== 'restored') {
+        if ($error !== '' && isset($run['active']) && \in_array($run['jobs'][$run['active']]['status'], ['writing', 'checking'], true)) {
             $run['jobs'][$run['active']]['status'] = 'unverified';
         }
-        return ['status' => 'restore_finished', 'phase' => $error === '' ? 'done' : 'stopped', 'error' => $error] + $this->RestoreProgress($run);
+        $reply = ['status' => 'restore_finished', 'phase' => $error === '' ? 'done' : 'stopped', 'error' => $error] + $this->RestoreProgress($run);
+        // Keep only the last status in volatile memory, never the masks or a resumable command.
+        $this->SetBuffer('NativeRestoreReceipt', json_encode([
+            'scope'     => $run['scope'],
+            'media'     => $run['media'],
+            'requestId' => $run['requestId'],
+            'reply'     => $reply
+        ], self::JSON));
+        return $reply;
     }
 }

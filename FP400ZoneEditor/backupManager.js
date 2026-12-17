@@ -15,6 +15,9 @@ function createBackupManager(element, text, scope, redraw, zoneSummary) {
         backup_access_failed: 'Cannot access the backup directory.',
         backup_changed: 'The selected backup has changed or is missing. Refresh the list.',
         restore_expired: 'This selection is no longer valid. Compare the backup again.',
+        restore_interrupted: 'The restore was interrupted. Check the sensor before trying again.',
+        labels_changed: 'Local names changed or could not be read. Check the names and compare again.',
+        label_failed: 'The local name could not be verified. Check the sensor and editor before retrying.',
         refresh: 'The sensor or placement changed. Compare the backup again.',
         backup_duplicate: 'This backup already exists. No copy was created.',
         backup_deleted: 'Backup deleted.',
@@ -46,10 +49,21 @@ function createBackupManager(element, text, scope, redraw, zoneSummary) {
         } else if (action !== 'ListNativeZoneBackups') {
             notice.textContent = text(action === 'PreviewNativeZoneImport' ? 'Checking file…' : 'Processing request…');
         }
-        timer = window.setTimeout(failed, 20000);
+        timer = window.setTimeout(action === 'RestoreNativeZones' ? recoverProgress : failed, 20000);
         redraw();
         try {
             requestAction(action, JSON.stringify({scope, requestId, ...fields}));
+        } catch {
+            failed();
+        }
+    }
+
+    function recoverProgress() {
+        if (pending?.action !== 'RestoreNativeZones') return;
+        // Never repeat the original restore on a timeout. Only query its status.
+        timer = window.setTimeout(failed, 5000);
+        try {
+            requestAction('GetNativeRestoreStatus', JSON.stringify({scope, requestId: pending.requestId}));
         } catch {
             failed();
         }
@@ -160,13 +174,17 @@ function createBackupManager(element, text, scope, redraw, zoneSummary) {
     function receive(data) {
         if (!dialog.open || !pending || data.requestId !== pending.requestId) return;
         const {action, id} = pending;
+        if (action === 'RestoreNativeZones' && data.status === 'restore_unknown') {
+            failed();
+            return;
+        }
         if (data.status === 'comparison_pending' && action === 'CompareNativeZoneBackup') return;
         window.clearTimeout(timer);
         if (action === 'RestoreNativeZones' && ['restore_progress', 'restore_finished'].includes(data.status)) {
             const first = review?.kind !== 'report';
             review = {kind: 'report'};
             notice.textContent = '';
-            if (data.status === 'restore_progress') timer = window.setTimeout(failed, 20000);
+            if (data.status === 'restore_progress') timer = window.setTimeout(recoverProgress, 20000);
             else pending = null;
             restore.progress(data, messages);
             redraw();

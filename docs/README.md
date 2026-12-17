@@ -38,3 +38,11 @@ The translation scanner is a manually executed Symcon script. By default it crea
 - [x] **Aqara FP400** – Gerätestand erneut prüfen, ausgewählte Zonen nach Bestätigung wiederherstellen und Fortschritt pro Zone anzeigen.
 
   **Aqara FP400** – Recheck the device state, restore selected zones after confirmation and show progress for each zone.
+
+- [x] **Aqara FP400** – Teilabbrüche, konkurrierende Aufträge, Speicherfehler und verlorene Rückmeldungen der Wiederherstellung lokal mit simuliertem Sensor prüfen.
+
+  **Aqara FP400** – Test partial restores, intervening commands, storage failures and lost status updates locally with a simulated sensor.
+
+- [ ] **Aqara FP400** – Den vollständigen Ablauf in Symcon und am realen Sensor prüfen. Schreibtests am Gerät erst nach geprüfter Sicherung und gesonderter Freigabe durchführen.
+
+  **Aqara FP400** – Verify the full workflow in Symcon with a real sensor. Obtain separate approval and verify the backup before testing writes on the device.

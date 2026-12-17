@@ -52,6 +52,10 @@ trait FP400ZoneDevice
             if ($state['pending'] !== null) {
                 return 'busy';
             }
+            // An intervening command can leave the revision unchanged. Check the chain under the same lock as reservation.
+            if (isset($request['previousCommand']) && $request['previousCommand'] !== ($state['result']['id'] ?? null)) {
+                return 'refresh';
+            }
             if (!$this->HasActiveParent()) {
                 return 'offline';
             }
@@ -99,9 +103,13 @@ trait FP400ZoneDevice
         }
 
         $context = $this->GetFP400ZoneContext();
-        if (($context['native'] ?? false) && ($context['scope'] ?? '') === ($request['scope'] ?? null)
-            && $this->SendFP400ZoneCommand($operation)) {
-            return $operation['id'];
+        try {
+            if (($context['native'] ?? false) && ($context['scope'] ?? '') === ($request['scope'] ?? null)
+                && $this->SendFP400ZoneCommand($operation)) {
+                return $operation['id'];
+            }
+        } catch (\Throwable $error) {
+            $this->SendDebug('FP400 zone command failed', $error::class, 0);
         }
 
         $this->WithFP400ZoneLock(function () use ($operation): void
@@ -109,6 +117,9 @@ trait FP400ZoneDevice
             $state = $this->ReadFP400ZoneState();
             if (($state['pending']['id'] ?? null) === $operation['id']) {
                 $state['pending'] = null;
+                if (\in_array($operation['action'], ['write', 'remove'], true)) {
+                    $state['revision'] = null;
+                }
                 $state['result'] = ['id' => $operation['id'], 'status' => 'send_failed'];
                 $this->StoreFP400ZoneState($state);
             }
@@ -167,7 +178,7 @@ trait FP400ZoneDevice
                 return false;
             }
             $previous = $state;
-            if ($pending === null && $state['revision'] === null && $state['result']['status'] === 'unconfirmed') {
+            if ($pending === null && $state['revision'] === null && \in_array($state['result']['status'], ['unconfirmed', 'send_failed'], true)) {
                 // Cached MQTT fields can reappear with unrelated device reports after a timeout.
                 // Require a new explicit read before permitting another edit in this case.
                 return false;

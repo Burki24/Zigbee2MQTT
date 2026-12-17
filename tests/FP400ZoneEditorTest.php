@@ -27,9 +27,19 @@ class FP400ZoneEditorWithClock extends Zigbee2MQTTFP400ZoneEditor
     public array $lastEditorState = [];
     public string $backupRoot = '';
     public bool $corruptReadBack = false;
+    public bool $rejectLabels = false;
+    public bool $failReadingFile = false;
+
+    protected function WriteAttributeString(string $Name, string $Value): bool
+    {
+        return !($this->rejectLabels && $Name === 'ZoneLabels') && parent::WriteAttributeString($Name, $Value);
+    }
 
     protected function ReadNativeZoneBackupFile(string $file): string|false
     {
+        if ($this->failReadingFile) {
+            throw new RuntimeException('Storage interrupted');
+        }
         $bytes = parent::ReadNativeZoneBackupFile($file);
         return $this->corruptReadBack ? substr($bytes, 0, -2) : $bytes;
     }
@@ -62,12 +72,30 @@ class FP400ZoneEditorWithClock extends Zigbee2MQTTFP400ZoneEditor
 class FP400SoftwareDevice extends Zigbee2MQTTDevice
 {
     public const OPTION = ['property' => 'software_zones', 'type' => 'list'];
+    public bool $failWrite = false;
+    public ?Closure $beforeWrite = null;
     public array $softwareZones = [];
     public array $softwareWrites = [];
     public bool $acceptSoftwareWrite = true;
 
     public array $writes = [];
     public int $tileChecks = 0;
+
+    public function RequestFP400ZoneCommand(string $action, array $request): string
+    {
+        if ($action === 'write' && $this->beforeWrite !== null) {
+            ($this->beforeWrite)();
+        }
+        return parent::RequestFP400ZoneCommand($action, $request);
+    }
+
+    public function Command(string $topic, string $value): bool
+    {
+        if ($topic === 'set' && $this->failWrite) {
+            throw new RuntimeException('Transport interrupted');
+        }
+        return parent::Command($topic, $value);
+    }
 
     protected function ShouldForceSensorTile(): bool
     {
@@ -176,6 +204,233 @@ class FP400ZoneEditorTest extends TestCase
                 rmdir($path);
             }
         }
+    }
+
+    public function testRestoreRejectsLostLabelWriteAfterVerifiedSensorChange(): void
+    {
+        $data = $this->backupDocument();
+        $data['zones'][] = ['zone_id' => 3] + $data['zones'][0];
+        $request = $this->restoreSelection($data, [], [2, 3]);
+        $this->backupAction('RestoreNativeZones', $request);
+        $this->restoreRead([]);
+        $this->report([$data['zones'][0]]);
+        $this->backupAction('CheckZoneCommand');
+        $this->editor->rejectLabels = true;
+        $result = $this->restoreRead([$data['zones'][0]]);
+        $this->assertSame('stopped', $result['phase']);
+        $this->assertSame('label_failed', $result['error']);
+        $this->assertSame([2 => 'label_failed', 3 => 'waiting'], $result['zones']);
+        $this->assertSame([], $this->backupAction('GetZoneEditorState')['labels']);
+        $this->assertCount(3, $this->gateway->publications);
+    }
+
+    public function testRestoreProtectsNamesOfMissingZonesAndDetectsInterveningLocalEdits(): void
+    {
+        $data = $this->backupDocument();
+        $data['zones'][0]['label'] = '';
+        $store = new ReflectionMethod($this->editor, 'WriteAttributeArray');
+        $device = $this->device->GetFP400ZoneState()['identity'];
+        $store->invoke($this->editor, 'ZoneLabels', ['device' => $device, 'values' => [2 => 'Existing', 7 => 'Keep']]);
+        $request = $this->restoreSelection($data, [], [2]);
+        $this->assertSame('Existing', $this->editor->lastVisualizationState['comparison']['rows'][0]['localLabel']);
+        $this->backupAction('RestoreNativeZones', $request);
+        $store->invoke($this->editor, 'ZoneLabels', ['device' => $device, 'values' => [2 => 'Edited', 7 => 'Keep']]);
+        $result = $this->restoreRead([]);
+        $this->assertSame('labels_changed', $result['error']);
+        $this->assertSame([2 => 'Edited', 7 => 'Keep'], $this->backupAction('GetZoneEditorState')['labels']);
+        $this->assertCount(1, $this->gateway->publications);
+    }
+
+    public function testRestoreDoesNotOverwriteUnreadableLabelStorage(): void
+    {
+        $data = $this->backupDocument();
+        $request = $this->restoreSelection($data, $data['zones'], [2]);
+        $this->backupAction('RestoreNativeZones', $request);
+        (new ReflectionMethod($this->editor, 'WriteAttributeString'))->invoke($this->editor, 'ZoneLabels', 'Z2MZ1:broken');
+        $reply = $this->restoreRead($data['zones']);
+        $this->assertSame('labels_changed', $reply['error']);
+        $this->assertSame('Z2MZ1:broken', (new ReflectionMethod($this->editor, 'ReadAttributeString'))->invoke($this->editor, 'ZoneLabels'));
+        $this->assertCount(1, $this->gateway->publications);
+    }
+
+    public function testRestoreStopsIfAnotherCommandCompletesBetweenReadAndWrite(): void
+    {
+        $request = $this->restoreSelection($this->backupDocument(), [], [2]);
+        $this->backupAction('RestoreNativeZones', $request);
+        $this->device->beforeWrite = function (): void
+        {
+            $state = $this->device->GetFP400ZoneState();
+            $this->device->RequestFP400ZoneCommand('read', ['scope' => $state['scope']]);
+            $this->report([]);
+        };
+        $result = $this->restoreRead([]);
+        $this->assertSame('stopped', $result['phase']);
+        $this->assertSame('refresh', $result['error']);
+        $this->assertSame([2 => 'waiting'], $result['zones']);
+        $this->assertCount(2, $this->gateway->publications);
+    }
+
+    public function testRestoreDoesNotRetryWhenTransportThrows(): void
+    {
+        $request = $this->restoreSelection($this->backupDocument(), [], [2]);
+        $this->backupAction('RestoreNativeZones', $request);
+        $this->device->failWrite = true;
+        $result = $this->restoreRead([]);
+        $this->assertSame('stopped', $result['phase']);
+        $this->assertSame('send_failed', $result['error']);
+        $this->assertSame([2 => 'unverified'], $result['zones']);
+        $this->assertNull($this->device->GetFP400ZoneState()['pending']);
+        $this->report([]);
+        $this->assertNull($this->device->GetFP400ZoneState()['revision']);
+        $this->device->failWrite = false;
+        $this->backupAction('CheckZoneCommand');
+        $this->assertSame('restore_expired', $this->backupAction('RestoreNativeZones', $request)['status']);
+        $this->assertCount(1, $this->gateway->publications);
+    }
+
+    public function testRestoreStatusRecoveryNeverAdvancesCommandsAndOnlyReturnsMatchingReceipt(): void
+    {
+        $data = $this->backupDocument();
+        $request = $this->restoreSelection($data, [], [2]);
+        $this->backupAction('RestoreNativeZones', $request);
+        $status = ['requestId' => $request['requestId']];
+        $this->assertSame('restore_unknown', $this->backupAction('GetNativeRestoreStatus', ['requestId' => 'other'])['status']);
+        $this->assertSame('preflight', $this->backupAction('GetNativeRestoreStatus', $status)['phase']);
+        $this->restoreRead([]);
+        $this->report($data['zones']);
+        $this->assertSame('writing', $this->backupAction('GetNativeRestoreStatus', $status)['phase']);
+        $this->assertCount(2, $this->gateway->publications);
+        $this->backupAction('CheckZoneCommand');
+        $result = $this->restoreRead($data['zones']);
+        $this->assertSame('done', $result['phase']);
+        $this->assertSame($result, $this->backupAction('GetNativeRestoreStatus', $status));
+        $this->assertSame('restore_unknown', $this->backupAction('GetNativeRestoreStatus', ['requestId' => 'other'])['status']);
+        $this->assertCount(3, $this->gateway->publications);
+    }
+
+    public function testRestoreInterruptionKeepsConfirmedStepsAndDiscardsLateConfirmation(): void
+    {
+        $data = $this->backupDocument();
+        $data['zones'][] = ['zone_id' => 3] + $data['zones'][0];
+        $data['zones'][] = ['zone_id' => 4] + $data['zones'][0];
+        $request = $this->restoreSelection($data, [], [2, 3, 4]);
+        $this->backupAction('RestoreNativeZones', $request);
+        $this->restoreRead([]);
+        $this->report([$data['zones'][0]]);
+        $this->backupAction('CheckZoneCommand');
+        $this->restoreRead([$data['zones'][0]]);
+        IPS_ApplyChanges($this->editorID);
+        $this->report(array_slice($data['zones'], 0, 2));
+        $this->backupAction('CheckZoneCommand');
+        $status = $this->backupAction('GetNativeRestoreStatus', ['requestId' => $request['requestId']]);
+        $this->assertSame('restore_interrupted', $status['error']);
+        $this->assertSame([2 => 'restored', 3 => 'unverified', 4 => 'waiting'], $status['zones']);
+        $this->assertSame([2 => 'Desk'], $this->backupAction('GetZoneEditorState')['labels']);
+        $this->assertCount(4, $this->gateway->publications);
+    }
+
+    public function testRestoreStopsOnChangedMountingEvenAfterAcknowledgingOriginalWarning(): void
+    {
+        $data = $this->backupDocument();
+        $data['device']['ieee'] = '0x00158d0000000013';
+        $this->publishReport(['installation_mode' => 'wall', 'installation_height' => 2100]);
+        $request = $this->restoreSelection($data, [], [2]) + ['confirmForeign' => true, 'confirmMounting' => true];
+        $this->assertSame('preflight', $this->backupAction('RestoreNativeZones', $request)['phase']);
+        $this->publishReport(['installation_height' => 2200]);
+        $this->assertSame('refresh', $this->restoreRead([])['error']);
+        $this->assertCount(1, $this->gateway->publications);
+    }
+
+    public function testRestoreRequiresAValidDirectVerificationDespiteMatchingMqttReport(): void
+    {
+        $data = $this->backupDocument();
+        $request = $this->restoreSelection($data, [], [2]);
+        $this->backupAction('RestoreNativeZones', $request);
+        $this->restoreRead([]);
+        $this->report($data['zones']);
+        $this->backupAction('CheckZoneCommand');
+        $id = $this->device->GetFP400ZoneState()['pending']['id'];
+        $this->publishReport(['transaction' => $id, 'ieee_address' => self::IEEE, 'status' => 'ok', 'native_zones' => $data['zones']], self::DIRECT_RESPONSE, true);
+        $this->assertSame($id, $this->device->GetFP400ZoneState()['pending']['id']);
+        $result = $this->restoreRead([['zone_id' => 2]]);
+        $this->assertSame('invalid_zones', $result['error']);
+        $this->assertSame([2 => 'unverified'], $result['zones']);
+        $this->assertSame([], $this->backupAction('GetZoneEditorState')['labels']);
+        $this->assertCount(3, $this->gateway->publications);
+    }
+
+    public function testRestoreRetryUsesFreshComparisonAndPreservesUnselectedState(): void
+    {
+        $data = $this->backupDocument();
+        $data['device']['ieee'] = '0x00158d0000000013';
+        $data['device']['name'] = 'Other/Sensor/set';
+        $data['zones'][] = ['zone_id' => 3, 'label' => 'Window'] + $data['zones'][0];
+        $extra = ['zone_id' => 7] + $data['zones'][0];
+        $this->backupAction('SaveSensorPlacement', ['mode' => 'wall', 'media' => 0, 'room' => [4, 5], 'points' => [[0, 0], [1, 0]]]);
+        $position = $this->tileState()['placement'];
+        $this->assertNotNull($position);
+        $target = $this->comparisonTarget($data);
+        $this->backupAction('CompareNativeZoneBackup', $target);
+        $token = $this->completeComparison([$extra])['comparison']['token'];
+        $request = ['token' => $token, 'zones' => [2, 3], 'confirmed' => true, 'confirmForeign' => true, 'labels' => true, 'requestId' => 'attempt-1'];
+        $this->backupAction('RestoreNativeZones', $request);
+        $this->assertSame('busy', $this->backupAction('SaveSensorPlacement', [])['status']);
+        $this->assertSame('busy', $this->backupAction('WriteSoftwareZone', [])['status']);
+        $this->restoreRead([$extra]);
+        $first = [$extra, $data['zones'][0]];
+        $this->report($first);
+        $this->backupAction('CheckZoneCommand');
+        $this->restoreRead($first);
+        $all = [...$first, $data['zones'][1]];
+        $this->report($all);
+        $this->backupAction('CheckZoneCommand');
+        $this->assertSame('refresh', $this->restoreRead($first)['error']);
+        $this->assertSame('restore_expired', $this->backupAction('RestoreNativeZones', $request)['status']);
+        $this->backupAction('CompareNativeZoneBackup', $target);
+        $fresh = $this->completeComparison($first)['comparison'];
+        $this->assertSame([[], ['missing'], ['sensor_only']], array_column($fresh['rows'], 'changes'));
+        $this->assertSame('restore_expired', $this->backupAction('RestoreNativeZones', $request)['status']);
+        $this->gateway->publications = [];
+        $this->backupAction('RestoreNativeZones', ['token' => $fresh['token'], 'zones' => [3], 'requestId' => 'attempt-2'] + $request);
+        $this->restoreRead($first);
+        $this->assertLastPublication('/set', ['native_zone' => \Zigbee2MQTT\FP400Zone::Normalize($data['zones'][1])]);
+        $this->report($all);
+        $this->backupAction('CheckZoneCommand');
+        $this->assertSame('done', $this->restoreRead($all)['phase']);
+        $this->assertCount(3, $this->gateway->publications);
+        $this->assertSame([2 => 'Desk', 3 => 'Window'], $this->tileState()['labels']);
+        $this->assertSame($position, $this->tileState()['placement']);
+        $this->assertSame([], $this->device->softwareWrites);
+        $this->assertSame('export_ready', $this->backupAction('ExportNativeZoneBackup', $target)['status']);
+    }
+
+    public function testRestoreAbortsWhenModelChangesAfterDirectResponse(): void
+    {
+        $request = $this->restoreSelection($this->backupDocument(), [], [2]);
+        $this->backupAction('RestoreNativeZones', $request);
+        $id = $this->device->GetFP400ZoneState()['pending']['id'];
+        $this->publishReport(['transaction' => $id, 'ieee_address' => self::IEEE, 'status' => 'ok', 'native_zones' => []], self::DIRECT_RESPONSE);
+        $setModel = new ReflectionMethod($this->device, 'WriteAttributeString');
+        $setModel->invoke($this->device, 'Model', 'Other');
+        $this->editor->RequestAction('CheckZoneCommand', true);
+        $this->assertSame('unavailable', $this->editor->lastVisualizationState['error']);
+        $setModel->invoke($this->device, 'Model', 'FP400');
+        $this->backupAction('CheckZoneCommand');
+        $this->assertCount(1, $this->gateway->publications);
+        $this->assertSame([], $this->tileState()['labels']);
+    }
+
+    public function testRestoreDoesNotReplayATimerStepAfterAStorageException(): void
+    {
+        $request = $this->restoreSelection($this->backupDocument(), [], [2]);
+        $this->backupAction('RestoreNativeZones', $request);
+        $this->editor->failReadingFile = true;
+        $result = $this->restoreRead([]);
+        $this->assertSame('restore_interrupted', $result['error']);
+        $this->editor->failReadingFile = false;
+        $this->backupAction('CheckZoneCommand');
+        $this->assertCount(1, $this->gateway->publications);
+        $this->assertSame([], $this->tileState()['labels']);
     }
 
     public function testRestoreWritesOnlySelectedZonesAndVerifiesEachFullListBeforeCommittingLabels(): void

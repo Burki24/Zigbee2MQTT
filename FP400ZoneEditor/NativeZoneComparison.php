@@ -48,12 +48,20 @@ trait NativeZoneComparison
             return $source;
         }
         $saved = $source['data'];
+        $labels = $this->ReadRestoreLabels($device['identity']);
+        if ($labels === null) {
+            return ['status' => 'labels_changed'];
+        }
         $before = array_column($saved['zones'], null, 'zone_id');
         $now = array_column($current['zones'], null, 'zone_id');
         $rows = [];
         for ($id = 1; $id <= 8; ++$id) {
             $savedZone = $before[$id] ?? null;
             $currentZone = $now[$id] ?? null;
+            $localLabel = $labels[$id] ?? '';
+            if ($currentZone !== null) {
+                $currentZone['label'] = $localLabel;
+            }
             if ($savedZone === null && $currentZone === null) {
                 continue;
             }
@@ -70,7 +78,7 @@ trait NativeZoneComparison
                     }
                 }
             }
-            $rows[] = ['zone_id' => $id, 'saved' => $savedZone, 'current' => $currentZone, 'changes' => $changes];
+            $rows[] = ['zone_id' => $id, 'saved' => $savedZone, 'current' => $currentZone, 'localLabel' => $localLabel, 'changes' => $changes];
         }
 
         $changed = [];
@@ -113,6 +121,7 @@ trait NativeZoneComparison
             'ieee'       => $ieee,
             'media'      => $this->ReadPropertyInteger('FloorPlanID'),
             'target'     => $target,
+            'labels'     => $labels,
             'comparison' => $comparison
         ], self::JSON));
         return ['status' => 'comparison_ready', 'comparison' => $comparison];

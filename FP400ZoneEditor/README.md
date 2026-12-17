@@ -84,7 +84,7 @@ Anfangs ist keine Zone ausgewählt. **Fehlende Zonen auswählen** markiert die Z
 
 1. Vergleiche die Sicherung mit dem Sensor. Markiere die gewünschten Zonen und wähle **Ausgewählte Zonen prüfen**.
 2. Prüfe Zielgerät, Sicherungszeitpunkt, Zonennummern und die Anzahl neuer Zonen, überschriebener Masken und geänderter Aktivierungszustände. Bei einem anderen FP400 oder einer abweichenden Montage oder Ausrichtung musst du jeden Hinweis gesondert bestätigen. Der Editor dreht die Masken nicht.
-3. **Zonennamen wiederherstellen** ist vorausgewählt. Dabei ersetzt auch ein leerer gesicherter Name den bisherigen Namen. Deaktiviere die Option, um lokale Namen zu behalten. Zonen mit reinen Namensänderungen entfallen dann aus der Auswahl.
+3. **Zonennamen wiederherstellen** ist vorausgewählt. Prüfe für jede Namensänderung den bisherigen und den gesicherten Namen. Auch für eine fehlende Sensorzone kann der Editor noch einen Namen gespeichert haben. Ein leerer gesicherter Name löscht diesen Namen. Deaktiviere die Option, um lokale Namen zu behalten. Zonen mit reinen Namensänderungen entfallen dann aus der Auswahl.
 4. Wähle **Jetzt wiederherstellen**. Bis dahin kannst du mit **Abbrechen** zur Auswahl zurückkehren. Verfolge danach im Dialog den Fortschritt für jede Zone.
 
 Der Editor prüft die Sicherung und liest vor dem ersten Schreiben die vollständige Zonenliste erneut direkt vom FP400. Stimmt der Stand noch mit dem Vergleich überein, überträgt er die ausgewählten Zonen einzeln in aufsteigender Nummernfolge. Er löscht keine Zone. Bei reinen Namensänderungen aktualisiert er nach der Prüfung nur den lokalen Namen.
@@ -92,6 +92,12 @@ Der Editor prüft die Sicherung und liest vor dem ersten Schreiben die vollstän
 Fehlt die Rückmeldung zu einer übertragenen Zone, fragt der Editor nach fünf Sekunden einmal über `/get` nach. Nach der Rückmeldung prüft er die gesamte erwartete Liste über die Symcon Extension direkt am Sensor. Erst dann übernimmt er den Namen und fährt fort. Die letzte Direktprüfung ist zugleich der Abschlussvergleich.
 
 Bei einer Abweichung oder nach 15 Sekunden ohne passende Antwort auf einen Auftrag stoppt der Ablauf. Bisherige Änderungen bleiben erhalten. Eine unbestätigte Zone kann bereits auf dem Sensor angekommen sein. **Erneut vergleichen** zeigt den aktuellen Stand. Wähle dann nur die noch benötigten Zonen aus. Nach einem Neustart läuft die Wiederherstellung nicht automatisch weiter.
+
+### Wenn die Wiederherstellung stoppt
+
+- **Name nicht bestätigt** bedeutet, dass der Editor den gespeicherten Namen nicht verifizieren konnte. Die Zone selbst kann bereits korrekt sein. Weicht beim nächsten Vergleich nur der Name ab, kannst du ihn ohne erneute Übertragung der Maske wiederherstellen.
+- Bei einem zwischenzeitlichen Zonenauftrag oder geänderten lokalen Namen prüfe zuerst die Änderungen in anderen geöffneten Ansichten. Starte anschließend einen neuen Vergleich.
+- Bleibt die Fortschrittsanzeige 20 Sekunden lang ohne Meldung, fragt die Kachel nur den Auftragsstatus nach. Der letzte Abschlussbericht bleibt vorübergehend im Editor verfügbar. Scheitert auch die Statusabfrage, kann der Auftrag noch laufen. Prüfe den Gerätestand vor einem neuen Versuch.
 
 ## Softwarezonen
 

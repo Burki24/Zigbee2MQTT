@@ -242,6 +242,8 @@ With Symcon Extension **6.14** for Zigbee2MQTT 2.x, scripts can request native z
 
 [Manual backups in the zone editor](../FP400ZoneEditor/README.en.md#back-up-device-zones-manually) use this direct read. The additional `firmware` field in `Z2M_GetFP400ZoneState` contains the last reported installed version or `null`.
 
+During a [restore](../FP400ZoneEditor/README.en.md#restore-selected-device-zones), the editor passes the preceding command ID in `previousCommand` with each subsequent request. If another command completed in the meantime, the device instance returns `refresh`. If dispatch of a write or removal is uncertain, read the zones again before editing.
+
 ## Actions and further information
 
 Writable variables support Symcon's standard “set value” action. Additional instance actions cover toggle, timed on/off, brightness/color-temperature steps and movement, transitions, color and scene recall. They appear only when their required idents exist. See the [complete action reference](../actions/README.en.md). Scenes must already exist and be supported by the target.

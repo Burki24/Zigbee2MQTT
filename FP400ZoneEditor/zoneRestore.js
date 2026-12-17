@@ -6,7 +6,7 @@ function createZoneRestore(element, text, redraw) {
     const mounting = element('restoreMounting');
     const steps = {
         waiting: 'Not started', writing: 'Waiting for the sensor', checking: 'Checking the full zone list',
-        restored: 'Restored', unverified: 'Not confirmed'
+        restored: 'Restored', unverified: 'Not confirmed', label_failed: 'Name not verified'
     };
     let comparison;
     let selected;
@@ -37,13 +37,18 @@ function createZoneRestore(element, text, redraw) {
     function render(busy) {
         const rows = included();
         const count = key => rows.filter(row => row.changes.includes(key)).length;
-        const names = labels.checked ? rows.filter(row => row.saved.label !== (row.current?.label ?? '')).length : 0;
+        const changes = labels.checked ? rows.flatMap(row => {
+            const previous = row.localLabel ?? row.current?.label ?? '';
+            if (previous === row.saved.label) return [];
+            return [text('Zone') + ' ' + row.zone_id + ' · ' + (previous || '—') + ' → ' + (row.saved.label || '—')];
+        }) : [];
         element('restoreSummary').textContent = rows.length ? [
             text('Zones') + ' ' + rows.map(row => row.zone_id).join(', '),
             text('New zones') + ' · ' + count('missing'),
             text('Masks to overwrite') + ' · ' + count('mask'),
             text('Enabled states to change') + ' · ' + count('enabled'),
-            text('Names to change') + ' · ' + names
+            text('Names to change') + ' · ' + changes.length,
+            ...changes
         ].join('\n') : text('Only names differ. Enable name restoration or change the selection.');
         for (const control of [labels, foreign, mounting, element('cancelRestore')]) control.disabled = busy;
         element('confirmRestore').disabled = busy || !rows.length || (comparison.foreign && !foreign.checked)
@@ -67,6 +72,9 @@ function createZoneRestore(element, text, redraw) {
             message.push(text('Restore stopped. Previous changes are kept. Compare again before retrying.'));
             message.push(text(data.error === 'unconfirmed' ? 'No confirmation within 15 seconds.'
                 : messages[data.error] || 'The zone list could not be verified.'));
+            if (zones.some(([, step]) => step === 'unverified')) {
+                message.push(text('An unconfirmed write may already have reached the sensor.'));
+            }
         } else if (data.phase === 'done') {
             message.push(text('Restore complete. The full zone list was verified.'));
         } else if (current) {

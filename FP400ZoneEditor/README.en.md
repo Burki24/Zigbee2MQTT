@@ -84,7 +84,7 @@ No zones are selected initially. **Select missing zones** marks zones that exist
 
 1. Compare the backup with the sensor. Select the zones you want to restore and choose **Review selected zones**.
 2. Check the target device, backup time, zone numbers and counts of new zones, masks to overwrite and enabled states to change. Confirm each warning about another FP400 or different mounting or direction separately. The editor does not rotate masks.
-3. **Restore zone names** is selected by default. An empty name in the backup clears the existing name. Disable this option to keep local names. This excludes zones where only the name differs.
+3. **Restore zone names** is selected by default. Review each old and new name. The editor may still have a local name for a zone missing from the sensor. An empty name in the backup clears that name. Disable this option to keep local names. This excludes zones where only the name differs.
 4. Choose **Restore now**. Until then, **Cancel** returns to the selection. Follow the progress of each zone in the dialog.
 
 The editor checks the backup and reads the full zone list directly from the FP400 again before writing. If the state still matches the comparison, it sends the selected zones one at a time in ascending order. It never deletes a zone. For name-only changes, it updates the local name after verification without writing to the sensor.
@@ -92,6 +92,12 @@ The editor checks the backup and reads the full zone list directly from the FP40
 If a write has no matching report after five seconds, the editor requests one via `/get` once. After a matching report it verifies the entire expected list directly on the sensor through the Symcon Extension before updating the name and continuing. The last direct check also serves as the final comparison.
 
 A mismatch or 15 seconds without a matching response to a command stops the restore. Previous changes remain in place. An unconfirmed write may already have reached the sensor. Use **Compare again** to see the current state and select only the remaining differences. A restore does not resume automatically after a restart.
+
+### If the restore stops
+
+- **Name not verified** means the editor could not verify the saved name. The sensor zone may already be correct. If only the name differs in the next comparison, you can restore it without resending the mask.
+- If another zone command intervened or local names changed, check for edits in other open views before comparing again.
+- After 20 seconds without a progress update, the tile requests only the command status. The editor temporarily retains its most recent completion report. If the status request also fails, the restore may still be running. Check the sensor before retrying.
 
 ## Software zones
 
