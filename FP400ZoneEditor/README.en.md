@@ -38,6 +38,14 @@ Select **Software zones** and **Read zones**. Draw a rectangle along the sensor 
 
 The order of the list determines the software zone numbers. Before removing a zone, the tile shows which zones will move and any direct references to the affected variables in Symcon events, flow scripts and PHP scripts. Review the listed references before confirming the removal. On affected Ember coordinators, the extension below can also be necessary to receive complete position reports.
 
+## After a power outage
+
+When the FP400 announces itself on the Zigbee network, [converter 26.143.0](https://github.com/Koenkk/zigbee-herdsman-converters/blob/v26.143.0/src/lib/lumi.ts#L2475-L2620) attempts to write back up to twelve settings and the absence timeout (`absence_timeout`) from the device state in Zigbee2MQTT. These include mounting, people counting and room sensitivity. The values available in Zigbee2MQTT at the time of the announcement determine what can be restored.
+
+1. Check the reported mounting under **Position sensor**. Symcon stores the local placement, calibration and zone names separately from the device settings.
+2. Under **Device zones**, select **Read zones** before editing. The editor may still show the last reported list. Automatic recovery excludes native zones and the entry/exit, interference and monitoring masks. Symcon does not automatically send old zones back to the sensor. A saved name alone contains no zone mask.
+3. Check **Software zones** separately using **Read zones**. Zigbee2MQTT stores the rectangles in the `software_zones` device option.
+
 ## Workaround for Ember coordinators
 
 On affected Ember coordinators, the FP400 response can be incomplete when the sensor has two or more zones. This can prevent the editor from reading the full zone list or confirming a change. The external Zigbee2MQTT extension `ember_fragments.mjs` reassembles incoming Zigbee APS fragments. [Ember issue report](https://github.com/Koenkk/zigbee-herdsman/issues/1886)

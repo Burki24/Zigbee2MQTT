@@ -38,6 +38,14 @@ Wähle **Softwarezonen** und **Zonen einlesen**. Ziehe auf dem kalibrierten Grun
 
 Die Reihenfolge der Softwarezonen bestimmt ihre Nummern. Vor dem Entfernen zeigt die Kachel, welche Zonen aufrücken und welche direkten Verweise in Symcon-Ereignissen, Ablaufplänen und PHP-Skripten auf die betroffenen Variablen gefunden wurden. Prüfe die aufgeführten Verwendungen vor der Bestätigung. Auf betroffenen Ember-Koordinatoren kann die Erweiterung unten auch für vollständige Positionsmeldungen erforderlich sein.
 
+## Nach einem Stromausfall
+
+Wenn sich der FP400 erneut im Zigbee-Netz meldet, versucht [Converter 26.143.0](https://github.com/Koenkk/zigbee-herdsman-converters/blob/v26.143.0/src/lib/lumi.ts#L2475-L2620), bis zu zwölf bekannte Einstellungen und die Abwesenheitszeit (`absence_timeout`) aus dem Gerätezustand in Zigbee2MQTT zurückzuschreiben. Dazu gehören die Montage, die Personenzählung und die Erkennungsempfindlichkeit des Raums. Welche Werte zurückgeschrieben werden, hängt davon ab, welche beim Anmelden noch in Zigbee2MQTT vorliegen.
+
+1. Prüfe die gemeldete Montage in **Sensor positionieren**. Die in Symcon gespeicherte Position, Kalibrierung und die Zonennamen bleiben getrennt von den Geräteeinstellungen erhalten.
+2. Wähle unter **Gerätezonen** die Aktion **Zonen einlesen**, bevor du etwas änderst. Der Editor kann noch den zuletzt gemeldeten Stand anzeigen. Die automatische Wiederherstellung umfasst weder die Gerätezonen noch die Masken für Ein- und Ausgänge, Störquellen und den Überwachungsbereich. Symcon überträgt alte Zonen nicht automatisch. Ein gespeicherter Name allein enthält keine Zonenmaske.
+3. Prüfe **Softwarezonen** separat mit **Zonen einlesen**. Die Rechtecke sind in der Zigbee2MQTT-Geräteoption `software_zones` gespeichert.
+
 ## Workaround für Ember-Koordinatoren
 
 Bei betroffenen Ember-Koordinatoren kann die Antwort des FP400 bei zwei oder mehr Zonen unvollständig ankommen. Dadurch kann der Editor die Zonenliste nicht vollständig einlesen oder eine Änderung nicht bestätigen. Die externe Zigbee2MQTT-Erweiterung `ember_fragments.mjs` setzt eingehende Zigbee-APS-Fragmente wieder zusammen. [Fehlerbericht zu Ember](https://github.com/Koenkk/zigbee-herdsman/issues/1886)

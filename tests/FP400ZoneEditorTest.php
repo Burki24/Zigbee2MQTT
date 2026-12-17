@@ -126,9 +126,9 @@ class FP400ZoneEditorTest extends TestCase
         $this->device->BUFFER_MQTT_SUSPENDED = false;
         (new ReflectionMethod($this->device, 'WriteAttributeString'))->invoke($this->device, 'Model', 'FP400');
         (new ReflectionMethod($this->device, 'WriteAttributeArray'))->invoke($this->device, 'Exposes', [
-            ['property' => 'native_zones', 'access' => 5],
-            ['property' => 'native_zone', 'access' => 2],
-            ['property' => 'native_zone_remove', 'access' => 2]
+            ['property' => 'native_zones', 'type' => 'list', 'access' => 5],
+            ['property' => 'native_zone', 'type' => 'composite', 'access' => 2],
+            ['property' => 'native_zone_remove', 'type' => 'numeric', 'access' => 2]
         ]);
         $this->editorID = IPS\ObjectManager::registerObject(1);
         IPS\InstanceManager::createInstance($this->editorID, array_replace(
@@ -182,6 +182,91 @@ class FP400ZoneEditorTest extends TestCase
         $this->editor->RequestAction('CheckZoneCommand', true);
         $this->assertSame([], $this->device->GetFP400ZoneState()['zones']);
         $this->assertStringNotContainsString('Flur ', $this->editor->GetVisualizationTile());
+    }
+
+    public function testSettingsAfterReconnectDoNotReplayZonesOrReplaceLocalPlacement(): void
+    {
+        $this->publishReport(['exposes' => [
+            ...$this->device->GetVariableMaintenanceInputs()['Exposes'],
+            ['property' => 'human_count_enabled', 'type' => 'binary', 'access' => 7, 'value_on' => 'ON', 'value_off' => 'OFF'],
+            ['property' => 'absence_timeout', 'type' => 'numeric', 'access' => 7, 'unit' => 's', 'value_min' => 0, 'value_max' => 300]
+        ], 'human_count_enabled' => 'OFF', 'absence_timeout' => 60]);
+        $countEnabled = IPS_GetObjectIDByIdent('human_count_enabled', $this->deviceID);
+        $timeout = IPS_GetObjectIDByIdent('absence_timeout', $this->deviceID);
+        $this->assertFalse(GetValue($countEnabled));
+        $this->assertSame(60.0, GetValue($timeout));
+        (new ReflectionMethod($this->device, 'WriteAttributeArray'))->invoke(
+            $this->device,
+            'DeviceOptionDefinitions',
+            [FP400SoftwareDevice::OPTION]
+        );
+        $this->device->softwareZones = [['x_min' => -40, 'x_max' => 80, 'y_min' => 100, 'y_max' => 250]];
+        $zone = ['zone_id' => 1, 'mask_hex' => '80' . str_repeat('00', 39), 'enabled' => true];
+        $this->report([$zone]);
+        $scope = $this->device->GetFP400ZoneState()['scope'];
+        $this->editor->RequestAction('ReadSoftwareZones', json_encode(['scope' => $scope]));
+        $placement = ['mode' => 'ceiling', 'points' => [[0.4, 0.5], [0.6, 0.5]], 'scale' => null, 'room' => [4.5, 6]];
+        $this->editor->RequestAction('SaveSensorPlacement', json_encode(['scope' => $scope, 'media' => 0] + $placement));
+        $before = $this->tileState();
+        $this->assertCount(1, $before['software']['zones']);
+        $this->assertSame([$zone], $before['zones']);
+
+        $this->publishReport(['state' => 'offline'], self::TOPIC . '/availability');
+        $this->publishReport(['state' => 'online'], self::TOPIC . '/availability');
+        $this->publishReport(['installation_mode' => 'wall', 'side_installation' => 'left_corner', 'installation_height' => 2100]);
+        $this->publishReport(['human_count_enabled' => 'ON', 'ai_adaptive_sensitivity' => 'OFF', 'absence_timeout' => 0]);
+        $this->assertTrue(GetValue($countEnabled));
+        $this->assertSame(0.0, GetValue($timeout));
+        $after = $this->tileState();
+        $this->assertSame(['mode' => 'wall', 'side' => 'left_corner', 'height' => 2100], $after['mounting']);
+        $this->assertSame($placement, $after['placement']);
+        $this->assertSame($before['zones'], $after['zones']);
+        $this->assertSame($before['revision'], $after['revision']);
+        $this->assertSame($before['software'], $after['software']);
+
+        // A retained list is not a new sensor report. An explicit empty list supersedes the old zones.
+        $this->report([], true);
+        $this->assertSame([$zone], $this->tileState()['zones']);
+        $this->report([]);
+        $empty = $this->tileState();
+        $this->assertSame([], $empty['zones']);
+        $this->assertNotSame($before['revision'], $empty['revision']);
+        $this->assertSame($before['software'], $empty['software']);
+        $this->assertSame('refresh', $this->device->RequestFP400ZoneCommand('write', $zone + [
+            'scope' => $scope, 'revision' => $before['revision']
+        ]));
+        $this->assertSame([], $this->gateway->publications);
+        $this->assertSame([], $this->device->softwareWrites);
+    }
+
+    public function testRestoredSettingsAndAreaMasksCannotConfirmAPendingNativeZoneWrite(): void
+    {
+        $this->report([]);
+        $state = $this->device->GetFP400ZoneState();
+        $zone = ['zone_id' => 2, 'mask_hex' => '40' . str_repeat('00', 39), 'enabled' => true];
+        $this->editor->RequestAction('WriteNativeZone', json_encode($zone + [
+            'scope' => $state['scope'], 'revision' => $state['revision'], 'label' => 'Desk'
+        ]));
+        $this->assertLastPublication('/set', ['native_zone' => $zone]);
+        $pending = $this->device->GetFP400ZoneState()['pending'];
+        $this->assertNotNull($pending);
+        $this->publishReport([
+            'installation_mode'     => 'ceiling',
+            'presence_sensitivity'  => 'high',
+            'absence_timeout'       => 60,
+            'entry_exit_mask_hex'   => $zone['mask_hex'],
+            'interference_mask_hex' => $zone['mask_hex'],
+            'edge_mask_hex'         => $zone['mask_hex']
+        ]);
+        $this->report([$zone], true);
+        $this->report([['zone_id' => 2, 'mask_hex' => '40', 'enabled' => true]]);
+        $this->assertSame($pending, $this->device->GetFP400ZoneState()['pending']);
+        $this->assertSame([], $this->tileState()['labels']);
+        $this->report([$zone]);
+        $this->editor->RequestAction('CheckZoneCommand', true);
+        $this->assertNull($this->device->GetFP400ZoneState()['pending']);
+        $this->assertSame('Desk', $this->tileState()['labels'][2]);
+        $this->assertCount(1, $this->gateway->publications);
     }
 
     public function testInvalidAndStaleWritesNeverReachMqtt(): void
@@ -602,11 +687,16 @@ class FP400ZoneEditorTest extends TestCase
 
     private function report(array $zones, bool $retained = false, string $topic = self::TOPIC): void
     {
+        $this->publishReport(['native_zones' => $zones], $topic, $retained);
+    }
+
+    private function publishReport(array $payload, string $topic = self::TOPIC, bool $retained = false): void
+    {
         $this->device->ReceiveData(json_encode([
             'Topic'   => $topic,
             'Retain'  => $retained,
-            'Payload' => bin2hex(json_encode(['native_zones' => $zones]))
-        ]));
+            'Payload' => bin2hex(json_encode($payload, JSON_THROW_ON_ERROR))
+        ], JSON_THROW_ON_ERROR));
     }
 
     private function assertLastPublication(string $suffix, array $payload): void
