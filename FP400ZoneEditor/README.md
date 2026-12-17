@@ -30,6 +30,14 @@ Wähle eine vorhandene Zone oder eine freie Nummer. Ziehe ein Rechteck oder mark
 
 Ein optionaler Zonenname wird nur in der Editor-Instanz gespeichert. **Auf Sensor übertragen** schreibt die Maske und den Aktivierungszustand. Beim Löschen fragt der Editor nach einer Bestätigung. Bleibt die Bestätigung nach dem Speichern oder Löschen aus, fragt der Editor den Sensor einmal erneut nach der Zonenliste. Bei einer Zeitüberschreitung kannst du **Zonen einlesen** direkt in der geöffneten Kachel verwenden.
 
+### Prüfung der Gerätezonen
+
+Der Editor übernimmt eine Zonenliste nur vollständig. Jede Zone benötigt eine eindeutige ganze Nummer von 1 bis 8, eine Maske aus 80 Hex-Zeichen mit mindestens einer markierten Zelle und einen Aktivierungszustand (`true` oder `false`). Die Reihenfolge und die Groß- oder Kleinschreibung der Hex-Zeichen spielen keine Rolle. Eine leere Liste (`[]`) bedeutet, dass keine Zonen eingerichtet sind. Bei einem leeren Objekt (`{}`) oder einer fehlerhaften Zone bleibt die letzte gültige Liste erhalten.
+
+Beim Speichern und Löschen muss die gesamte gemeldete Liste der erwarteten Änderung entsprechen. Fehlt beispielsweise eine weitere Zone, bleibt der Auftrag offen und der Editor behält die bisherigen Namen. Bei einer Zeitüberschreitung lies die Zonen erneut ein und prüfe den Stand vor einem weiteren Schreibversuch.
+
+Die Prüfung des Inhalts allein belegt nicht, wann der Sensor die Liste gesendet hat. **Zonen einlesen** verwendet weiterhin den normalen MQTT-Gerätestatus. Der [Direktabruf über die Geräteinstanz](../Device/README.md#fp400-gerätezonen-direkt-lesen) ordnet die Antwort einem bestimmten Leseauftrag zu.
+
 ## Softwarezonen
 
 Mit einem Converter, der die FP400-Geräteoption `software_zones` meldet, steht der zusätzliche Modus **Softwarezonen** zur Verfügung. Die Option ist ab Converter 26.141.0 verfügbar. Aktualisiere nach einem Zigbee2MQTT-Update bei Bedarf zuerst die Geräteinformationen, damit Symcon die neue Option erkennt.

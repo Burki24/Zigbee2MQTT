@@ -1105,8 +1105,10 @@ abstract class ModulBase extends \IPSModuleStrict
     {
     }
 
-    protected function HandleNativeZonesReport(mixed $report, bool $retained): void
+    /** Bei Ablehnung nur native_zones aus der weiteren Variablenverarbeitung entfernen. */
+    protected function AcceptNativeZonesReport(string $rawPayload, bool $retained): bool
     {
+        return true;
     }
 
     private function ReadVariableMaintenancePayloads(): array
@@ -1133,12 +1135,13 @@ abstract class ModulBase extends \IPSModuleStrict
         }
         // JSON-Nachricht dekodieren
         $retained = false;
+        $rawPayload = null;
         [$topics, $payload] = $this->TraceHelperCall(
             'PayloadProcessingHelper',
             'validateAndParseMessage',
-            function () use ($JSONString, &$retained): array
+            function () use ($JSONString, &$retained, &$rawPayload): array
             {
-                return $this->validateAndParseMessage($JSONString, $retained);
+                return $this->validateAndParseMessage($JSONString, $retained, $rawPayload);
             }
         );
         if (!$topics) {
@@ -1172,8 +1175,8 @@ abstract class ModulBase extends \IPSModuleStrict
         )) {
             return '';
         }
-        if (isset($payload['native_zones'])) {
-            $this->HandleNativeZonesReport($payload['native_zones'], $retained);
+        if (array_key_exists('native_zones', $payload) && !$this->AcceptNativeZonesReport($rawPayload, $retained)) {
+            unset($payload['native_zones']);
         }
 
         // Verarbeitet Payload

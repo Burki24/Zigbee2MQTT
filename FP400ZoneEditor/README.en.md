@@ -30,6 +30,14 @@ Select an existing zone or a free slot. Drag a rectangle or mark individual cell
 
 An optional zone name is stored in this editor instance. **Send to sensor** writes the zone mask and its enabled state. The editor asks for confirmation before removing a zone. If the confirmation is delayed after saving or removing a zone, the editor requests the zone list once. If the command times out, select **Read zones** directly in the open tile.
 
+### Device zone validation
+
+The editor accepts the zone list as a whole. Each zone needs a unique integer ID from 1 to 8, an 80-character hexadecimal mask with at least one selected cell and an enabled flag (`true` or `false`). List order and hexadecimal letter case do not matter. An empty list (`[]`) means no zones are configured. An empty object (`{}`) or a malformed zone leaves the last valid list intact.
+
+After you save or remove a zone, the entire reported list must match the expected change. If another zone disappears, for example, the command stays pending and the editor keeps the previous names. After a timeout, read the zones again and check the list before retrying.
+
+Content validation alone cannot establish when the sensor sent the list. **Read zones** continues to use the regular MQTT device state. For a response tied to a specific request, use the [direct read through the device instance](../Device/README.en.md#read-fp400-device-zones-directly).
+
 ## Software zones
 
 The **Software zones** mode appears when the FP400 converter advertises the `software_zones` device option, available from converter 26.141.0. After updating Zigbee2MQTT, refresh the device information if Symcon has yet to discover the option.

@@ -65,10 +65,12 @@ trait PayloadProcessingHelper
     /**
      * Validiert eine von Symcon empfangene MQTT-Nachricht und dekodiert deren Payload.
      *
+     * @param string|null $rawPayload Unverändertes JSON für die typgenaue Prüfung der FP400-Zonenliste.
+     *
      * @return array{0:array<int,string>|false,1:array|null|false} Topic-Bestandteile und Payload
      *         oder zweimal `false`, wenn die Nachricht nicht verarbeitet werden darf.
      */
-    private function validateAndParseMessage(string $JSONString, bool &$retained = false): array
+    private function validateAndParseMessage(string $JSONString, bool &$retained = false, ?string &$rawPayload = null): array
     {
         $baseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
         $mqttTopic = $this->ReadPropertyString(self::MQTT_TOPIC);

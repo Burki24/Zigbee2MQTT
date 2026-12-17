@@ -188,11 +188,17 @@ class FP400ZoneEditorTest extends TestCase
 
     public function testDirectReadDoesNotTurnFailuresOrMalformedResponsesIntoEmptyZones(): void
     {
+        $zone = ['zone_id' => 3, 'mask_hex' => str_repeat('ac', 40), 'enabled' => false];
+        $this->report([$zone]);
         foreach ([
             [['status' => 'error', 'error' => 'read_failed'], 'read_failed'],
             [['status' => 'error', 'error' => 'unavailable'], 'unavailable'],
             [['status' => 'ok'], 'invalid_zones'],
             [['status' => 'ok', 'native_zones' => (object) []], 'invalid_zones'],
+            [['status' => 'ok', 'native_zones' => (object) [$zone]], 'invalid_zones'],
+            [['status' => 'ok', 'native_zones' => [$zone, $zone]], 'invalid_zones'],
+            [['status' => 'ok', 'native_zones' => [['mask_hex' => str_repeat('0', 80)] + $zone]], 'invalid_zones'],
+            [['status' => 'ok', 'native_zones' => [], 'error' => 'invalid_zones'], 'invalid_zones'],
             [['status' => 'ok', 'native_zones' => [['zone_id' => 1]]], 'invalid_zones'],
             [['status' => 'ok', 'native_zones' => []], 'direct']
         ] as [$reply, $expected]) {
@@ -202,6 +208,8 @@ class FP400ZoneEditorTest extends TestCase
             $this->assertNull($state['pending']);
             $this->assertSame($expected, $state['result']['status']);
             $this->assertSame($expected === 'direct' ? [] : null, $state['result']['zones'] ?? null);
+            $this->assertSame($expected === 'direct' ? [] : [$zone], $state['zones']);
+            $this->assertSame($expected === 'direct', $state['revision'] !== null);
         }
     }
 
@@ -220,6 +228,116 @@ class FP400ZoneEditorTest extends TestCase
         $this->publishReport(['transaction' => $id, 'ieee_address' => self::IEEE, 'status' => 'ok', 'native_zones' => []], self::DIRECT_RESPONSE);
         $this->report([]);
         $this->assertSame($retry, $this->device->GetFP400ZoneState()['pending']['id']);
+        $this->assertCount(2, $this->gateway->publications);
+    }
+
+    public function testMalformedNativeListsCannotReplaceZonesOrConfirmReads(): void
+    {
+        (new ReflectionMethod($this->device, 'RegisterVariableBoolean'))->invoke($this->device, 'occupancy_1', 'Occupancy');
+        $zone = ['zone_id' => 1, 'mask_hex' => str_repeat('ab', 40), 'enabled' => false];
+        $second = ['zone_id' => 8] + $zone;
+        $this->report([$zone]);
+        $before = $this->device->GetFP400ZoneState();
+        $this->editor->RequestAction('ReadNativeZones', json_encode(['scope' => $before['scope']]));
+        $pending = $this->device->GetFP400ZoneState()['pending'];
+        $invalid = [
+            'empty object'      => (object) [],
+            'numeric key'       => (object) [$second],
+            'null'              => null,
+            'scalar'            => false,
+            'duplicate'         => [$second, $second],
+            'too many'          => array_fill(0, 9, $zone),
+            'invalid entry'     => [$second, null],
+            'missing field'     => [$second, ['zone_id' => 1, 'enabled' => true]],
+            'zero mask'         => [$second, ['mask_hex' => str_repeat('0', 80)] + $zone],
+            'wrong mask length' => [['mask_hex' => str_repeat('01', 39)] + $zone],
+            'non-hex'           => [['mask_hex' => str_repeat('g', 80)] + $zone],
+            'string ID'         => [['zone_id' => '1'] + $zone],
+            'invalid ID'        => [['zone_id' => 9] + $zone],
+            'numeric flag'      => [['enabled' => 1] + $zone]
+        ];
+        foreach ($invalid as $case => $report) {
+            $this->device->writes = [];
+            $this->publishReport(['native_zones' => $report, 'occupancy_1' => true]);
+            $state = $this->device->GetFP400ZoneState();
+            $this->assertSame($pending, $state['pending'], $case);
+            $this->assertSame($before['zones'], $state['zones'], $case);
+            $this->assertSame($before['revision'], $state['revision'], $case);
+            $this->assertSame([$zone], $this->device->lastPayload['native_zones'], $case);
+            $this->assertSame(['occupancy_1' => true], $this->device->latestPayload, $case);
+            $this->assertSame([['occupancy_1', true]], $this->device->writes, $case);
+        }
+        $this->report([]);
+        $state = $this->device->GetFP400ZoneState();
+        $this->assertSame([], $state['zones']);
+        $this->assertSame(['id' => $pending['id'], 'status' => 'reported'], $state['result']);
+    }
+
+    public function testOtherModelsKeepTheirOwnNativeZonesPayload(): void
+    {
+        (new ReflectionMethod($this->device, 'WriteAttributeString'))->invoke($this->device, 'Model', 'Other');
+        $payload = ['native_zones' => ['custom' => true]];
+        $this->publishReport($payload);
+        $this->assertSame($payload, $this->device->latestPayload);
+        $this->assertSame([], $this->device->GetFP400ZoneState());
+    }
+
+    public function testDirectAndRegularReadsNormalizeTheSameEightZones(): void
+    {
+        $zones = [];
+        foreach (range(1, 8) as $id) {
+            $zones[] = ['zone_id' => $id, 'mask_hex' => str_repeat('a' . $id, 40), 'enabled' => $id % 2 === 0];
+        }
+        $this->report($zones);
+        $initial = $this->device->GetFP400ZoneState();
+        $this->assertSame($zones, $initial['zones']);
+        $reversed = array_reverse($zones);
+        $reversed[0]['mask_hex'] = strtoupper($reversed[0]['mask_hex']);
+        $this->publishReport([
+            'transaction'  => $this->requestDirectRead(),
+            'ieee_address' => self::IEEE,
+            'status'       => 'ok',
+            'native_zones' => $reversed
+        ], self::DIRECT_RESPONSE);
+        $result = $this->device->GetFP400ZoneState()['result'];
+        $this->assertSame('direct', $result['status']);
+        $this->assertSame($zones, $result['zones']);
+        $this->assertSame($initial['revision'], $result['revision']);
+    }
+
+    public function testNativeWriteAndRemovalRequireTheEntireExpectedList(): void
+    {
+        $first = ['zone_id' => 2, 'mask_hex' => str_repeat('ac', 40), 'enabled' => false];
+        $second = ['zone_id' => 6, 'mask_hex' => str_repeat('01', 40), 'enabled' => true];
+        $third = ['zone_id' => 8] + $first;
+        $this->report([$second]);
+        $state = $this->device->GetFP400ZoneState();
+        $this->editor->RequestAction('WriteNativeZone', json_encode($first + [
+            'scope' => $state['scope'], 'revision' => $state['revision'], 'label' => 'Desk'
+        ]));
+        foreach ([[$first], [$first, $second, $third], [$first, ['enabled' => false] + $second], [$first, ['mask_hex' => $first['mask_hex']] + $second]] as $wrong) {
+            $this->report($wrong);
+            $this->editor->RequestAction('CheckZoneCommand', true);
+            $this->assertNotNull($this->device->GetFP400ZoneState()['pending']);
+            $this->assertSame([$second], $this->tileState()['zones']);
+            $this->assertSame([], $this->tileState()['labels']);
+        }
+        $this->report([$second, ['mask_hex' => strtoupper($first['mask_hex'])] + $first]);
+        $this->editor->RequestAction('CheckZoneCommand', true);
+        $this->assertSame('Desk', $this->tileState()['labels'][2]);
+        $this->assertSame([$first, $second], $this->tileState()['zones']);
+
+        $this->editor->RequestAction('RemoveNativeZone', json_encode([
+            'scope' => $state['scope'], 'revision' => $this->tileState()['revision'], 'zone_id' => 2
+        ]));
+        $this->report([]);
+        $this->editor->RequestAction('CheckZoneCommand', true);
+        $this->assertNotNull($this->device->GetFP400ZoneState()['pending']);
+        $this->assertSame('Desk', $this->tileState()['labels'][2]);
+        $this->report([$second]);
+        $this->editor->RequestAction('CheckZoneCommand', true);
+        $this->assertSame([], $this->tileState()['labels']);
+        $this->assertSame([$second], $this->tileState()['zones']);
         $this->assertCount(2, $this->gateway->publications);
     }
 
@@ -356,6 +474,8 @@ class FP400ZoneEditorTest extends TestCase
         $this->report([]);
         $state = $this->device->GetFP400ZoneState();
         $request = ['scope' => $state['scope'], 'revision' => $state['revision'], 'zone_id' => 1, 'enabled' => true, 'mask_hex' => 'broken'];
+        $this->assertSame('invalid', $this->device->RequestFP400ZoneCommand('write', $request));
+        $request['mask_hex'] = str_repeat('0', 80);
         $this->assertSame('invalid', $this->device->RequestFP400ZoneCommand('write', $request));
         $request['mask_hex'] = '80' . str_repeat('00', 39);
         $request['revision'] = 'old';

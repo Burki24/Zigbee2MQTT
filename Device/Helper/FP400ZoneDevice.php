@@ -68,7 +68,7 @@ trait FP400ZoneDevice
                 $currentZone = $this->FindFP400Zone($state['zones'], $zoneId);
                 if ($action === 'write') {
                     $zone = $this->NormalizeFP400Zone($request);
-                    if ($zone === null || $zone['mask_hex'] === str_repeat('0', 80)) {
+                    if ($zone === null) {
                         return 'invalid';
                     }
                     if ($zone === $currentZone) {
@@ -141,41 +141,58 @@ trait FP400ZoneDevice
             && $this->Command('get', json_encode(self::FP400_ZONE_READ_PAYLOAD, JSON_THROW_ON_ERROR));
     }
 
-    protected function HandleNativeZonesReport(mixed $report, bool $retained): void
+    protected function AcceptNativeZonesReport(string $rawPayload, bool $retained): bool
     {
-        if ($retained || ($zones = $this->NormalizeFP400Zones($report, false)) === null) {
-            return;
+        if ($this->ReadAttributeString('Model') !== 'FP400') {
+            return true;
         }
-
-        $this->WithFP400ZoneLock(function () use ($zones): void
+        // Associative JSON decoding loses the distinction between [] and {} (also {"0": ...}).
+        $zones = $retained ? null : $this->NormalizeFP400Zones(json_decode($rawPayload)->native_zones ?? null);
+        if ($zones === null) {
+            return false;
+        }
+        return $this->WithFP400ZoneLock(function () use ($zones): bool
         {
             $state = $this->ReadFP400ZoneState();
             if ($state === [] || !$state['native']) {
-                return;
+                return true;
             }
 
             $pending = $state['pending'];
             if (($pending['action'] ?? null) === 'read_direct') {
-                return;
+                return false;
             }
             $previous = $state;
             if ($pending === null && $state['revision'] === null && $state['result']['status'] === 'unconfirmed') {
                 // Cached MQTT fields can reappear with unrelated device reports after a timeout.
                 // Require a new explicit read before permitting another edit in this case.
-                return;
+                return false;
+            }
+            if ($pending !== null && $pending['action'] !== 'read') {
+                // Keep the pre-command list intact until the complete expected state arrives.
+                $expected = array_column($state['zones'], null, 'zone_id');
+                if ($pending['action'] === 'remove') {
+                    unset($expected[$pending['zone_id']]);
+                } else {
+                    $expected[$pending['zone_id']] = $pending['zone'];
+                }
+                ksort($expected);
+                if (array_values($expected) !== $zones) {
+                    return false;
+                }
             }
             $state['zones'] = $zones;
             $state['revision'] = hash('sha256', json_encode($zones, JSON_THROW_ON_ERROR));
 
-            if ($pending !== null && ($pending['action'] === 'read'
-                || $this->FindFP400Zone($zones, $pending['zone_id']) === $pending['zone'])) {
+            if ($pending !== null) {
                 $state['pending'] = null;
                 $state['result'] = ['id' => $pending['id'], 'status' => 'reported'];
             }
             if ($state !== $previous) {
                 $this->StoreFP400ZoneState($state);
             }
-        });
+            return true;
+        }) === true;
     }
 
     private function SendFP400ZoneCommand(array $operation): bool
@@ -209,7 +226,8 @@ trait FP400ZoneDevice
             }
 
             $state['pending'] = null;
-            $zones = ($reply['status'] ?? '') === 'ok' ? $this->NormalizeFP400Zones($reply['native_zones'] ?? null, true) : null;
+            $zones = ($reply['status'] ?? '') === 'ok' && !array_key_exists('error', $reply)
+                ? $this->NormalizeFP400Zones($reply['native_zones'] ?? null) : null;
             if ($zones === null) {
                 $error = $reply['error'] ?? null;
                 $state['result'] = [
@@ -227,18 +245,15 @@ trait FP400ZoneDevice
         });
     }
 
-    private function NormalizeFP400Zones(mixed $report, bool $direct): ?array
+    private function NormalizeFP400Zones(mixed $report): ?array
     {
         if (!\is_array($report) || !array_is_list($report) || \count($report) > 8) {
             return null;
         }
         $zones = [];
         foreach ($report as $entry) {
-            if ($direct && $entry instanceof \stdClass) {
-                $entry = (array) $entry;
-            }
-            $zone = \is_array($entry) ? $this->NormalizeFP400Zone($entry) : null;
-            if ($zone === null || isset($zones[$zone['zone_id']]) || ($direct && $zone['mask_hex'] === str_repeat('0', 80))) {
+            $zone = $entry instanceof \stdClass ? $this->NormalizeFP400Zone((array) $entry) : null;
+            if ($zone === null || isset($zones[$zone['zone_id']])) {
                 return null;
             }
             $zones[$zone['zone_id']] = $zone;
@@ -312,7 +327,7 @@ trait FP400ZoneDevice
         $mask = $entry['mask_hex'] ?? null;
         $enabled = $entry['enabled'] ?? null;
         if (!\is_int($id) || $id < 1 || $id > 8 || !\is_string($mask) || preg_match('/\A[0-9a-f]{80}\z/i', $mask) !== 1
-            || !\is_bool($enabled)) {
+            || $mask === str_repeat('0', 80) || !\is_bool($enabled)) {
             return null;
         }
         return ['zone_id' => $id, 'mask_hex' => strtolower($mask), 'enabled' => $enabled];
