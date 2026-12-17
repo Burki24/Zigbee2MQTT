@@ -453,6 +453,8 @@ Mit der Symcon Extension **6.14** für Zigbee2MQTT 2.x kann ein Skript die nativ
 
 Die [manuelle Sicherung im Zoneneditor](../FP400ZoneEditor/README.md#gerätezonen-manuell-sichern) verwendet diesen Direktabruf. Das zusätzliche Feld `firmware` in `Z2M_GetFP400ZoneState` enthält die zuletzt gemeldete installierte Version oder `null`.
 
+Verwende in Skripten die gelieferte Revision. Symcon kann die Felder jeder Zone beim Aufruf zwischen Instanzen anders anordnen. Ein SHA-256-Hash über die unverändert erneut kodierte Antwort kann deshalb abweichen. Die Geräteinstanz berechnet die Revision über die nach Zonennummer aufsteigend geordnete Liste mit der Feldfolge `zone_id`, `mask_hex`, `enabled`.
+
 Bei der [Wiederherstellung](../FP400ZoneEditor/README.md#ausgewählte-gerätezonen-wiederherstellen) übergibt der Editor bei jedem Folgeauftrag die vorherige Auftrags-ID in `previousCommand`. Wurde inzwischen ein anderer Auftrag abgeschlossen, antwortet die Geräteinstanz mit `refresh`. Nach einem unklaren Versand eines Schreib- oder Löschbefehls muss vor der nächsten Bearbeitung erneut gelesen werden.
 
 ### RequestAction <!-- omit in toc -->  

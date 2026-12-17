@@ -43,6 +43,10 @@ The translation scanner is a manually executed Symcon script. By default it crea
 
   **Aqara FP400** – Test partial restores, intervening commands, storage failures and lost status updates locally with a simulated sensor.
 
-- [ ] **Aqara FP400** – Den vollständigen Ablauf in Symcon und am realen Sensor prüfen. Schreibtests am Gerät erst nach geprüfter Sicherung und gesonderter Freigabe durchführen.
+- [x] **Aqara FP400** – Direktabruf, Sicherung und Vergleich mit realen Sensordaten prüfen. Für Build 2683 war eine Korrektur der Feldreihenfolge im flüchtigen Prüfskript erforderlich. Siehe [Prüfnachweis](VERIFICATION.md).
 
-  **Aqara FP400** – Verify the full workflow in Symcon with a real sensor. Obtain separate approval and verify the backup before testing writes on the device.
+  **Aqara FP400** – Verify direct reads, backup and comparison with real sensor data. Build 2683 required reordering fields in a temporary test script. See [verification](VERIFICATION.md).
+
+- [ ] **Aqara FP400** – Nach dem Modulupdate Sicherung und Vergleich im regulären Editor ohne Prüfskript wiederholen. Schreibtests am Gerät erst nach geprüfter Sicherung und gesonderter Freigabe durchführen.
+
+  **Aqara FP400** – After updating the module, repeat backup and comparison in the regular editor without the test script. Obtain separate approval and verify the backup before testing writes on the device.

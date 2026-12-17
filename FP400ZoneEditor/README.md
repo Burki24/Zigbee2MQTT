@@ -42,6 +42,8 @@ Die Prüfung des Inhalts allein belegt nicht, wann der Sensor die Liste gesendet
 
 Für die Sicherung brauchst du Zigbee2MQTT 2.x, die Symcon Extension ab **6.14** und eine Geräteinstanz mit eingetragener IEEE-Adresse. Die Bridge zeigt die installierte Version der Extension an.
 
+Der Editor prüft die vollständige Zonenliste anhand der von der Geräteinstanz gelieferten Revision. Die Reihenfolge der Felder innerhalb einer Zone spielt dabei keine Rolle. Vorhandene Sicherungen im Format Version 1 bleiben verwendbar.
+
 1. Wähle **Gerätezonen**. Speichere oder verwirf einen offenen Entwurf und warte, bis laufende Zonenbefehle abgeschlossen sind.
 2. Öffne **Sicherungen** und wähle **Neue Sicherung erstellen**. Der Editor fordert die Zonen direkt beim FP400 an. Bei einer fehlerhaften Liste oder nach 15 Sekunden ohne passende Antwort entsteht keine Sicherung.
 3. Prüfe Nummer, Name, Aktivierungszustand und Anzahl der Rasterzellen jeder Zone. Eine leere Liste musst du zusätzlich bestätigen. Du kannst einen einzeiligen Kommentar mit bis zu 200 Zeichen ergänzen.

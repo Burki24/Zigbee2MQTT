@@ -1,6 +1,16 @@
 # Dokumentations- und Migrationsnachweis / Verification
 
-Stand **28.11.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
+Stand **17.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
+
+## Aqara FP400 – Prüfung der nativen Zonen am 17.12.2026
+
+Auf Symcon 10.0 mit Modul 7.0 Build 2683 und Extension 6.14 antwortete der Sensor auf den Direktabruf. Beim Übergang zwischen den Instanzen erhielt der Editor die Felder jeder Zone in der Reihenfolge `enabled`, `mask_hex`, `zone_id`. Die Geräteinstanz hatte die Revision mit `zone_id`, `mask_hex`, `enabled` berechnet. Deshalb lehnte die Sicherungsvorschau gültige Daten mit `invalid_zones` ab. Auch der strikte Arrayvergleich beim Wiederherstellen setzte dieselbe Feldreihenfolge voraus.
+
+Ein flüchtiges Prüfskript ordnete die Felder ohne Wertänderungen für den installierten Editorcode um. Die Sicherung bestand die Rücklese- und Prüfsummenprüfung. Export, Importvorschau und Vergleich mit einem neuen Direktabruf waren erfolgreich. Alle Zonen stimmten überein. Das Skript fing die Dialogmeldungen ab und rief die Timerprüfung selbst auf. Es wurden keine Zonen geschrieben oder gelöscht.
+
+Die lokale Korrektur stellt die Feldreihenfolge vor der Revisionsprüfung wieder her. Die Regressionstests in `tests/FP400ZoneEditorTest.php` bilden den Instanzübergang nach und prüfen auch veränderte Werte und eine vertauschte Zonenfolge. Ein lokaler Chromium-Test mit simuliertem Sensor prüfte den Dialog einschließlich Mausradbedienung und verlorener Abschlussmeldung. Die Prüfung im aktualisierten nativen Editor einschließlich Live-Rückmeldungen und eine schreibende Praxisprüfung am Sensor stehen aus.
+
+**English summary.** Symcon 10.0 reordered object fields between instances. Build 2683 rejected a valid direct response. Reordering the fields in a temporary test script allowed the installed editor code to save and verify a backup, export it, preview its import and match it against a fresh sensor read. The local fix passed simulated restore tests. The updated native tile and writes to a real sensor remain unverified.
 
 ## Upgrade von Symcon 9.0 und dev_V6 auf Symcon 9.1 und Modul 6.1
 

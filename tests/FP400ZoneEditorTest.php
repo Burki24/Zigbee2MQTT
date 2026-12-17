@@ -74,12 +74,22 @@ class FP400SoftwareDevice extends Zigbee2MQTTDevice
     public const OPTION = ['property' => 'software_zones', 'type' => 'list'];
     public bool $failWrite = false;
     public ?Closure $beforeWrite = null;
+    public ?Closure $directResult = null;
     public array $softwareZones = [];
     public array $softwareWrites = [];
     public bool $acceptSoftwareWrite = true;
 
     public array $writes = [];
     public int $tileChecks = 0;
+
+    public function GetFP400ZoneState(): array
+    {
+        $state = parent::GetFP400ZoneState();
+        if ($this->directResult !== null && ($state['result']['status'] ?? '') === 'direct') {
+            $state['result']['zones'] = ($this->directResult)($state['result']['zones']);
+        }
+        return $state;
+    }
 
     public function RequestFP400ZoneCommand(string $action, array $request): string
     {
@@ -431,6 +441,64 @@ class FP400ZoneEditorTest extends TestCase
         $this->backupAction('CheckZoneCommand');
         $this->assertCount(1, $this->gateway->publications);
         $this->assertSame([], $this->tileState()['labels']);
+    }
+
+    public function testSymconFieldOrderSupportsBackupComparisonAndVerifiedRestore(): void
+    {
+        // Symcon can sort object fields alphabetically when passing arrays between module instances.
+        $this->device->directResult = static function (array $zones): array
+        {
+            foreach (array_keys($zones) as $i) {
+                ksort($zones[$i]);
+            }
+            return $zones;
+        };
+        $zones = [
+            ['zone_id' => 1, 'mask_hex' => str_repeat('ab', 40), 'enabled' => false],
+            ['zone_id' => 5, 'mask_hex' => str_repeat('15', 40), 'enabled' => true]
+        ];
+        $preview = $this->previewBackup($zones);
+        $this->assertSame('backup_ready', $preview['status']);
+        $this->assertSame($zones[0] + ['label' => ''], $preview['backup']['zones'][0]);
+        $this->assertSame('backup_saved', $this->backupAction('SaveNativeZoneBackup', ['token' => $preview['backup']['token']])['status']);
+        $target = $this->backupAction('ListNativeZoneBackups')['items'][0];
+        $this->assertTrue($target['valid']);
+        $this->backupAction('CompareNativeZoneBackup', $target);
+        $current = [$zones[0]];
+        $reply = $this->completeComparison($current);
+        $this->assertSame('comparison_ready', $reply['status']);
+        $this->assertSame([[], ['missing']], array_column($reply['comparison']['rows'], 'changes'));
+        $this->backupAction('RestoreNativeZones', [
+            'token'     => $reply['comparison']['token'],
+            'confirmed' => true,
+            'labels'    => false,
+            'zones'     => [5],
+            'requestId' => 'sorted-fields'
+        ]);
+        $this->assertSame('writing', $this->restoreRead($current)['phase']);
+        $this->assertLastPublication('/set', ['native_zone' => $zones[1]]);
+        $this->report($zones);
+        $this->assertSame('checking', $this->backupAction('CheckZoneCommand')['phase']);
+        $this->assertSame('done', $this->restoreRead($zones)['phase']);
+        $this->assertSame('export_ready', $this->backupAction('ExportNativeZoneBackup', $target)['status']);
+    }
+
+    public function testSymconFieldOrderStillRejectsAlteredDirectData(): void
+    {
+        $zone = ['zone_id' => 1, 'mask_hex' => str_repeat('ab', 40), 'enabled' => true];
+        foreach ([
+            ['mask_hex'   => str_repeat('cd', 40)],
+            ['enabled'    => false],
+            ['enabled'    => 1],
+            ['zone_id'    => 2],
+            ['unexpected' => 'extra']
+        ] as $changes) {
+            $this->device->directResult = static fn (array $zones): array => [$changes + $zones[0]];
+            $this->assertSame('invalid_zones', $this->previewBackup([$zone])['status']);
+        }
+        $this->device->directResult = static fn (array $zones): array => array_reverse($zones);
+        $this->assertSame('invalid_zones', $this->previewBackup([$zone, ['zone_id' => 2] + $zone])['status']);
+        $this->assertDirectoryDoesNotExist($this->editor->backupRoot . '/IPSZigbee2MQTT');
     }
 
     public function testRestoreWritesOnlySelectedZonesAndVerifiesEachFullListBeforeCommittingLabels(): void

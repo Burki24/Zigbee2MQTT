@@ -42,6 +42,8 @@ Content validation alone cannot establish when the sensor sent the list. **Read 
 
 Backups require Zigbee2MQTT 2.x, Symcon Extension **6.14** or later and a device instance with its IEEE address configured. The Bridge displays the installed extension version.
 
+The editor checks the complete zone list against the revision supplied by the device instance. The order of fields within each zone does not matter. Existing version 1 backup files remain compatible.
+
 1. Select **Device zones**. Save or discard any draft and wait for pending zone commands to finish.
 2. Open **Backups** and select **Create new backup**. The editor requests zones directly from the FP400. An invalid list or 15 seconds without a matching response prevents the backup.
 3. Review each zone number, name, enabled state and cell count. An empty list requires separate confirmation. You can add a single-line comment of up to 200 characters.

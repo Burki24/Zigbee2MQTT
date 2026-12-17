@@ -11,6 +11,7 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## 7.0 gegenüber dev_V6
 
+- Der FP400-Zoneneditor akzeptiert gültige Direktantworten auch dann, wenn Symcon die Felder einer Zone anders anordnet. Die Prüfung der vollständigen Zonenliste bleibt bei Sicherung, Vergleich und Wiederherstellung erhalten.
 - Der FP400-Zoneneditor prüft beim Wiederherstellen auch lokale Namen und dazwischenliegende Zonenaufträge. Bei Fehlern stoppt er die Übertragung. Fehlt eine Fortschrittsmeldung, fragt die Kachel den Status ab, ohne einen Schreibbefehl zu wiederholen.
 - Im FP400-Zoneneditor kannst du ausgewählte Gerätezonen und auf Wunsch ihre Namen nach Bestätigung wiederherstellen. Der Editor zeigt den Fortschritt je Zone und prüft vor dem ersten Schreiben und nach jeder Übertragung alle Zonen direkt am Sensor.
 - Der FP400-Zoneneditor vergleicht eine Sicherung mit den direkt ausgelesenen Gerätezonen. Er zeigt fehlende und zusätzliche Zonen, geänderte Namen und Aktivierungszustände sowie Maskenunterschiede im Raster an.

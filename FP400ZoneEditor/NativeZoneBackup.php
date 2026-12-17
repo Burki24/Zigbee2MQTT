@@ -26,8 +26,20 @@ trait NativeZoneBackup
     {
         $result = $device['result'];
         $zones = $result['zones'] ?? null;
-        if (($result['status'] ?? '') !== 'direct' || !\is_array($zones) || !array_is_list($zones) || \count($zones) > 8
-            || ($result['revision'] ?? null) !== hash('sha256', json_encode($zones, JSON_THROW_ON_ERROR))) {
+        if (($result['status'] ?? '') !== 'direct' || !\is_array($zones) || !array_is_list($zones) || \count($zones) > 8) {
+            return 'invalid_zones';
+        }
+        // Symcon can reorder map keys between instances. Rebuild the device's field order, never the list order.
+        $previousId = 0;
+        foreach ($zones as $i => $entry) {
+            $zone = \is_array($entry) && \count($entry) === 3 ? FP400Zone::Normalize($entry) : null;
+            if ($zone === null || $zone['zone_id'] <= $previousId) {
+                return 'invalid_zones';
+            }
+            $zones[$i] = $zone;
+            $previousId = $zone['zone_id'];
+        }
+        if (($result['revision'] ?? null) !== hash('sha256', json_encode($zones, JSON_THROW_ON_ERROR))) {
             return 'invalid_zones';
         }
         $editor = $this->BuildEditorState($device, '', false);

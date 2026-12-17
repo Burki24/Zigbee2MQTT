@@ -155,8 +155,10 @@ trait NativeZoneRestore
         if (\is_string($snapshot)) {
             return $this->FinishNativeRestore($run, $snapshot);
         }
+        // The direct snapshot has verified the revision against the normalized device data.
+        $expectedRevision = hash('sha256', json_encode(array_values($run['expected']), JSON_THROW_ON_ERROR));
         if ($snapshot['device']['ieee'] !== $run['ieee'] || $snapshot['mounting'] !== $run['mounting']
-            || $result['zones'] !== array_values($run['expected'])) {
+            || $result['revision'] !== $expectedRevision) {
             return $this->FinishNativeRestore($run, 'refresh');
         }
         $source = $this->SelectedNativeZoneBackup($run['ieee'], $run['target'], 'CompareNativeZoneBackup');

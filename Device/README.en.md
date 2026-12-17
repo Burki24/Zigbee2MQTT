@@ -242,6 +242,8 @@ With Symcon Extension **6.14** for Zigbee2MQTT 2.x, scripts can request native z
 
 [Manual backups in the zone editor](../FP400ZoneEditor/README.en.md#back-up-device-zones-manually) use this direct read. The additional `firmware` field in `Z2M_GetFP400ZoneState` contains the last reported installed version or `null`.
 
+Use the supplied revision in scripts. Symcon may reorder each zone’s fields when passing data between instances. Computing a SHA-256 hash directly from the re-encoded response can therefore give a different result. The device instance calculates the revision from the list in ascending zone ID order with fields in the order `zone_id`, `mask_hex`, `enabled`.
+
 During a [restore](../FP400ZoneEditor/README.en.md#restore-selected-device-zones), the editor passes the preceding command ID in `previousCommand` with each subsequent request. If another command completed in the meantime, the device instance returns `refresh`. If dispatch of a write or removal is uncertain, read the zones again before editing.
 
 ## Actions and further information
