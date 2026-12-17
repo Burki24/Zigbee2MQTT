@@ -49,10 +49,11 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
             $theme = file_get_contents(dirname(__DIR__) . '/libs/Visualization/tiles/theme_support.html');
             $state = $this->BuildEditorState($this->ReadDeviceZoneState(), '', true);
             return strtr($template, [
-                '__FP400_THEME__'  => $theme,
-                '__FP400_STATE__'  => json_encode($state, self::JSON),
-                '__FP400_GRID__'   => $grid,
-                '__FP400_EDITOR__' => $editor
+                '__FP400_THEME__'   => $theme,
+                '__FP400_STATE__'   => json_encode($state, self::JSON),
+                '__FP400_GRID__'    => $grid,
+                '__FP400_BACKUPS__' => file_get_contents(__DIR__ . '/backupManager.js'),
+                '__FP400_EDITOR__'  => $editor
             ]);
         }, '');
     }
@@ -115,13 +116,14 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
             $this->CheckCommand($device);
             return;
         }
-        $request = \is_string($input) && strlen($input) <= 4096 ? json_decode($input, true) : null;
+        $limit = $action === 'PreviewNativeZoneImport' ? 2 * \Zigbee2MQTT\NativeZoneBackupFormat::MAX_BYTES + 1024 : 4096;
+        $request = \is_string($input) && strlen($input) <= $limit ? json_decode($input, true) : null;
         if (!\is_array($request) || $device === [] || ($request['scope'] ?? null) !== $device['scope']) {
             $this->PublishEditorState($device, 'unavailable');
             return;
         }
-        if ($action === 'SaveNativeZoneBackup') {
-            $this->PublishEditorState($device, $this->SaveNativeZoneBackup($device, $request));
+        if (\in_array($action, self::BACKUP_ACTIONS, true)) {
+            $this->HandleBackupManagement($device, $action, $request);
             return;
         }
         if ($action === 'SaveFloorPlanCalibration') {

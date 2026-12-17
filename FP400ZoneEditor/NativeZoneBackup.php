@@ -4,8 +4,13 @@ declare(strict_types=1);
 
 namespace Zigbee2MQTT;
 
+require_once __DIR__ . '/NativeZoneBackupFormat.php';
+require_once __DIR__ . '/NativeZoneBackupManagement.php';
+
 trait NativeZoneBackup
 {
+    use NativeZoneBackupManagement;
+
     protected function GetBackupKernelDirectory(): string
     {
         return rtrim(IPS_GetKernelDir(), '\\/');
@@ -13,7 +18,7 @@ trait NativeZoneBackup
 
     protected function ReadNativeZoneBackupFile(string $file): string|false
     {
-        return @file_get_contents($file);
+        return @file_get_contents($file, false, null, 0, NativeZoneBackupFormat::MAX_BYTES + 1);
     }
 
     /** Keep the transaction snapshot separate from the display, which can change with any MQTT report. */
@@ -27,7 +32,7 @@ trait NativeZoneBackup
         }
         $editor = $this->BuildEditorState($device, '', false);
         $ieee = strtolower(trim(IPS_GetProperty($editor['deviceID'], 'IEEE')));
-        if (preg_match('/\A0x(?!0{16})[a-f0-9]{16}\z/', $ieee) !== 1) {
+        if (preg_match(NativeZoneBackupFormat::IEEE, $ieee) !== 1) {
             return 'unavailable';
         }
         foreach ($zones as $i => $zone) {
@@ -76,32 +81,45 @@ trait NativeZoneBackup
             return 'backup_empty';
         }
         $comment = $request['comment'] ?? '';
-        if (!\is_string($comment) || preg_match('/\A[^\x00-\x1f]{0,200}\z/u', $comment) !== 1) {
+        if (!\is_string($comment) || preg_match(NativeZoneBackupFormat::COMMENT, $comment) !== 1) {
             return 'invalid_comment';
         }
         $data['comment'] = trim($comment);
-        if (!$this->WriteNativeZoneBackup($data)) {
+        if (!$this->WriteNativeZoneBackup($data, $data['device']['ieee'])) {
             return 'backup_failed';
         }
         $this->SetBuffer('NativeBackupPreview', '');
         return 'backup_saved';
     }
 
-    private function WriteNativeZoneBackup(array $data): bool
+    private function NativeBackupDirectory(string $ieee, bool $create): ?string
     {
         $directory = $this->GetBackupKernelDirectory();
-        if ($directory === '' || !is_dir($directory) || preg_match('/\A0x(?!0{16})[a-f0-9]{16}\z/', $data['device']['ieee']) !== 1) {
-            return false;
+        if ($directory === '' || !is_dir($directory) || !preg_match(NativeZoneBackupFormat::IEEE, $ieee)) {
+            return null;
         }
-        foreach (['IPSZigbee2MQTT', 'fp400', $data['device']['ieee']] as $part) {
+        foreach (['IPSZigbee2MQTT', 'fp400', $ieee] as $part) {
             $directory .= DIRECTORY_SEPARATOR . $part;
-            if (is_link($directory) || (!is_dir($directory) && !@mkdir($directory, 0700) && !is_dir($directory))) {
-                return false;
+            if (is_link($directory) || (file_exists($directory) && !is_dir($directory))
+                || ($create && !is_dir($directory) && !@mkdir($directory, 0700) && !is_dir($directory))) {
+                return null;
             }
         }
+        return $directory;
+    }
 
+    private function WriteNativeZoneBackup(array $data, string $ieee): bool
+    {
+        $directory = $this->NativeBackupDirectory($ieee, true);
+        if ($directory === null) {
+            return false;
+        }
+        unset($data['checksum']);
         $data['checksum'] = hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));
         $bytes = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
+        if (NativeZoneBackupFormat::Decode($bytes) === null) {
+            return false;
+        }
         $file = $directory . DIRECTORY_SEPARATOR . date('Ymd-His') . '-' . bin2hex(random_bytes(12)) . '.json';
         $handle = @fopen($file, 'xb');
         if ($handle === false) {
@@ -117,13 +135,7 @@ trait NativeZoneBackup
                 return false;
             }
             $stored = $this->ReadNativeZoneBackupFile($file);
-            if ($stored !== $bytes) {
-                return false;
-            }
-            $decoded = json_decode($stored, true, flags: JSON_THROW_ON_ERROR);
-            $checksum = $decoded['checksum'];
-            unset($decoded['checksum']);
-            $verified = hash_equals($checksum, hash('sha256', json_encode($decoded, JSON_THROW_ON_ERROR)));
+            $verified = $stored === $bytes && NativeZoneBackupFormat::Decode($stored) !== null;
             return $verified;
         } finally {
             if (\is_resource($handle)) {

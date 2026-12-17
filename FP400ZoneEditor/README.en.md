@@ -51,6 +51,16 @@ Each backup gets its own JSON file in the private Symcon data directory under `I
 
 Backups exclude software zones, occupancy data, floor plans and calibration. Creating a backup does not write to the sensor. Restoring from a file is not yet available.
 
+## Manage backups
+
+Open **Device zones → Backups** to see the selected FP400’s backups with dates, zone counts and comments. The newest backup appears first. Each page holds ten files. Use **Refresh list** to see changes made in other editor instances. Opening the list does not query the sensor.
+
+- **Export JSON** downloads the selected backup. Store the file securely because it contains the IEEE address, device name and zone data.
+- **Import backup** opens the file picker. Choose an unmodified version 1 FP400 JSON backup of up to 32 KiB. Review the device, time, comment and zones, then select **Confirm import**. The editor checks the format, checksum and every zone. It creates a new file and skips backups with a checksum already present.
+- **Delete backup** shows the selected backup for review. Only **Delete permanently** removes that file. If the file changed after selection, refresh the list and review it again. The editor marks damaged files and prevents their export.
+
+An empty list and a backup from another FP400 each require separate confirmation. The editor stores a copy for the selected FP400 and preserves the original device identity in the file. The list marks such entries as **Other FP400**. Importing leaves both sensor zones and editor labels unchanged. Import and export require a view that supports file selection and downloads.
+
 ## Software zones
 
 The **Software zones** mode appears when the FP400 converter advertises the `software_zones` device option, available from converter 26.141.0. After updating Zigbee2MQTT, refresh the device information if Symcon has yet to discover the option.

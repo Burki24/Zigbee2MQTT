@@ -4,7 +4,7 @@ const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const {runInNewContext} = require('node:vm');
 
-const source = ['grid.js', 'editor.js'].map(file =>
+const source = ['grid.js', 'backupManager.js', 'editor.js'].map(file =>
     readFileSync(join(__dirname, '../FP400ZoneEditor', file), 'utf8')).join('\n');
 
 function openEditor(software = null) {
@@ -25,7 +25,7 @@ function openEditor(software = null) {
         disabled: false, checked: false, width: 480, height: 600, clientWidth: 480, clientHeight: 600,
         append(...children) { this.children = (this.children ?? []).concat(children); },
         replaceChildren(...children) { this.children = children; },
-        setAttribute() {}, closest() { return this; },
+        setAttribute() {}, focus() {}, closest() { return this; },
         showModal() { this.open = true; },
         close() { this.open = false; this.handlers.close?.(); },
         querySelector() { return element('canvas'); },
@@ -46,21 +46,95 @@ function openEditor(software = null) {
         requestAction: (action, data) => commands.push([action, JSON.parse(data)]),
         setTimeout: callback => { responseTimeout = callback; return 1; },
         clearTimeout: () => { responseTimeout = undefined; },
-        setInterval() {}
+        setInterval() {}, TextDecoder
     };
     sandbox.window = sandbox;
     runInNewContext(source, sandbox);
 
+    function openBackups(items = []) {
+        element('backups').click();
+        const [action, request] = commands.pop();
+        assert.equal(action, 'ListNativeZoneBackups');
+        sandbox.handleMessage({...state, statusMode: 'backups', status: 'backup_list',
+            requestId: request.requestId, page: 1, pages: 1, items});
+    }
+
     return {
-        element, commands, zone,
+        element, commands, zone, openBackups,
         reply: fields => sandbox.handleMessage({...state, ...fields}),
         expire: () => responseTimeout()
     };
 }
 
+test('backup selection, cancellation and deletion bind confirmation to one unchanged file', () => {
+    const {openBackups, element, commands, reply} = openEditor();
+    const row = {valid: true, id: 'one', digest: 'exact', created: '2026-01-01T10:00:00Z', comment: '<b>Item</b>', count: 2};
+    openBackups([row]);
+    assert.equal(element('deleteBackup').disabled, true);
+    const radio = element('backupList').children[0].children[0];
+    radio.checked = true;
+    radio.handlers.change();
+    element('deleteBackup').click();
+    assert.match(element('deleteSummary').textContent, /<b>Item<\/b>/);
+    element('cancelBackupReview').click();
+    assert.equal(commands.length, 0);
+    element('deleteBackup').click();
+    element('confirmDeleteBackup').click();
+    element('confirmDeleteBackup').click();
+    assert.equal(commands.length, 1);
+    const [action, fields] = commands[0];
+    assert.equal(action, 'DeleteNativeZoneBackup');
+    assert.deepEqual(fields, {scope: 'device', id: 'one', digest: 'exact', requestId: fields.requestId, confirmed: true});
+    reply({statusMode: 'backups', status: 'backup_deleted', requestId: 'another-tile'});
+    assert.equal(commands.length, 1);
+    reply({statusMode: 'backups', status: 'backup_deleted', requestId: fields.requestId});
+    assert.equal(commands[1][0], 'ListNativeZoneBackups');
+});
+
+test('backup import previews a bounded file and needs separate approvals for a different device and an empty list', async () => {
+    const {openBackups, element, commands, reply} = openEditor();
+    openBackups();
+    const file = element('backupFile');
+    file.files = [{size: 32769}];
+    await file.handlers.change();
+    assert.equal(commands.length, 0);
+    assert.match(element('backupFileStatus').textContent, /32 KiB/);
+    file.files = [{size: 2, arrayBuffer: async () => Buffer.from('{}')}];
+    await file.handlers.change();
+    assert.equal(commands[0][0], 'PreviewNativeZoneImport');
+    assert.equal(commands[0][1].content, '{}');
+    reply({statusMode: 'backups', status: 'import_ready', requestId: commands[0][1].requestId,
+        preview: {token: 't', device: {name: 'Old', ieee: 'other'}, zones: [], foreign: true, created: '2026-01-01T10:00:00Z'}});
+    assert.equal(element('confirmImportBackup').disabled, true);
+    element('confirmForeign').checked = true;
+    element('confirmForeign').handlers.change();
+    assert.equal(element('confirmImportBackup').disabled, true);
+    element('confirmEmptyImport').checked = true;
+    element('confirmEmptyImport').handlers.change();
+    element('confirmImportBackup').click();
+    assert.equal(commands[1][0], 'ImportNativeZoneBackup');
+    assert.deepEqual(commands[1][1], {scope: 'device', requestId: commands[1][1].requestId,
+        token: 't', confirmForeign: true, confirmEmpty: true});
+});
+
+test('backup export ignores responses for another request and releases the dialog on timeout', () => {
+    const {openBackups, element, commands, reply, expire} = openEditor();
+    openBackups([{id: 'one', valid: true, digest: 'abc', count: 0, created: '2026-01-01T10:00:00Z'}]);
+    const radio = element('backupList').children[0].children[0];
+    radio.checked = true;
+    radio.handlers.change();
+    element('exportBackup').click();
+    assert.equal(commands[0][0], 'ExportNativeZoneBackup');
+    reply({statusMode: 'backups', requestId: 'foreign', status: 'export_ready', content: '{}'});
+    assert.equal(element('exportBackup').disabled, true);
+    expire();
+    assert.equal(element('exportBackup').disabled, false);
+    assert.match(element('backupFileStatus').textContent, /Refresh the list/);
+});
+
 test('native backups require a direct preview and send only the confirmation and comment', () => {
-    const {element, commands, reply, zone} = openEditor();
-    element('backups').click();
+    const {element, commands, reply, zone, openBackups} = openEditor();
+    openBackups();
     assert.equal(element('backupDialog').open, true);
     assert.equal(commands.length, 0);
     element('startBackup').click();
@@ -80,16 +154,16 @@ test('native backups require a direct preview and send only the confirmation and
 });
 
 test('backup dialog protects drafts, handles timeouts and requires explicit approval for no zones', () => {
-    const {element, commands, reply, expire} = openEditor();
+    const {element, commands, reply, expire, openBackups} = openEditor();
     element('label').value = 'Draft';
     element('label').handlers.input();
-    element('backups').click();
+    openBackups();
     assert.equal(element('startBackup').disabled, true);
     assert.match(element('backupStatus').textContent, /draft/);
     element('closeBackup').click();
     assert.equal(element('label').value, 'Draft');
     element('discard').click();
-    element('backups').click();
+    openBackups();
     element('startBackup').click();
     reply({pending: true});
     expire();
@@ -105,7 +179,7 @@ test('backup dialog protects drafts, handles timeouts and requires explicit appr
     reply({status: 'backup_failed'});
     assert.equal(element('saveBackup').disabled, false);
     element('closeBackup').click();
-    element('backups').click();
+    openBackups();
     assert.equal(element('saveBackup').disabled, true);
 });
 

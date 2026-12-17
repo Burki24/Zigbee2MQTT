@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Zigbee2MQTT;
 
+require_once dirname(__DIR__, 2) . '/libs/FP400Zone.php';
+
 /**
  * Serializes commands for the FP400 and associates them with its reported zone state.
  */
@@ -69,7 +71,7 @@ trait FP400ZoneDevice
                 }
                 $currentZone = $this->FindFP400Zone($state['zones'], $zoneId);
                 if ($action === 'write') {
-                    $zone = $this->NormalizeFP400Zone($request);
+                    $zone = FP400Zone::Normalize($request);
                     if ($zone === null) {
                         return 'invalid';
                     }
@@ -254,7 +256,7 @@ trait FP400ZoneDevice
         }
         $zones = [];
         foreach ($report as $entry) {
-            $zone = $entry instanceof \stdClass ? $this->NormalizeFP400Zone((array) $entry) : null;
+            $zone = $entry instanceof \stdClass ? FP400Zone::Normalize((array) $entry) : null;
             if ($zone === null || isset($zones[$zone['zone_id']])) {
                 return null;
             }
@@ -321,18 +323,6 @@ trait FP400ZoneDevice
     private function StoreFP400ZoneState(array $state): void
     {
         $this->SetBuffer(self::FP400_ZONE_BUFFER, json_encode($state, JSON_THROW_ON_ERROR));
-    }
-
-    private function NormalizeFP400Zone(array $entry): ?array
-    {
-        $id = $entry['zone_id'] ?? null;
-        $mask = $entry['mask_hex'] ?? null;
-        $enabled = $entry['enabled'] ?? null;
-        if (!\is_int($id) || $id < 1 || $id > 8 || !\is_string($mask) || preg_match('/\A[0-9a-f]{80}\z/i', $mask) !== 1
-            || $mask === str_repeat('0', 80) || !\is_bool($enabled)) {
-            return null;
-        }
-        return ['zone_id' => $id, 'mask_hex' => strtolower($mask), 'enabled' => $enabled];
     }
 
     private function FindFP400Zone(array $zones, int $zoneId): ?array

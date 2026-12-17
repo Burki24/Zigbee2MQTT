@@ -779,7 +779,19 @@
     });
     plan.addEventListener('blur', redraw);
 
+    const backupFiles = createBackupManager(element, text, initial.scope, render, zoneSummary);
+
+    function zoneSummary(zone) {
+        const row = document.createElement('li');
+        row.textContent = [defaultZoneLabel(zone.zone_id), zone.label, text(zone.enabled ? 'Active' : 'Inactive'),
+            text('{count} cells').replace('{count}', decode(zone.mask_hex).size)].filter(Boolean).join(' · ');
+        return row;
+    }
+
     function renderBackup(locked) {
+        const creating = Boolean(backup) || waitingFor === 'PreviewNativeZoneBackup';
+        const managing = backupFiles.render(locked, creating);
+        element('backupStatus').hidden = managing && !creating;
         const empty = backup?.zones.length === 0;
         const message = dirty() && !backup ? 'draft' : backupStatus;
         element('backupStatus').textContent = text(backupMessages[message] || statusMessages[message] || backupMessages.read_failed);
@@ -787,8 +799,8 @@
         element('confirmEmptyField').hidden = !empty;
         element('confirmEmpty').disabled = locked;
         element('backupComment').disabled = locked;
-        element('startBackup').hidden = Boolean(backup);
-        element('startBackup').disabled = locked || dirty() || Boolean(backup);
+        element('startBackup').hidden = creating || managing;
+        element('startBackup').disabled = locked || dirty() || creating || managing || backupFiles.busy();
         element('saveBackup').hidden = !backup;
         element('saveBackup').disabled = locked || !backup || (empty && !element('confirmEmpty').checked);
     }
@@ -799,15 +811,10 @@
         if (action === 'PreviewNativeZoneBackup' && data.status === 'backup_ready' && data.backup) {
             backup = data.backup;
             if (!backup.zones.length) backupStatus = 'backup_empty';
-            const rows = backup.zones.map(zone => {
-                const row = document.createElement('li');
-                row.textContent = [defaultZoneLabel(zone.zone_id), zone.label, text(zone.enabled ? 'Active' : 'Inactive'),
-                    text('{count} cells').replace('{count}', decode(zone.mask_hex).size)].filter(Boolean).join(' · ');
-                return row;
-            });
-            element('backupZones').replaceChildren(...rows);
+            element('backupZones').replaceChildren(...backup.zones.map(zoneSummary));
         } else if (!['invalid_comment', 'backup_empty', 'backup_failed'].includes(data.status)) {
             backup = null;
+            if (data.status === 'backup_saved') backupFiles.refresh();
             if (data.status === 'unconfirmed') backupStatus = 'read_failed';
         }
     }
@@ -816,11 +823,12 @@
         backup = null;
         backupStatus = 'start';
         element('backupDevice').textContent = [state.device, 'Aqara FP400'].filter(Boolean).join(' · ');
-        renderBackup(false);
         backupDialog.showModal();
+        backupFiles.open();
     });
     element('closeBackup').addEventListener('click', () => backupDialog.close());
     element('startBackup').addEventListener('click', () => {
+        backupFiles.clearNotice();
         element('confirmEmpty').checked = false;
         element('backupComment').value = '';
         backupStatus = 'reading';
@@ -925,6 +933,10 @@
             if (backupDialog.open) backupDialog.close();
             if (removalDialog.open) removalDialog.close();
             render();
+            return;
+        }
+        if (data.statusMode === 'backups') {
+            backupFiles.receive(data);
             return;
         }
         if (data.statusMode === 'software_removal_preview') {

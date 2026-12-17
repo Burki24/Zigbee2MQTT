@@ -136,8 +136,17 @@
         dialog::backdrop { background: rgb(0 0 0 / 45%); }
         dialog button { background: ButtonFace; color: ButtonText; }
         dialog h2 { font-size: 1.15em; margin: 0; }
-        #backupZones { padding: 0; list-style: none; }
-        #backupZones li { border-top: 1px solid var(--line); padding: .5rem 0; }
+        #backupZones, #importZones { padding: 0; list-style: none; }
+        #backupZones li, #importZones li { border-top: 1px solid var(--line); padding: .5rem 0; }
+        #backupDialog { width: min(42rem, calc(100% - 1rem)); }
+        #backupList { max-height: min(35dvh, 20rem); overflow-y: auto; }
+        #backupList label { display: flex; align-items: center; gap: .55rem; min-height: 44px; padding: .45rem; border-top: 1px solid var(--line); cursor: pointer; }
+        #backupList label:has(:checked) { background: var(--editor-selection); box-shadow: inset 3px 0 var(--editor-accent); }
+        #backupList input { flex: 0 0 auto; }
+        #backupList span { white-space: pre-line; }
+        #backupLibrary .actions, #backupReview .actions { margin-top: .5rem; }
+        #backupFileStatus:empty { display: none; }
+        #deleteSummary, #importSummary { white-space: pre-line; }
         #backupComment { width: 100%; background: Field; color: FieldText; }
         #confirmEmptyField { margin-bottom: .75rem; }
         #backupDialog .actions { margin-top: 1rem; }
@@ -285,6 +294,43 @@
             <h2 id="backupTitle" data-label="Device zone backups"></h2>
             <p id="backupDevice"></p>
             <p id="backupStatus" role="status"></p>
+            <p id="backupFileStatus" role="status"></p>
+            <section id="backupLibrary">
+                <div id="backupList" role="radiogroup" aria-labelledby="backupTitle"></div>
+                <div id="backupPages" class="actions" hidden>
+                    <button type="button" id="previousBackups" data-label="Previous page"></button>
+                    <span id="backupPage"></span>
+                    <button type="button" id="nextBackups" data-label="Next page"></button>
+                </div>
+                <div class="actions">
+                    <button type="button" id="refreshBackups" data-label="Refresh list"></button>
+                    <button type="button" id="exportBackup" data-label="Export JSON"></button>
+                    <button type="button" id="deleteBackup" data-label="Delete backup"></button>
+                </div>
+            </section>
+            <div id="backupReview" hidden>
+                <div id="importReview" hidden>
+                    <p id="importSummary"></p>
+                    <ul id="importZones"></ul>
+                    <label class="check" id="foreignField" hidden>
+                        <input type="checkbox" id="confirmForeign">
+                        <span data-label="This backup is from another FP400. Keep a copy here with the original sensor details."></span>
+                    </label>
+                    <label class="check" id="emptyImportField" hidden>
+                        <input type="checkbox" id="confirmEmptyImport">
+                        <span data-label="I want to save an empty zone list."></span>
+                    </label>
+                </div>
+                <div id="deleteReview" hidden>
+                    <strong data-label="Permanently delete this backup?"></strong>
+                    <p id="deleteSummary"></p>
+                </div>
+                <div class="actions">
+                    <button type="button" id="cancelBackupReview" data-label="Cancel"></button>
+                    <button type="button" id="confirmDeleteBackup" data-label="Delete permanently"></button>
+                    <button type="button" id="confirmImportBackup" data-label="Confirm import"></button>
+                </div>
+            </div>
             <div id="backupPreview" hidden>
                 <ul id="backupZones"></ul>
                 <label id="confirmEmptyField" class="check" hidden>
@@ -297,6 +343,8 @@
             </div>
             <div class="actions">
                 <button type="button" id="closeBackup" data-label="Close"></button>
+                <input type="file" id="backupFile" accept=".json,application/json" hidden>
+                <button type="button" id="importBackup" data-label="Import backup"></button>
                 <button type="button" id="startBackup" data-label="Create new backup"></button>
                 <button type="button" id="saveBackup" data-label="Save backup" hidden></button>
             </div>
@@ -315,6 +363,7 @@
     </main>
     <script id="initialState" type="application/json">__FP400_STATE__</script>
     <script>__FP400_GRID__</script>
+    <script>__FP400_BACKUPS__</script>
     <script>__FP400_EDITOR__</script>
 </body>
 </html>

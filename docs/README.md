@@ -27,6 +27,10 @@ The translation scanner is a manually executed Symcon script. By default it crea
 
   **Aqara FP400** – Manually back up native zone IDs, masks, enabled states and names in the [zone editor](../FP400ZoneEditor/README.en.md).
 
-- [ ] **Aqara FP400** – Sicherungen verwalten, importieren und exportieren. Vor der Wiederherstellung den aktuellen Gerätestand einlesen, Unterschiede anzeigen und nur ausdrücklich ausgewählte Zonen nach Bestätigung übertragen.
+- [x] **Aqara FP400** – Sicherungen verwalten, importieren, exportieren und einzeln nach Bestätigung löschen.
 
-  **Aqara FP400** – Manage, import and export backups. Read the current device state, show differences and restore only the selected zones after confirmation.
+  **Aqara FP400** – Manage, import and export backups and confirm individual deletions.
+
+- [ ] **Aqara FP400** – Vor der Wiederherstellung den aktuellen Gerätestand einlesen, Unterschiede anzeigen und nur ausdrücklich ausgewählte Zonen nach Bestätigung übertragen.
+
+  **Aqara FP400** – Read the current device state, show differences and restore only the selected zones after confirmation.

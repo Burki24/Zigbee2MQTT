@@ -51,6 +51,16 @@ Jede Sicherung liegt als eigene JSON-Datei im privaten Symcon-Datenverzeichnis u
 
 Die Sicherung umfasst keine Softwarezonen, Belegungsdaten, Grundrisse oder Kalibrierungen. Sie schreibt nichts auf den Sensor. Die Wiederherstellung aus einer Datei ist noch nicht verfügbar.
 
+## Sicherungen verwalten
+
+Unter **Gerätezonen → Sicherungen** zeigt der Editor die Sicherungen des ausgewählten FP400 mit Datum, Zonenanzahl und Kommentar. Die neueste Sicherung steht oben. Ab elf Dateien kannst du zwischen Seiten wechseln. Mit **Liste aktualisieren** lädst du Änderungen aus anderen Editorinstanzen. Das Öffnen der Liste löst keine Sensorabfrage aus.
+
+- **JSON exportieren** lädt die ausgewählte Sicherung als Datei herunter. Bewahre sie geschützt auf. Sie enthält unter anderem die IEEE-Adresse, den Gerätenamen und die Zonendaten.
+- **Sicherung importieren** öffnet die Dateiauswahl. Wähle eine unveränderte FP400-JSON-Sicherung im Format Version 1 mit höchstens 32 KiB. Prüfe Gerät, Zeitpunkt, Kommentar und Zonen und wähle **Import bestätigen**. Der Editor prüft Dateiformat, Prüfsumme und alle Zonen. Er legt eine neue Datei an und überspringt bereits vorhandene Sicherungen mit derselben Prüfsumme.
+- **Sicherung löschen** zeigt die gewählte Sicherung zur Kontrolle. Erst **Endgültig löschen** entfernt diese einzelne Datei. Hat sich die Datei seit der Auswahl geändert, aktualisiere die Liste und prüfe sie erneut. Eine beschädigte Datei wird gekennzeichnet und lässt sich nicht exportieren.
+
+Bei einer leeren Liste und bei einer Sicherung eines anderen FP400 ist jeweils eine zusätzliche Bestätigung erforderlich. Der Editor speichert eine Kopie beim ausgewählten FP400 und behält die ursprüngliche Gerätekennung in der Datei. Solche Einträge sind als **Anderer FP400** markiert. Ein Import ändert weder Sensorzonen noch Namen im Editor. Import und Export setzen eine Ansicht voraus, die Dateiauswahl und Downloads unterstützt.
+
 ## Softwarezonen
 
 Mit einem Converter, der die FP400-Geräteoption `software_zones` meldet, steht der zusätzliche Modus **Softwarezonen** zur Verfügung. Die Option ist ab Converter 26.141.0 verfügbar. Aktualisiere nach einem Zigbee2MQTT-Update bei Bedarf zuerst die Geräteinformationen, damit Symcon die neue Option erkennt.
