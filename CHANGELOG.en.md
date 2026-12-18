@@ -11,6 +11,7 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## 7.0 compared with dev_V6
 
+- The FP400 retries blocked context checks and failed status updates locally. Returning to a previous topic no longer revives an old zone confirmation when a check was temporarily blocked.
 - The Aqara FP400 offers ten optional read-only variables in the variable catalog. Automations can check zone list validity, the number of zones and whether each native zone exists by its stable zone ID.
 - Variable maintenance protects native FP400 zone fields from deletion. Review entries distinguish removed list positions, missing fields and unconfirmed assignments.
 - The FP400 zone editor accepts valid direct responses even when Symcon reorders the fields within a zone. Backup, comparison and restore still verify the complete zone list.

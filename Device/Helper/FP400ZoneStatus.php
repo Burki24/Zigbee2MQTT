@@ -9,6 +9,8 @@ trait FP400ZoneStatus
 {
     private const FP400_STATUS_IDS = 'FP400ZoneStatusIDs';
     private const FP400_STATUS_TIMEOUT = 'FP400ZoneStatusTimeout';
+    private const FP400_STATUS_RETRY = 'FP400StatusRetry';
+    private const FP400_STATUS_RETRY_MS = 2000;
     private const FP400_VALID = 'native_zones_valid';
     private const FP400_COUNT = 'native_zones_count';
 
@@ -90,49 +92,124 @@ trait FP400ZoneStatus
         return !$ownedOnly && !$this->HasExposeProperty($ident);
     }
 
+    private function SetFP400StatusTimer(int $milliseconds): bool
+    {
+        try {
+            return $this->SetTimerInterval(self::FP400_STATUS_TIMEOUT, $milliseconds);
+        } catch (\Throwable $error) {
+            $this->SendDebug('FP400 zone status timer', $error::class, 0);
+            return false;
+        }
+    }
+
+    /** A missed context check may only revoke validity. Never publish details without the zone lock. */
+    private function InvalidateBusyFP400Status(): void
+    {
+        $ids = $this->ReadAttributeArray(self::FP400_STATUS_IDS);
+        if ($ids === []) {
+            return;
+        }
+        if (!$this->WriteFP400StatusValue($ids, self::FP400_VALID, false, false)) {
+            $this->SetBuffer(self::FP400_STATUS_RETRY, '1');
+        }
+        $this->SetFP400StatusTimer(self::FP400_STATUS_RETRY_MS);
+    }
+
+    private function CheckFP400ZoneStatus(): void
+    {
+        $checked = $this->WithFP400ZoneLock(function (): bool
+        {
+            $this->RefreshFP400ZoneStatus();
+            return true;
+        });
+        if ($checked !== true && $this->ReadAttributeArray(self::FP400_STATUS_IDS) !== []) {
+            $this->SetFP400StatusTimer(self::FP400_STATUS_RETRY_MS);
+        }
+    }
+
+    private function RefreshFP400ZoneStatus(): void
+    {
+        $state = $this->ReadFP400ZoneState($expired);
+        // Expiring a command already publishes its invalidation through StoreFP400ZoneState.
+        if (!$expired) {
+            $this->PublishFP400ZoneStatus($state);
+        }
+    }
+
     /** Called under the zone lock. Publish the completion event only after the selected details. */
     private function PublishFP400ZoneStatus(array $state, bool $confirmed = false, ?string $initialize = null): void
     {
+        if ($this->GetBuffer(self::FP400_CONTEXT_RECHECK) !== '') {
+            $this->InvalidateBusyFP400Status();
+            return;
+        }
         $ids = $this->ReadAttributeArray(self::FP400_STATUS_IDS);
         if ($ids === []) {
             return;
         }
         $list = $this->FP400ListState($state);
         $valid = $list['valid'] ?? false;
-        if (isset($ids[self::FP400_VALID])) {
-            $deadline = $state['pending']['deadline'] ?? null;
-            try {
-                $this->SetTimerInterval(self::FP400_STATUS_TIMEOUT, $valid && $deadline !== null
-                    ? max(1, (int) ceil(($deadline - microtime(true)) * 1000)) : 0);
-            } catch (\Throwable $error) {
-                $this->SendDebug('FP400 zone status timer', $error::class, 0);
-                if ($deadline !== null) {
-                    $valid = false;
-                }
+        // Keep only the retry intent. A newer report or device change supersedes all previous values.
+        $retry = $this->GetBuffer(self::FP400_STATUS_RETRY) !== '';
+        $deadline = $state['pending']['deadline'] ?? null;
+        // A pending read supersedes a failed publication. Wait for its result or timeout.
+        if ($valid && $deadline !== null && (isset($ids[self::FP400_VALID]) || $retry)) {
+            $timeout = max(1, (int) ceil(($deadline - microtime(true)) * 1000));
+            if (!$this->SetFP400StatusTimer($timeout)) {
+                $valid = false;
+            } elseif ($retry) {
+                return;
             }
+        } elseif (!$retry) {
+            $this->SetFP400StatusTimer(0);
         }
-        if ($valid && !$confirmed && $initialize === null) {
+        if ($valid && !$confirmed && !$retry && $initialize === null) {
             return;
         }
 
-        $values = [];
-        if ($valid) {
-            foreach ($list['presence'] as $id => $presence) {
-                $values['native_zone_' . $id . '_present'] = $presence === 'present';
-            }
-            $values[self::FP400_COUNT] = \count($list['ids']);
+        $success = !$valid || $this->WriteFP400ZoneDetails($ids, $list, $retry ? null : $initialize);
+        if ($this->GetBuffer(self::FP400_CONTEXT_RECHECK) !== '') {
+            $this->InvalidateBusyFP400Status();
+            return;
         }
-        foreach ($values as $ident => $value) {
+        if ($initialize === null || $initialize === self::FP400_VALID || $retry || !$success || !$valid) {
+            $complete = $valid && $success;
+            $force = $initialize === self::FP400_VALID || ($complete && ($confirmed || $retry));
+            if (!$this->WriteFP400StatusValue($ids, self::FP400_VALID, $complete, $force)) {
+                $success = false;
+            }
+        }
+        if ($this->GetBuffer(self::FP400_CONTEXT_RECHECK) !== '') {
+            $this->InvalidateBusyFP400Status();
+        } elseif (!$success) {
+            $this->SetBuffer(self::FP400_STATUS_RETRY, '1');
+            $this->SetFP400StatusTimer(self::FP400_STATUS_RETRY_MS);
+        } elseif ($retry) {
+            $this->SetBuffer(self::FP400_STATUS_RETRY, '');
+            $this->SetFP400StatusTimer(0);
+        }
+    }
+
+    private function WriteFP400ZoneDetails(array $ids, array $list, ?string $initialize): bool
+    {
+        $values = [];
+        foreach ($list['presence'] as $id => $presence) {
+            $values['native_zone_' . $id . '_present'] = $presence === 'present';
+        }
+        $values[self::FP400_COUNT] = \count($list['ids']);
+        $success = true;
+        foreach (array_intersect_key($values, $ids) as $ident => $value) {
             if ($initialize !== null && $initialize !== self::FP400_VALID && $ident !== $initialize) {
                 continue;
             }
+            if ($this->GetBuffer(self::FP400_CONTEXT_RECHECK) !== '') {
+                return false;
+            }
             if (!$this->WriteFP400StatusValue($ids, $ident, $value, $ident === $initialize)) {
-                $valid = false;
+                $success = false;
             }
         }
-        if ($initialize === null || $initialize === self::FP400_VALID || !$valid) {
-            $this->WriteFP400StatusValue($ids, self::FP400_VALID, $valid, $confirmed || $initialize === self::FP400_VALID);
-        }
+        return $success;
     }
 
     private function WriteFP400StatusValue(array $ids, string $ident, bool|int $value, bool $force): bool

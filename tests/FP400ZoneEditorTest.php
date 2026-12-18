@@ -82,6 +82,7 @@ class FP400SoftwareDevice extends Zigbee2MQTTDevice
 
     public array $writes = [];
     public ?string $failedStatusIdent = null;
+    public ?Closure $afterStatusWrite = null;
     public int $tileChecks = 0;
 
     public function listState(string $path = 'native_zones'): ?array
@@ -137,7 +138,11 @@ class FP400SoftwareDevice extends Zigbee2MQTTDevice
         if ($ident === $this->failedStatusIdent) {
             return false;
         }
-        return parent::SetValue($ident, $value);
+        $written = parent::SetValue($ident, $value);
+        if ($written && $this->afterStatusWrite !== null) {
+            ($this->afterStatusWrite)($ident);
+        }
+        return $written;
     }
 
     protected function LoadFP400SoftwareOptions(): array|bool
@@ -1407,6 +1412,257 @@ class FP400ZoneEditorTest extends TestCase
         $this->assertSame('custom', GetValue($replacement));
     }
 
+    public function testZoneStatusRetriesFailedInvalidationWithoutTrafficOrDuplicateEvents(): void
+    {
+        $this->selectZoneStatus();
+        $this->confirmList([['zone_id' => 2, 'mask_hex' => str_repeat('ac', 40), 'enabled' => false]]);
+        $this->gateway->publications = [];
+        $this->device->failedStatusIdent = 'native_zones_valid';
+        $this->report([]);
+        $this->assertFalse($this->device->listState()['valid']);
+        $this->assertTrue($this->zoneStatusValue('native_zones_valid'));
+        $this->assertTrue($this->zoneStatusTimerActive());
+        $this->report([]);
+        $this->device->RequestAction('CheckFP400ZoneStatus', true);
+        $this->assertTrue($this->zoneStatusTimerActive());
+        $this->device->failedStatusIdent = null;
+        $this->device->writes = [];
+        $this->device->RequestAction('CheckFP400ZoneStatus', true);
+        $this->assertFalse($this->zoneStatusValue('native_zones_valid'));
+        $this->assertSame(1, $this->zoneStatusValue('native_zones_count'));
+        $this->assertTrue($this->zoneStatusValue('native_zone_2_present'));
+        $this->assertFalse($this->zoneStatusTimerActive());
+        $this->device->RequestAction('CheckFP400ZoneStatus', true);
+        $this->assertSame([['native_zones_valid', false]], $this->device->writes);
+        $this->assertSame([], $this->gateway->publications);
+    }
+
+    public function testZoneStatusBusyContextCannotReviveConfirmationAfterTopicRoundTrip(): void
+    {
+        $this->selectZoneStatus();
+        $this->confirmList([]);
+        $transaction = $this->requestDirectRead();
+        $this->gateway->publications = [];
+        $this->device->writes = [];
+        $lock = 'Z2M_FP400_Zones_' . $this->deviceID;
+        $this->assertTrue(IPS_SemaphoreEnter($lock, 0));
+        try {
+            foreach (['Hall/Replacement', 'Hall/FP400'] as $topic) {
+                IPS_SetProperty($this->deviceID, 'MQTTTopic', $topic);
+                IPS_ApplyChanges($this->deviceID);
+                $this->assertFalse($this->zoneStatusValue('native_zones_valid'));
+            }
+            $this->device->RequestAction('CheckFP400ZoneStatus', true);
+            $this->assertTrue($this->zoneStatusTimerActive());
+        } finally {
+            IPS_SemaphoreLeave($lock);
+        }
+        // A late reply can arrive before the first successful timer callback.
+        $this->publishReport(['transaction' => $transaction, 'ieee_address' => self::IEEE, 'status' => 'ok', 'native_zones' => []], self::DIRECT_RESPONSE);
+        $this->assertFalse($this->device->listState()['valid']);
+        $this->assertNull($this->device->GetFP400ZoneState()['revision']);
+        $this->device->RequestAction('CheckFP400ZoneStatus', true);
+        $this->assertFalse($this->zoneStatusTimerActive());
+        $this->assertSame([['native_zones_valid', false]], $this->device->writes);
+        $this->assertSame([], $this->gateway->publications);
+        $this->confirmList([]);
+        $this->assertTrue($this->zoneStatusValue('native_zones_valid'));
+    }
+
+    public function testZoneStatusRecoversWhenRestartLockAndInvalidationBothFail(): void
+    {
+        $this->selectZoneStatus();
+        $this->confirmList([]);
+        $this->gateway->publications = [];
+        (new ReflectionMethod($this->device, 'SetBuffer'))->invoke($this->device, 'FP400ZoneState', '');
+        $this->device->failedStatusIdent = 'native_zones_valid';
+        $lock = 'Z2M_FP400_Zones_' . $this->deviceID;
+        $this->assertTrue(IPS_SemaphoreEnter($lock, 0));
+        try {
+            IPS_ApplyChanges($this->deviceID);
+            $this->assertTrue($this->zoneStatusTimerActive());
+        } finally {
+            IPS_SemaphoreLeave($lock);
+        }
+        $this->device->RequestAction('CheckFP400ZoneStatus', true);
+        $this->assertTrue($this->zoneStatusTimerActive());
+        $this->device->failedStatusIdent = null;
+        $this->device->RequestAction('CheckFP400ZoneStatus', true);
+        $this->assertFalse($this->zoneStatusValue('native_zones_valid'));
+        $this->assertFalse($this->zoneStatusTimerActive());
+        $this->assertSame([], $this->gateway->publications);
+    }
+
+    public function testZoneStatusRechecksBusyContextWithOnlyAnIndividualFlagSelected(): void
+    {
+        $this->zoneStatusRows();
+        $this->device->RequestAction('ToggleVariableCreation', 'native_zone_2_present');
+        $this->confirmList([['zone_id' => 2, 'mask_hex' => str_repeat('ac', 40), 'enabled' => false]]);
+        $this->device->writes = [];
+        $lock = 'Z2M_FP400_Zones_' . $this->deviceID;
+        $this->assertTrue(IPS_SemaphoreEnter($lock, 0));
+        try {
+            IPS_SetProperty($this->deviceID, 'MQTTTopic', 'Hall/New');
+            IPS_ApplyChanges($this->deviceID);
+            $this->assertTrue($this->zoneStatusTimerActive());
+        } finally {
+            IPS_SemaphoreLeave($lock);
+        }
+        $this->device->RequestAction('CheckFP400ZoneStatus', true);
+        $this->assertFalse($this->zoneStatusTimerActive());
+        $this->assertTrue($this->zoneStatusValue('native_zone_2_present'));
+        $this->assertSame([], $this->device->writes);
+        IPS_SetProperty($this->deviceID, 'MQTTTopic', 'Hall/FP400');
+        IPS_ApplyChanges($this->deviceID);
+        $this->assertFalse($this->device->listState()['valid']);
+    }
+
+    public function testZoneStatusNeverCompletesAnInterruptedPublicationForAnOldDevice(): void
+    {
+        $this->selectZoneStatus();
+        $this->confirmList([]);
+        $this->device->writes = [];
+        $this->device->afterStatusWrite = function (string $ident): void
+        {
+            if ($ident === 'native_zone_2_present') {
+                IPS_SetProperty($this->deviceID, 'MQTTTopic', 'Hall/New');
+                IPS_ApplyChanges($this->deviceID);
+            }
+        };
+        $this->confirmList([['zone_id' => 2, 'mask_hex' => str_repeat('ac', 40), 'enabled' => false]]);
+        $this->assertFalse($this->zoneStatusValue('native_zones_valid'));
+        $this->assertTrue($this->zoneStatusTimerActive());
+        $this->device->RequestAction('CheckFP400ZoneStatus', true);
+        $this->assertFalse($this->device->listState()['valid']);
+        $this->assertFalse($this->zoneStatusTimerActive());
+        $this->assertSame([['native_zone_2_present', true], ['native_zones_valid', false]], $this->device->writes);
+    }
+
+    public function testZoneStatusRetriesCompletionOnlyOnceAndNeverReplaysSupersededDetails(): void
+    {
+        $this->selectZoneStatus();
+        $zone = ['zone_id' => 2, 'mask_hex' => str_repeat('ac', 40), 'enabled' => true];
+        $this->confirmList([$zone]);
+        $this->device->failedStatusIdent = 'native_zones_valid';
+        $this->confirmList([$zone]);
+        $this->assertTrue($this->zoneStatusTimerActive());
+        $this->device->failedStatusIdent = null;
+        $this->device->writes = [];
+        $this->device->RequestAction('CheckFP400ZoneStatus', true);
+        $this->device->RequestAction('CheckFP400ZoneStatus', true);
+        $this->assertSame([['native_zones_valid', true]], $this->device->writes);
+        $this->device->failedStatusIdent = 'native_zones_count';
+        $this->confirmList([]);
+        $this->assertTrue($this->zoneStatusTimerActive());
+        $this->assertFalse($this->zoneStatusValue('native_zones_valid'));
+        $this->device->failedStatusIdent = null;
+        $this->device->writes = [];
+        $this->confirmList([$zone]);
+        $this->assertSame([['native_zone_2_present', true], ['native_zones_valid', true]], $this->device->writes);
+        $this->device->writes = [];
+        $this->device->RequestAction('CheckFP400ZoneStatus', true);
+        $this->assertSame([], $this->device->writes);
+        $this->assertSame(1, $this->zoneStatusValue('native_zones_count'));
+        $this->assertTrue($this->zoneStatusValue('native_zones_valid'));
+        $this->assertFalse($this->zoneStatusTimerActive());
+    }
+
+    public function testZoneStatusRetriesOnlyMissingDetailsAndKeepsTheReadDeadline(): void
+    {
+        $this->selectZoneStatus();
+        $this->confirmList([]);
+        $this->device->failedStatusIdent = 'native_zones_count';
+        $this->confirmList([['zone_id' => 8, 'mask_hex' => str_repeat('ac', 40), 'enabled' => false]]);
+        $this->assertFalse($this->zoneStatusValue('native_zones_valid'));
+        $this->device->writes = [];
+        $this->device->RequestAction('CheckFP400ZoneStatus', true);
+        $this->assertSame([['native_zones_count', 1]], $this->device->writes);
+        $this->assertTrue($this->zoneStatusTimerActive());
+        $this->device->failedStatusIdent = null;
+        $this->device->writes = [];
+        $this->device->RequestAction('CheckFP400ZoneStatus', true);
+        $this->assertSame([['native_zones_count', 1], ['native_zones_valid', true]], $this->device->writes);
+        $this->assertFalse($this->zoneStatusTimerActive());
+
+        $this->requestDirectRead();
+        $this->device->writes = [];
+        $this->device->RequestAction('CheckFP400ZoneStatus', true);
+        $this->assertTrue($this->zoneStatusTimerActive());
+        $this->assertSame([], $this->device->writes);
+    }
+
+    public function testZoneStatusFailedTimeoutInvalidationIsRetriedOnTheNextTick(): void
+    {
+        $this->selectZoneStatus();
+        $this->confirmList([]);
+        $this->requestDirectRead();
+        $this->expireZoneCommand();
+        $this->device->failedStatusIdent = 'native_zones_valid';
+        $this->device->writes = [];
+        $this->device->RequestAction('CheckFP400ZoneStatus', true);
+        $this->assertSame([['native_zones_valid', false]], $this->device->writes);
+        $this->assertTrue($this->zoneStatusTimerActive());
+        $this->device->failedStatusIdent = null;
+        $this->device->RequestAction('CheckFP400ZoneStatus', true);
+        $this->assertFalse($this->zoneStatusValue('native_zones_valid'));
+        $this->assertFalse($this->zoneStatusTimerActive());
+    }
+
+    public function testZoneStatusCompletionAlwaysFollowsDetailsWithoutArtificialChanges(): void
+    {
+        $this->selectZoneStatus();
+        $a = ['zone_id' => 2, 'mask_hex' => str_repeat('ac', 40), 'enabled' => false];
+        $b = ['zone_id' => 8, 'mask_hex' => str_repeat('cd', 40), 'enabled' => true];
+        $events = [];
+        $this->device->afterStatusWrite = function (string $ident) use (&$events): void
+        {
+            if ($ident === 'native_zones_valid') {
+                $events[] = [
+                    $this->zoneStatusValue('native_zones_valid'), $this->zoneStatusValue('native_zones_count'),
+                    $this->zoneStatusValue('native_zone_2_present'), $this->zoneStatusValue('native_zone_8_present')
+                ];
+            }
+        };
+        $this->confirmList([$a, $b]);
+        $this->confirmList([$b, $a]);
+        $this->confirmList([$a]);
+        $this->confirmList([$b]);
+        $this->confirmList([]);
+        $this->assertSame([
+            [true, 2, true, true], [true, 2, true, true], [true, 1, true, false],
+            [true, 1, false, true], [true, 0, false, false]
+        ], $events);
+    }
+
+    public function testZoneStatusSelectionPreservesLegacyAutomationWritesAndVariableIDs(): void
+    {
+        $a = ['zone_id' => 2, 'mask_hex' => str_repeat('ac', 40), 'enabled' => false];
+        $b = ['zone_id' => 8, 'mask_hex' => str_repeat('cd', 40), 'enabled' => true];
+        $this->report([$a, $b]);
+        $this->confirmList([$a, $b]);
+        $trace = function () use ($a, $b): array
+        {
+            $events = [];
+            foreach ([[$a, $b], [$b, $a], [$b], [], [$a, $b]] as $zones) {
+                $this->device->writes = [];
+                $this->report($zones);
+                $this->confirmList($zones);
+                $writes = [];
+                foreach ($this->device->writes as [$ident, $value]) {
+                    if (str_starts_with($ident, 'native_zones__')) {
+                        $writes[] = [$ident, IPS_GetObjectIDByIdent($ident, $this->deviceID), $value];
+                    }
+                }
+                $events[] = $writes;
+            }
+            return $events;
+        };
+        $before = $trace();
+        $this->assertSame([6, 6, 3, 0, 6], array_map('count', $before));
+        $this->selectZoneStatus();
+        $this->assertSame($before, $trace());
+    }
+
     public function testZoneStatusDoesNotConfirmAnIncompletePublication(): void
     {
         $this->zoneStatusRows();
@@ -1439,10 +1695,7 @@ class FP400ZoneEditorTest extends TestCase
         $this->requestDirectRead();
         $timer = new ReflectionMethod($this->device, 'GetTimerInterval');
         $this->assertGreaterThan(0, $timer->invoke($this->device, 'FP400ZoneStatusTimeout'));
-        $raw = (new ReflectionMethod($this->device, 'GetBuffer'))->invoke($this->device, 'FP400ZoneState');
-        $state = json_decode($raw, true, flags: JSON_THROW_ON_ERROR);
-        $state['pending']['deadline'] = 1;
-        (new ReflectionMethod($this->device, 'SetBuffer'))->invoke($this->device, 'FP400ZoneState', json_encode($state));
+        $this->expireZoneCommand();
         $this->device->RequestAction('CheckFP400ZoneStatus', true);
         $this->assertFalse($this->zoneStatusValue('native_zones_valid'));
         $this->assertLessThanOrEqual(0, $timer->invoke($this->device, 'FP400ZoneStatusTimeout'));
@@ -2404,6 +2657,27 @@ class FP400ZoneEditorTest extends TestCase
         (new ReflectionMethod($this->device, 'WriteAttributeString'))->invoke($this->device, 'Model', 'Other');
         $this->assertContains('occupancy_1', $publish($p));
         $this->assertContains('occupancy_1', $publish($p));
+    }
+
+    private function expireZoneCommand(): void
+    {
+        $raw = (new ReflectionMethod($this->device, 'GetBuffer'))->invoke($this->device, 'FP400ZoneState');
+        $state = json_decode($raw, true, flags: JSON_THROW_ON_ERROR);
+        $state['pending']['deadline'] = 1;
+        (new ReflectionMethod($this->device, 'SetBuffer'))->invoke($this->device, 'FP400ZoneState', json_encode($state));
+    }
+
+    private function selectZoneStatus(): void
+    {
+        $this->zoneStatusRows();
+        foreach (['native_zones_valid', 'native_zones_count', 'native_zone_2_present', 'native_zone_8_present'] as $ident) {
+            $this->device->RequestAction('ToggleVariableCreation', $ident);
+        }
+    }
+
+    private function zoneStatusTimerActive(): bool
+    {
+        return (new ReflectionMethod($this->device, 'GetTimerInterval'))->invoke($this->device, 'FP400ZoneStatusTimeout') > 0;
     }
 
     private function zoneStatusRows(): array

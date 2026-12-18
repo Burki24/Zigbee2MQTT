@@ -12,6 +12,7 @@ require_once dirname(__DIR__, 2) . '/libs/FP400Zone.php';
 trait FP400ZoneDevice
 {
     private const FP400_ZONE_BUFFER = 'FP400ZoneState';
+    private const FP400_CONTEXT_RECHECK = 'FP400ContextRecheck';
     private const FP400_ZONE_TIMEOUT = 15;
     private const FP400_ZONE_READ_BACK_DELAY = 5;
     private const FP400_ZONE_READ_PAYLOAD = ['native_zones' => ''];
@@ -402,7 +403,7 @@ trait FP400ZoneDevice
         if ($this->GetBuffer(self::FP400_ZONE_BUFFER) === '' && $this->ReadAttributeArray(self::FP400_STATUS_IDS) === []) {
             return;
         }
-        $this->WithFP400ZoneLock(function (): void
+        $synchronized = $this->WithFP400ZoneLock(function (): bool
         {
             $state = json_decode($this->GetBuffer(self::FP400_ZONE_BUFFER), true);
             $context = $this->GetFP400ZoneContext();
@@ -413,14 +414,38 @@ trait FP400ZoneDevice
                 // The legacy scope can still contain the last IEEE from the device attributes.
                 unset($state['listState']);
                 $this->StoreFP400ZoneState($state);
-            } elseif (isset($state['pending'])) {
-                $this->PublishFP400ZoneStatus($this->ReadFP400ZoneState());
+            } elseif (isset($state['pending']) || $this->GetBuffer(self::FP400_STATUS_RETRY) !== '') {
+                $this->RefreshFP400ZoneStatus();
             }
+            return true;
         });
+        if ($synchronized !== true) {
+            // Only record the missed context here. The owner of the lock may still be writing the zone buffer.
+            $context = $this->GetFP400ZoneContext();
+            $scope = ($context['native'] ?? false) ? $context['scope'] : 'reset';
+            $previous = $this->GetBuffer(self::FP400_CONTEXT_RECHECK);
+            $this->SetBuffer(self::FP400_CONTEXT_RECHECK, $previous === '' || $previous === $scope ? $scope : 'reset');
+            $this->InvalidateBusyFP400Status();
+        }
     }
 
-    private function ReadFP400ZoneState(): array
+    /** Consume a missed context change before accepting even a late reply or a return to the old topic. */
+    private function ReconcileFP400Context(string $scope): void
     {
+        $this->SetBuffer(self::FP400_CONTEXT_RECHECK, '');
+        $state = json_decode($this->GetBuffer(self::FP400_ZONE_BUFFER), true);
+        if (($state['scope'] ?? null) !== $scope || ($this->GetFP400ZoneContext()['scope'] ?? null) !== $scope) {
+            $this->SetBuffer(self::FP400_ZONE_BUFFER, '');
+        } elseif (isset($state['listState'])) {
+            // Preserve a pending command on the same device, but require a fresh confirmation.
+            $state['listState']['valid'] = false;
+            $this->SetBuffer(self::FP400_ZONE_BUFFER, json_encode($state, JSON_THROW_ON_ERROR));
+        }
+    }
+
+    private function ReadFP400ZoneState(?bool &$expired = null): array
+    {
+        $expired = false;
         $context = $this->GetFP400ZoneContext();
         if ($context === []) {
             return [];
@@ -440,6 +465,7 @@ trait FP400ZoneDevice
         }
         $pending = $state['pending'];
         if ($pending !== null && $pending['deadline'] <= microtime(true)) {
+            $expired = true;
             $state['revision'] = null;
             $state['pending'] = null;
             $state['result'] = ['id' => $pending['id'], 'status' => 'unconfirmed'];
@@ -476,6 +502,10 @@ trait FP400ZoneDevice
             return null;
         }
         try {
+            $scope = $this->GetBuffer(self::FP400_CONTEXT_RECHECK);
+            if ($scope !== '') {
+                $this->ReconcileFP400Context($scope);
+            }
             return $callback();
         } finally {
             IPS_SemaphoreLeave($lock);

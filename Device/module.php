@@ -156,7 +156,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
     {
         switch ($ident) {
             case 'CheckFP400ZoneStatus':
-                $this->WithFP400ZoneLock(fn () => $this->PublishFP400ZoneStatus($this->ReadFP400ZoneState()));
+                $this->CheckFP400ZoneStatus();
                 return;
 
             case 'RefreshDeviceRoutingTable':
