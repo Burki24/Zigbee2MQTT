@@ -230,7 +230,7 @@ trait PayloadProcessingHelper
     /**
      * Verarbeitet eine Geräte-Payload innerhalb einer gemeinsamen Katalogtransaktion.
      */
-    private function processPayload(array $payload): void
+    private function processPayload(array $payload, ?string $rawPayload = null, bool $retained = false): void
     {
         $this->TraceHelperCall(
             'VariableCatalogHelper',
@@ -248,9 +248,9 @@ trait PayloadProcessingHelper
         try {
             $this->WithCachedAttributes(
                 [self::ATTRIBUTE_EXPOSES],
-                fn (): mixed => $this->WithTranslationCache(function () use ($payload): void
+                fn (): mixed => $this->WithTranslationCache(function () use ($payload, $rawPayload, $retained): void
                 {
-                    $this->processPayloadBatch($payload);
+                    $this->processPayloadBatch($payload, $rawPayload, $retained);
                     if ($this->pendingTileUpdates !== []) {
                         $type = $this->payloadTile['type'] ?? $this->GetCustomTileType();
                         if (isset($this->pendingTileUpdates[$type])) {
@@ -277,11 +277,14 @@ trait PayloadProcessingHelper
     /**
      * Übernimmt Exposes, führt Payload-Zustände zusammen und aktualisiert die Variablen.
      */
-    private function processPayloadBatch(array $payload): void
+    private function processPayloadBatch(array $payload, ?string $rawPayload, bool $retained): void
     {
         if (isset($payload['exposes'])) {
             if (\is_array($payload['exposes'])) {
                 $this->WriteAttributeArray(self::ATTRIBUTE_EXPOSES, $payload['exposes']);
+                if ($this instanceof \Zigbee2MQTTDevice) {
+                    $this->SynchronizeDynamicListContext();
+                }
                 $this->TraceHelperCall(
                     'ExposeVariableRegistrationHelper',
                     'mapExposesToVariables',
@@ -299,6 +302,9 @@ trait PayloadProcessingHelper
         }
 
         $this->lastPayload = $this->MergeLastPayload($this->lastPayload, $payload);
+        if ($this instanceof \Zigbee2MQTTDevice && $rawPayload !== null) {
+            $this->ObserveDynamicLists($payload, $rawPayload, $retained);
+        }
         $flattenedPayload = $this->TraceHelperCall(
             'PayloadStructureHelper',
             'flattenPayload',

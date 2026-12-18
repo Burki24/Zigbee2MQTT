@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/libs/ModulBase.php';
 require_once dirname(__DIR__) . '/libs/RoutingTableRefresh.php';
+require_once __DIR__ . '/Helper/DynamicListHelper.php';
 require_once __DIR__ . '/Helper/FP400ZoneDevice.php';
 require_once __DIR__ . '/Helper/FP400ZoneStatus.php';
 require_once __DIR__ . '/Helper/FP400SoftwareZones.php';
@@ -14,6 +15,7 @@ require_once __DIR__ . '/Helper/FP400SoftwareZones.php';
 class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
 {
     use \Zigbee2MQTT\RoutingTableRefresh;
+    use \Zigbee2MQTT\DynamicListHelper;
     use \Zigbee2MQTT\FP400ZoneDevice;
     use \Zigbee2MQTT\FP400ZoneStatus;
     use \Zigbee2MQTT\FP400SoftwareZones;
@@ -80,6 +82,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
 
         // Führe parent::ApplyChanges zuerst aus
         parent::ApplyChanges();
+        $this->SynchronizeDynamicListContext();
         $this->SynchronizeFP400ListContext();
         $this->SynchronizeDeviceAvailability();
         $this->WithRoutingTableLock(fn () => $this->ClearRoutingTableRefresh());
@@ -106,11 +109,13 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
         }
         switch ($Message) {
             case FM_CONNECT:
+                $this->SynchronizeDynamicListContext();
                 $this->SynchronizeFP400ListContext();
                 $this->SynchronizeDeviceAvailability();
                 return;
             case IM_CHANGEATTRIBUTE:
                 if (\in_array($Data[0] ?? null, ['Model', 'IEEE', self::ATTRIBUTE_EXPOSES], true)) {
+                    $this->SynchronizeDynamicListContext();
                     $this->SynchronizeFP400ListContext();
                 }
                 if (($Data[0] == 'IEEE') && (!empty($Data[1])) && ($this->GetStatus() == IS_CREATING)) {
@@ -575,6 +580,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
         $this->WriteAttributeBoolean(parent::ATTRIBUTE_DEVICE_SUPPORTS_OTA, (bool) ($Result['supports_ota'] ?? false));
 
         $this->WriteAttributeArray(parent::ATTRIBUTE_EXPOSES, $Result['exposes']);
+        $this->SynchronizeDynamicListContext();
         $this->mapExposesToVariables($Result['exposes']);
     }
 

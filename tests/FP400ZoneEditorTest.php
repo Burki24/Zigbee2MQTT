@@ -1167,6 +1167,43 @@ class FP400ZoneEditorTest extends TestCase
         $this->assertSame($confirmed['presence'], $reordered['presence']);
     }
 
+    public function testTargetObservationsCannotConfirmOrInvalidateNativeZoneBackups(): void
+    {
+        $exposes = $this->device->GetVariableMaintenanceInputs()['Exposes'];
+        $exposes[] = [
+            'property'  => 'targets',
+            'type'      => 'list',
+            'access'    => 1,
+            'item_type' => [
+                'type'     => 'composite', 'access' => 1,
+                'features' => array_map(static fn (string $field): array => [
+                    'type' => 'numeric', 'property' => $field, 'access' => 1
+                ], ['id', 'x', 'y', 'zone'])
+            ]
+        ];
+        (new ReflectionMethod($this->device, 'WriteAttributeArray'))->invoke($this->device, 'Exposes', $exposes);
+        $zone = ['zone_id' => 1, 'mask_hex' => str_repeat('ac', 40), 'enabled' => true];
+        $this->publishReport(['native_zones' => [$zone], 'targets' => []]);
+        $this->assertFalse($this->device->listState()['valid']);
+        $this->assertSame('reported', $this->device->listState('targets')['status']);
+        $this->confirmList([$zone]);
+        $confirmed = $this->device->listState();
+        $this->assertTrue($confirmed['valid']);
+        $this->assertSame('confirmed', $confirmed['status']);
+        $this->assertSame('zone_id', $confirmed['identity']);
+        $this->device->writes = [];
+        $this->gateway->publications = [];
+        $this->publishReport(['targets' => [['id' => 2, 'x' => 10, 'y' => 25]]]);
+        $this->assertSame(['targets__0__id', 'targets__0__x', 'targets__0__y'], array_column($this->device->writes, 0));
+        $this->assertSame($confirmed, $this->device->listState());
+        $lists = $this->device->GetVariableMaintenanceInputs()['DynamicLists'];
+        $this->assertSame(1, $lists['native_zones']['count']);
+        $this->assertSame('incomplete', $lists['targets']['status']);
+        $this->assertSame(1, $lists['targets']['reportedCount']);
+        $this->assertArrayNotHasKey('count', $lists['targets']);
+        $this->assertSame([], $this->gateway->publications);
+    }
+
     public function testDynamicListConflictingCacheCannotReconfirmAPreviousRevision(): void
     {
         $zone = ['zone_id' => 5, 'mask_hex' => str_repeat('55', 40), 'enabled' => false];

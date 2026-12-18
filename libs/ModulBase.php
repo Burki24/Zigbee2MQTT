@@ -1112,7 +1112,7 @@ abstract class ModulBase extends \IPSModuleStrict
     }
 
     /** Ohne Payload werden für gespeicherte Suchläufe nur die geschützten Listen benötigt. */
-    protected function GetDynamicListMaintenanceData(?array $payload = null): array
+    protected function GetDynamicListMaintenanceData(?array $payload = null, ?array $exposes = null): array
     {
         return [];
     }
@@ -1124,7 +1124,7 @@ abstract class ModulBase extends \IPSModuleStrict
             'LastPayload'   => $this->lastPayload,
             'LatestPayload' => $this->latestPayload
         ];
-        $lists = $this->GetDynamicListMaintenanceData($data['LastPayload']);
+        $lists = $this->GetDynamicListMaintenanceData($data['LastPayload'], $data['Exposes']);
         if ($lists !== []) {
             $data['DynamicLists'] = $lists;
         }
@@ -1194,7 +1194,7 @@ abstract class ModulBase extends \IPSModuleStrict
         $this->TraceHelperCall(
             'PayloadProcessingHelper',
             'processPayload',
-            fn (): mixed => $this->processPayload($payload),
+            fn (): mixed => $this->processPayload($payload, $rawPayload, $retained),
             'Properties=' . \count($payload)
         );
         return '';

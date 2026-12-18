@@ -164,24 +164,21 @@ trait FP400ZoneDevice
      * or absence. MQTT slots describe the positional variables, even after a
      * direct read, which never writes those variables.
      */
-    protected function GetDynamicListState(string $path): ?array
+    protected function GetNativeZoneListState(): ?array
     {
-        if ($path !== 'native_zones') {
-            return null;
-        }
         $state = $this->WithFP400ZoneLock(fn (): array => $this->ReadFP400ZoneState());
         return $this->FP400ListState($state ?? []);
     }
 
     /** A direct read confirms the length. Only matching MQTT reports establish slot order. */
-    protected function GetDynamicListMaintenanceData(?array $payload = null): array
+    protected function GetNativeZoneMaintenanceData(?array $payload = null): array
     {
         if ($this->ReadAttributeString('Model') !== 'FP400') {
             return [];
         }
         $ids = $payload === null ? [] : $this->ReadAttributeArray(self::FP400_STATUS_IDS);
         $status = $ids === [] ? [] : ['statusIDs' => $ids];
-        $list = $payload === null ? null : $this->GetDynamicListState('native_zones');
+        $list = $payload === null ? null : $this->GetNativeZoneListState();
         if (!($list['valid'] ?? false)) {
             return ['native_zones' => $status];
         }

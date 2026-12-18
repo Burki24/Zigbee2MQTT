@@ -13,6 +13,20 @@ use Zigbee2MQTT\Maintenance\StaleVariableCleanupHelper;
 class DynamicListRecordingDevice extends Zigbee2MQTTDevice
 {
     public array $writes = [];
+    public bool $failReport = false;
+
+    public function listState(string $path): ?array
+    {
+        return $this->GetDynamicListState($path);
+    }
+
+    protected function SetBuffer(string $Name, string $Data): bool
+    {
+        if ($Name === 'DynamicListReport' && $Data !== '' && $this->failReport) {
+            throw new RuntimeException('Simulated buffer failure');
+        }
+        return parent::SetBuffer($Name, $Data);
+    }
 
     protected function SetValue(string $ident, mixed $value): bool
     {
@@ -111,6 +125,7 @@ class DynamicListTest extends TestCase
             'access' => 1, 'value_on' => true, 'value_off' => false
         ]);
         $this->report(['alarm_active' => true, 'alarms' => ['overvoltage']]);
+        $this->assertSame('reported', $this->device->listState('alarms')['status']);
         $active = $this->variable('alarm_active');
         $detail = $this->variable('alarms__0');
         $this->assertTrue(GetValue($active));
@@ -118,6 +133,8 @@ class DynamicListTest extends TestCase
         $this->report(['alarm_active' => false]);
         $this->assertFalse(GetValue($active));
         $this->assertSame(['alarm_active'], $this->device->writes);
+        $this->assertSame('incomplete', $this->device->listState('alarms')['status']);
+        $this->assertNull($this->device->listState('alarms')['count']);
         $this->assertArrayNotHasKey('alarms', $this->inputs()['LatestPayload']);
         $this->assertSame(['overvoltage'], $this->inputs()['LastPayload']['alarms']);
         $this->assertSame('overvoltage', GetValue($detail));
@@ -127,6 +144,14 @@ class DynamicListTest extends TestCase
         $this->assertFalse(GetValue($active));
         $this->assertSame($detail, $this->variable('alarms__0'));
         $this->assertSame(['alarm_active', 'alarms__0'], $this->device->writes);
+        $this->assertSame('conflicting', $this->device->listState('alarms')['status']);
+        $this->assertFalse($this->device->listState('alarms')['valid']);
+        $this->report(['alarms' => ['overvoltage']]);
+        $this->assertSame('incomplete', $this->device->listState('alarms')['status']);
+        $this->report(['alarms' => [], 'alarm_active' => true]);
+        $this->assertSame('conflicting', $this->device->listState('alarms')['status']);
+        $this->report(['alarms' => [], 'alarm_active' => false]);
+        $this->assertSame('reported', $this->device->listState('alarms')['status']);
     }
 
     public function testInovelliTargetsFollowPositionsAndStopWritingOmittedCoordinates(): void
@@ -140,6 +165,10 @@ class DynamicListTest extends TestCase
         $this->assertSame('2', GetValue($first));
         $this->assertSame('1', GetValue($second));
         $this->assertSame('45', GetValue($this->variable('mmwave_targets__0__x')));
+        $state = $this->device->listState('mmwave_targets');
+        $this->assertSame([2, 1], array_column($state['mqttSlots'], 'id'));
+        $this->assertSame('reported', $state['status']);
+        $this->assertFalse($state['valid']);
 
         $this->report(['mmwave_targets' => [self::TARGET_B]]);
         $this->assertSame([self::TARGET_B], $this->inputs()['LastPayload']['mmwave_targets']);
@@ -163,12 +192,16 @@ class DynamicListTest extends TestCase
         $this->report(['targets' => [$newTarget]]);
         $this->assertSame([$newTarget], $this->inputs()['LastPayload']['targets']);
         $this->assertSame('3', GetValue($this->variable('targets__0__id')));
+        $state = $this->device->listState('targets');
+        $this->assertSame('incomplete', $state['status']);
+        $this->assertSame([['id' => 3, 'fields' => ['id', 'x', 'y']]], $state['mqttSlots']);
         $this->assertNotContains('targets__0__zone', $this->device->writes);
         $this->assertSame('2', GetValue($slot));
 
         $this->report(['targets' => [$newTarget + ['zone' => 0]]]);
         $this->assertSame($slot, $this->variable('targets__0__zone'));
         $this->assertSame('0', GetValue($slot));
+        $this->assertSame('reported', $this->device->listState('targets')['status']);
         $this->assertContains('targets__0__zone', $this->device->writes);
     }
 
@@ -184,6 +217,9 @@ class DynamicListTest extends TestCase
         foreach ([$partial, $partial + ['size' => null]] as $entry) {
             $this->report(['schedule' => [$entry]]);
             $this->assertSame([$entry], $this->inputs()['LastPayload']['schedule']);
+            $state = $this->device->listState('schedule');
+            $this->assertSame('incomplete', $state['status']);
+            $this->assertSame(['days', 'hour', 'minute'], $state['mqttSlots'][0]['fields']);
             $this->assertSame(['schedule__0__days', 'schedule__0__hour', 'schedule__0__minute'], $this->device->writes);
             $this->assertSame('2', GetValue($size));
             $this->assertSame('18', GetValue($later));
@@ -191,6 +227,7 @@ class DynamicListTest extends TestCase
         $this->report(['schedule' => [$evening, $morning]]);
         $this->assertSame('1', GetValue($size));
         $this->assertSame('8', GetValue($later));
+        $this->assertSame([0, 1], $this->device->listState('schedule')['ids']);
     }
 
     public function testHueGradientPreservesOrderDuplicatesAndRepeatedUpdates(): void
@@ -201,6 +238,7 @@ class DynamicListTest extends TestCase
         ]);
         $this->report(['gradient' => ['#FF0000', '#00FF00', '#00FF00']]);
         $tail = $this->variable('gradient__2');
+        $this->assertSame([0, 1, 2], $this->device->listState('gradient')['ids']);
         $this->assertSame('#00FF00', GetValue($this->variable('gradient__1')));
         $this->assertSame('#00FF00', GetValue($tail));
         $colors = ['#00FF00', '#FF0000'];
@@ -213,7 +251,12 @@ class DynamicListTest extends TestCase
         $this->report(['color_mode' => 'xy']);
         $this->assertArrayNotHasKey('gradient', $this->inputs()['LatestPayload']);
         $this->assertSame($colors, $this->inputs()['LastPayload']['gradient']);
+        $this->assertSame(2, $this->device->listState('gradient')['count']);
         $this->assertNotContains('gradient__0', $this->device->writes);
+        foreach ([[], ['red'], array_fill(0, 10, '#FF0000')] as $invalid) {
+            $this->report(['gradient' => $invalid]);
+            $this->assertSame('invalid', $this->device->listState('gradient')['status']);
+        }
     }
 
     public static function incompleteFaultReports(): iterable
@@ -230,8 +273,17 @@ class DynamicListTest extends TestCase
         $this->configure('SPM01', self::FAULTS);
         // Diese Modellvariante meldet für das Bit "magnetism" den Wert "negative_power".
         $this->report(['faults' => ['negative_power']]);
+        $this->assertSame('reported', $this->device->listState('faults')['status']);
         $slot = $this->variable('faults__0');
         $this->report($payload, $retained);
+        $state = $this->device->listState('faults');
+        $this->assertFalse($state['valid']);
+        if (!array_key_exists('faults', $payload)) {
+            $this->assertSame(['negative_power'], $state['ids']);
+        } else {
+            $this->assertSame($retained ? 'unknown' : 'invalid', $state['status']);
+            $this->assertNull($state['count']);
+        }
         $this->assertSame($slot, $this->variable('faults__0'));
         $this->assertSame('negative_power', GetValue($slot));
         $this->assertNotContains('faults__0', $this->device->writes);
@@ -272,6 +324,7 @@ class DynamicListTest extends TestCase
         $this->assertSame(['weather_alerts_interest__0'], $this->device->writes);
         $this->assertSame('TOR', GetValue($slot));
         $this->assertSame('SVR', $this->inputs()['LastPayload']['current_weather_alert']);
+        $this->assertSame('incomplete', $this->device->listState('weather_alerts_interest')['status']);
     }
 
     public function testSberObjectWithListExposeKeepsNamedFields(): void
@@ -378,6 +431,142 @@ class DynamicListTest extends TestCase
         $this->assertSame([], $this->device->writes);
         $this->report(['mmwave_targets' => [self::TARGET_A, self::TARGET_B]]);
         $this->assertSame([], $this->missingFields());
+    }
+
+    public function testReportedFaultsKeepMqttOrderSeparateFromCodeIdentity(): void
+    {
+        $this->configure('TS0601_din_1', self::FAULTS);
+        $this->assertSame('unknown', $this->device->listState('faults')['status']);
+        $this->report(['faults' => ['surge', 'overload']]);
+        $first = $this->device->listState('faults');
+        $this->assertSame(['overload', 'surge'], $first['ids']);
+        $this->assertSame(['surge', 'overload'], array_column($first['mqttSlots'], 'id'));
+        $this->assertFalse($first['valid']);
+        $this->assertNull($first['confirmedAt']);
+        $this->report(['faults' => ['overload', 'surge']]);
+        $this->assertSame($first['ids'], $this->device->listState('faults')['ids']);
+        $this->assertSame(['faults__0', 'faults__1'], $this->device->writes);
+        $this->report(['faults' => []]);
+        $empty = $this->device->listState('faults');
+        $this->assertSame('reported', $empty['status']);
+        $this->assertSame(0, $empty['count']);
+        $this->assertFalse($empty['valid']);
+        $this->assertSame([], $empty['mqttSlots']);
+        $this->assertSame([], $this->device->writes);
+    }
+
+    public function testInvalidFaultReportsCannotBecomeEmptyOrConfirmedLists(): void
+    {
+        $this->configure('TS0601_din_4', self::FAULTS);
+        foreach ([['surge', 'surge'], ['new_code'], [null], ['surge', 42], (object) ['0' => 'surge']] as $invalid) {
+            $this->report(['faults' => ['overload']]);
+            $this->report(['faults' => $invalid]);
+            $state = $this->device->listState('faults');
+            $this->assertSame('invalid', $state['status']);
+            $this->assertNull($state['count']);
+            $this->assertFalse($state['valid']);
+        }
+    }
+
+    public function testUnsupportedAndAmbiguousExposesAreIgnored(): void
+    {
+        foreach ([
+            [array_replace(self::FAULTS, ['access' => 2])],
+            [array_replace(self::FAULTS, ['type' => 'text'])],
+            [array_replace(self::FAULTS, ['item_type' => ['type' => 'numeric']])],
+            [self::FAULTS, self::FAULTS],
+            []
+        ] as $exposes) {
+            $this->configure('TS0601_din_1', ...$exposes);
+            $this->report(['faults' => ['surge']]);
+            $this->assertNull($this->device->listState('faults'));
+            $this->assertSame('surge', GetValue($this->variable('faults__0')));
+        }
+    }
+
+    public function testContextChangesDoNotReviveReportsFromCachedPayload(): void
+    {
+        $this->configure('TS0601_din_1', self::FAULTS);
+        $this->report(['faults' => ['surge']]);
+        $state = $this->device->listState('faults');
+        IPS_ApplyChanges($this->id);
+        $this->assertSame($state, $this->device->listState('faults'));
+        foreach (['MQTTTopic' => 'other', 'MQTTBaseTopic' => 'other', 'IEEE' => '0x00158d0000000012'] as $name => $new) {
+            $this->report(['faults' => ['surge']]);
+            $this->assertSame('reported', $this->device->listState('faults')['status']);
+            $old = IPS_GetProperty($this->id, $name);
+            IPS_SetProperty($this->id, $name, $new);
+            IPS_ApplyChanges($this->id);
+            IPS_SetProperty($this->id, $name, $old);
+            IPS_ApplyChanges($this->id);
+            $this->assertSame('unknown', $this->device->listState('faults')['status']);
+        }
+        $this->report(['faults' => ['overload']]);
+        $this->configure('TS0601_din_1');
+        $this->configure('TS0601_din_1', self::FAULTS);
+        $this->assertSame('unknown', $this->device->listState('faults')['status']);
+    }
+
+    public function testNewExposesAndListInSameReportAndChangedModel(): void
+    {
+        $model = new ReflectionMethod($this->device, 'WriteAttributeString');
+        $model->invoke($this->device, 'Model', 'TS0601_din_1');
+        $this->report(['exposes' => [self::FAULTS], 'faults' => ['surge']]);
+        $this->assertSame('reported', $this->device->listState('faults')['status']);
+        $this->assertSame('reported', $this->inputs()['DynamicLists']['faults']['status']);
+        $this->assertArrayNotHasKey('count', $this->inputs()['DynamicLists']['faults']);
+        $this->device->writes = [];
+        foreach (['SPM02', 'TS0601_din_1'] as $name) {
+            $model->invoke($this->device, 'Model', $name);
+            $this->device->MessageSink(time(), $this->id, IM_CHANGEATTRIBUTE, ['Model', $name]);
+            $this->assertSame('unknown', $this->device->listState('faults')['status']);
+        }
+        $this->assertSame([], $this->device->writes);
+    }
+
+    public function testObservationFailureDoesNotInterruptNormalPayloadWrites(): void
+    {
+        $this->configure('TS0601_din_1', self::FAULTS);
+        $this->report(['faults' => ['surge']]);
+        $this->device->failReport = true;
+        $this->report(['faults' => ['overload', 'surge']]);
+        $this->assertSame(['faults__0', 'faults__1'], $this->device->writes);
+        $this->assertSame('overload', GetValue($this->variable('faults__0')));
+        $this->assertSame('unknown', $this->device->listState('faults')['status']);
+        $this->device->failReport = false;
+        $this->report(['faults' => ['surge']]);
+        $this->assertSame('reported', $this->device->listState('faults')['status']);
+    }
+
+    public function testUnmatchedPayloadAndLostOrCorruptBufferNeverProveListMembership(): void
+    {
+        $this->configure('TS0601_din_1', self::FAULTS);
+        $buffer = new ReflectionMethod($this->device, 'SetBuffer');
+        $scope = $this->device->listState('faults')['scope'];
+        $forged = json_encode(['scope' => $scope, 'status' => 'confirmed', 'source' => 'mqtt'], JSON_THROW_ON_ERROR);
+        foreach (['', '{broken', $forged] as $bad) {
+            $this->report(['faults' => ['surge']]);
+            $buffer->invoke($this->device, 'DynamicListReport', $bad);
+            $this->assertSame('unknown', $this->device->listState('faults')['status']);
+            $this->assertNull($this->inputs()['DynamicLists']['faults']['reportedCount']);
+        }
+        $this->report(['faults' => ['surge']]);
+        $this->device->lastPayload = ['faults' => ['overload']];
+        $this->assertSame('unknown', $this->inputs()['DynamicLists']['faults']['status']);
+    }
+
+    public function testTargetIDsAreTemporaryAndMissingOrDuplicateIDsDoNotCreateMembership(): void
+    {
+        $this->configureComposite('VZM32-SN', 'mmwave_targets', ['id', 'x', 'y', 'z', 'dop']);
+        $this->report(['mmwave_targets' => [self::TARGET_A, self::TARGET_A]]);
+        $this->assertSame('invalid', $this->device->listState('mmwave_targets')['status']);
+        $this->report(['mmwave_targets' => [array_diff_key(self::TARGET_B, ['id' => true])]]);
+        $state = $this->device->listState('mmwave_targets');
+        $this->assertSame('incomplete', $state['status']);
+        $this->assertSame([], $state['ids']);
+        $this->assertNull($state['mqttSlots'][0]['id']);
+        $this->report(['mmwave_targets' => []]);
+        $this->assertFalse($this->device->listState('mmwave_targets')['valid']);
     }
 
     /** 7.2 prüft die betroffenen Felder unabhängig von der Umstufung in geschützte Prüfzeilen in 7.4. */
