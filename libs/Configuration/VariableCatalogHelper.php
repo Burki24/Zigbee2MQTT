@@ -24,6 +24,22 @@ trait VariableCatalogHelper
     /** Merkt, ob der Katalog innerhalb des laufenden Batches veraendert wurde. */
     private bool $variableCatalogBatchDirty = false;
 
+    /** Geräteseitig berechnete Statuswerte werden nur auf ausdrückliche Auswahl angelegt. */
+    protected function GetOptionalStatusFeatures(): array
+    {
+        return [];
+    }
+
+    protected function IsLocalStatusIdent(string $ident, bool $ownedOnly = false): bool
+    {
+        return false;
+    }
+
+    protected function CreateOptionalStatusVariable(string $ident, array $feature): bool
+    {
+        return false;
+    }
+
     /** Begrenzter Lesekontext für Formular, Registrierung oder Verfügbarkeit. */
     protected function WithVariableMetadata(\Closure $operation): mixed
     {
@@ -33,16 +49,6 @@ trait VariableCatalogHelper
             self::ATTRIBUTE_DEVICE_OPTION_DEFINITIONS, self::ATTRIBUTE_DEVICE_OPTIONS,
             self::ATTRIBUTE_GROUP_MEMBERS, 'IdentifyEnumMigrations'
         ], fn (): mixed => $this->WithTranslationCache($operation));
-    }
-
-    private function WithVariableCatalogBatch(\Closure $operation): mixed
-    {
-        $this->BeginVariableCatalogBatch();
-        try {
-            return $this->WithVariableMetadata($operation);
-        } finally {
-            $this->EndVariableCatalogBatch();
-        }
     }
 
     /**
@@ -209,6 +215,16 @@ trait VariableCatalogHelper
         $this->UpdateVariableSelectionFormFields();
     }
 
+    private function WithVariableCatalogBatch(\Closure $operation): mixed
+    {
+        $this->BeginVariableCatalogBatch();
+        try {
+            return $this->WithVariableMetadata($operation);
+        } finally {
+            $this->EndVariableCatalogBatch();
+        }
+    }
+
     /**
      * Aktualisiert die sichtbaren Formularfelder der Variablenverwaltung ohne kompletten Formular-Neuaufbau.
      */
@@ -287,7 +303,7 @@ trait VariableCatalogHelper
     private function RememberVariableDefinition(string $ident, ?array $feature = null, string $source = 'payload', mixed $lastValue = null): void
     {
         $ident = $this->NormalizeVariableIdent($ident);
-        if ($ident === '') {
+        if ($ident === '' || ($source !== 'derived' && $this->IsLocalStatusIdent($ident, true))) {
             return;
         }
 
@@ -346,7 +362,7 @@ trait VariableCatalogHelper
     private function CanCreateVariable(string $ident, ?array $feature = null, string $source = 'payload', mixed $lastValue = null): bool
     {
         $ident = $this->NormalizeVariableIdent($ident);
-        if ($ident === '') {
+        if ($ident === '' || ($source !== 'derived' && $this->IsLocalStatusIdent($ident, true))) {
             return false;
         }
 
@@ -479,6 +495,13 @@ trait VariableCatalogHelper
         $entry = $catalog[$ident] ?? null;
         if (!\is_array($entry)) {
             return false;
+        }
+
+        if (($entry['source'] ?? '') === 'derived' && ($entry['feature']['optionalStatus'] ?? false)) {
+            if ($this->IsVariableCreationSuppressed($ident)) {
+                return false;
+            }
+            return $this->CreateOptionalStatusVariable($ident, $entry['feature']);
         }
 
         if ($ident === self::TIMER_TARGET_VALID && ($entry['source'] ?? '') === 'derived') {
@@ -668,6 +691,7 @@ trait VariableCatalogHelper
             $validIdents[] = $this->NormalizeVariableIdent((string) $ident);
         }
 
+        array_push($validIdents, ...$this->RefreshOptionalStatusCatalog());
         $validIdents = array_fill_keys(array_unique(array_filter($validIdents)), true);
         $catalog = $this->ReadVariableCatalog();
         foreach ($previousCatalog as $ident => $entry) {
@@ -814,6 +838,7 @@ trait VariableCatalogHelper
     {
         $exposes ??= $this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES);
         if ($exposes === []) {
+            $this->RefreshOptionalStatusCatalog();
             return;
         }
 
@@ -826,6 +851,23 @@ trait VariableCatalogHelper
             array_push($validExposeIdents, ...$this->RememberExposeFeatureRecursive($expose));
         }
         $this->RemoveStaleExposeCatalogEntries($validExposeIdents);
+        $this->RefreshOptionalStatusCatalog();
+    }
+
+    private function RefreshOptionalStatusCatalog(): array
+    {
+        $features = $this->GetOptionalStatusFeatures();
+        $catalog = $this->ReadVariableCatalog();
+        foreach ($catalog as $ident => $entry) {
+            if (($entry['source'] ?? '') === 'derived' && ($entry['feature']['optionalStatus'] ?? false) && !isset($features[$ident])) {
+                unset($catalog[$ident]);
+            }
+        }
+        $this->WriteVariableCatalog($catalog);
+        foreach ($features as $ident => $feature) {
+            $this->RememberVariableDefinition($ident, $feature + ['optionalStatus' => true], 'derived');
+        }
+        return array_keys($features);
     }
 
     /**

@@ -13,6 +13,14 @@ trait DeviceActionHelper
     private const INCHING_TIME = 'inching_control_set__inching_time_1';
 
     /**
+     * Prueft, ob die aktuelle Zigbee2MQTT-Expose-Liste eine Property anbietet.
+     */
+    protected function HasExposeProperty(string $property): bool
+    {
+        return $this->findExposeFeatureByProperty($property) !== null;
+    }
+
+    /**
      * Leitet eine Aktion an den passenden internen Handler weiter.
      */
     private function handleRequestAction(string $ident, mixed $value): bool
@@ -70,7 +78,7 @@ trait DeviceActionHelper
      */
     private function handleVariableRequestAction(string $ident, mixed $value): bool
     {
-        if ($ident === self::TIMER_TARGET_VALID && !$this->HasExposeProperty($ident)) {
+        if ($this->IsLocalStatusIdent($ident) || ($ident === self::TIMER_TARGET_VALID && !$this->HasExposeProperty($ident))) {
             return false;
         }
         $identifyResult = $this->HandleIdentifyEnumAction($ident, $value);
@@ -325,14 +333,6 @@ trait DeviceActionHelper
         }
 
         return null;
-    }
-
-    /**
-     * Prueft, ob die aktuelle Zigbee2MQTT-Expose-Liste eine Property anbietet.
-     */
-    private function HasExposeProperty(string $property): bool
-    {
-        return $this->findExposeFeatureByProperty($property) !== null;
     }
 
     /**

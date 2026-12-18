@@ -366,6 +366,9 @@ trait PayloadProcessingHelper
                 continue;
             }
 
+            if ($this->IsLocalStatusIdent($key)) {
+                continue;
+            }
             if ($key === self::TIMER_TARGET_VALID && $this->GetTimerTargetFeature() !== null) {
                 // Nur der gemeldete Sollwert darf den lokalen Status ändern.
                 continue;

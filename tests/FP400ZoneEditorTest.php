@@ -81,6 +81,7 @@ class FP400SoftwareDevice extends Zigbee2MQTTDevice
     public bool $acceptSoftwareWrite = true;
 
     public array $writes = [];
+    public ?string $failedStatusIdent = null;
     public int $tileChecks = 0;
 
     public function listState(string $path = 'native_zones'): ?array
@@ -113,6 +114,11 @@ class FP400SoftwareDevice extends Zigbee2MQTTDevice
         return parent::Command($topic, $value);
     }
 
+    protected function getTime(): int
+    {
+        return time();
+    }
+
     protected function ShouldForceSensorTile(): bool
     {
         ++$this->tileChecks;
@@ -128,6 +134,9 @@ class FP400SoftwareDevice extends Zigbee2MQTTDevice
     protected function SetValue(string $ident, mixed $value): bool
     {
         $this->writes[] = [$ident, $value];
+        if ($ident === $this->failedStatusIdent) {
+            return false;
+        }
         return parent::SetValue($ident, $value);
     }
 
@@ -1320,6 +1329,217 @@ class FP400ZoneEditorTest extends TestCase
         $this->assertNull($this->device->listState('software_zones'));
     }
 
+    public function testZoneStatusRespectsSelectionDeletionFilteringAndForeignVariables(): void
+    {
+        $ident = 'native_zone_1_present';
+        $filtered = 'native_zone_2_present';
+        $foreign = IPS_CreateVariable(VARIABLETYPE_STRING);
+        IPS_SetParent($foreign, $this->deviceID);
+        IPS_SetIdent($foreign, 'native_zones_count');
+        SetValue($foreign, 'custom');
+        (new ReflectionMethod($this->device, 'WriteAttributeArray'))->invoke($this->device, 'FilteredAttributes', [$filtered]);
+        $rows = $this->zoneStatusRows();
+        $this->assertArrayNotHasKey('native_zones_count', $rows);
+        $this->assertSame('Sensorzone 1 vorhanden', $rows[$ident]['label']);
+        $this->assertSame('', $rows[$filtered]['action']);
+        $this->device->RequestAction('ToggleVariableCreation', $filtered);
+        $this->assertFalse(@IPS_GetObjectIDByIdent($filtered, $this->deviceID));
+        $this->device->RequestAction('ToggleVariableCreation', $ident);
+        $id = IPS_GetObjectIDByIdent($ident, $this->deviceID);
+        $this->assertIsInt($id);
+        $this->device->RequestAction('ToggleVariableCreation', $ident);
+        $this->device->RequestAction('RefreshVariableSelection', true);
+        $this->assertSame($id, IPS_GetObjectIDByIdent($ident, $this->deviceID));
+        $this->assertContains($ident, (new ReflectionMethod($this->device, 'ReadAttributeArray'))->invoke($this->device, 'DisabledVariables'));
+        IPS_DeleteVariable($id);
+        $this->confirmList([['zone_id' => 1, 'mask_hex' => str_repeat('ac', 40), 'enabled' => false]]);
+        $this->assertFalse(@IPS_GetObjectIDByIdent($ident, $this->deviceID));
+        $this->device->RequestAction('ToggleVariableCreation', $ident);
+        $this->assertTrue($this->zoneStatusValue($ident));
+        IPS_DeleteVariable(IPS_GetObjectIDByIdent($ident, $this->deviceID));
+        $this->device->RequestAction('RefreshVariableSelection', true);
+        $this->confirmList([]);
+        $this->assertFalse(@IPS_GetObjectIDByIdent($ident, $this->deviceID));
+        $this->assertContains($ident, (new ReflectionMethod($this->device, 'ReadAttributeArray'))->invoke($this->device, 'DeletedVariables'));
+        $this->assertSame('custom', GetValue($foreign));
+        $this->assertFalse(@IPS_GetObjectIDByIdent('native_zones_valid', $this->deviceID));
+    }
+
+    public function testZoneStatusRespectsRealExposesAndOtherDeviceModels(): void
+    {
+        $ident = 'native_zones_count';
+        $exposes = (new ReflectionMethod($this->device, 'ReadAttributeArray'))->invoke($this->device, 'Exposes');
+        $exposes[] = ['property' => $ident, 'type' => 'numeric', 'access' => 1, 'label' => 'Converter count'];
+        (new ReflectionMethod($this->device, 'WriteAttributeArray'))->invoke($this->device, 'Exposes', $exposes);
+        $this->assertSame('Converter count', $this->zoneStatusRows()[$ident]['label']);
+        $this->publishReport([$ident => 5]);
+        $this->confirmList([]);
+        $this->assertSame(5, $this->zoneStatusValue($ident));
+        (new ReflectionMethod($this->device, 'WriteAttributeString'))->invoke($this->device, 'Model', 'Other');
+        $this->device->RequestAction('RefreshVariableSelection', true);
+        $this->assertSame([$ident], array_keys($this->zoneStatusRows()));
+        $this->publishReport(['native_zones_valid' => true]);
+        $this->assertTrue($this->device->GetVariableMaintenanceInputs()['LastPayload']['native_zones_valid']);
+        $this->assertFalse(@IPS_GetObjectIDByIdent('native_zones_valid', $this->deviceID));
+    }
+
+    public function testZoneStatusCannotBeRepurposedByLaterExposesOrForeignReplacements(): void
+    {
+        $ident = 'native_zones_valid';
+        $this->zoneStatusRows();
+        $this->device->RequestAction('ToggleVariableCreation', $ident);
+        $id = IPS_GetObjectIDByIdent($ident, $this->deviceID);
+        $exposes = (new ReflectionMethod($this->device, 'ReadAttributeArray'))->invoke($this->device, 'Exposes');
+        $exposes[] = ['property' => $ident, 'type' => 'numeric', 'access' => 3, 'label' => 'New converter value'];
+        $this->publishReport(['exposes' => $exposes, $ident => 5]);
+        $this->assertSame($id, IPS_GetObjectIDByIdent($ident, $this->deviceID));
+        $this->assertSame(VARIABLETYPE_BOOLEAN, IPS_GetVariable($id)['VariableType']);
+        $this->assertSame(0, IPS_GetVariable($id)['VariableAction']);
+        $this->assertFalse(GetValue($id));
+        $this->confirmList([]);
+        $this->assertTrue(GetValue($id));
+        IPS_DeleteVariable($id);
+        $replacement = IPS_CreateVariable(VARIABLETYPE_STRING);
+        IPS_SetParent($replacement, $this->deviceID);
+        IPS_SetIdent($replacement, $ident);
+        SetValue($replacement, 'custom');
+        $this->confirmList([]);
+        $this->assertSame('custom', GetValue($replacement));
+    }
+
+    public function testZoneStatusDoesNotConfirmAnIncompletePublication(): void
+    {
+        $this->zoneStatusRows();
+        foreach (['native_zones_valid', 'native_zone_8_present', 'native_zones_count'] as $ident) {
+            $this->device->RequestAction('ToggleVariableCreation', $ident);
+        }
+        $this->device->writes = [];
+        $this->confirmList([]);
+        $this->assertSame([
+            ['native_zone_8_present', false], ['native_zones_count', 0], ['native_zones_valid', true]
+        ], $this->device->writes);
+        $this->device->failedStatusIdent = 'native_zones_count';
+        $zone = ['zone_id' => 8, 'mask_hex' => str_repeat('ac', 40), 'enabled' => false];
+        $this->confirmList([$zone]);
+        $this->assertFalse($this->zoneStatusValue('native_zones_valid'));
+        $this->assertSame(0, $this->zoneStatusValue('native_zones_count'));
+        $this->assertTrue($this->device->listState()['valid']);
+        $this->device->failedStatusIdent = null;
+        $this->confirmList([$zone]);
+        $this->assertSame(1, $this->zoneStatusValue('native_zones_count'));
+        $this->assertTrue($this->zoneStatusValue('native_zones_valid'));
+    }
+
+    public function testZoneStatusInvalidatesOnTimeoutWriteAndTopicChange(): void
+    {
+        $zone = ['zone_id' => 4, 'mask_hex' => str_repeat('ad', 40), 'enabled' => false];
+        $this->zoneStatusRows();
+        $this->device->RequestAction('ToggleVariableCreation', 'native_zones_valid');
+        $this->confirmList([$zone]);
+        $this->requestDirectRead();
+        $timer = new ReflectionMethod($this->device, 'GetTimerInterval');
+        $this->assertGreaterThan(0, $timer->invoke($this->device, 'FP400ZoneStatusTimeout'));
+        $raw = (new ReflectionMethod($this->device, 'GetBuffer'))->invoke($this->device, 'FP400ZoneState');
+        $state = json_decode($raw, true, flags: JSON_THROW_ON_ERROR);
+        $state['pending']['deadline'] = 1;
+        (new ReflectionMethod($this->device, 'SetBuffer'))->invoke($this->device, 'FP400ZoneState', json_encode($state));
+        $this->device->RequestAction('CheckFP400ZoneStatus', true);
+        $this->assertFalse($this->zoneStatusValue('native_zones_valid'));
+        $this->assertLessThanOrEqual(0, $timer->invoke($this->device, 'FP400ZoneStatusTimeout'));
+        $this->confirmList([$zone]);
+        $state = $this->device->GetFP400ZoneState();
+        $this->device->RequestFP400ZoneCommand('remove', ['zone_id' => 4, 'scope' => $state['scope'], 'revision' => $state['revision']]);
+        $this->assertFalse($this->zoneStatusValue('native_zones_valid'));
+        $this->report([]);
+        $this->assertFalse($this->zoneStatusValue('native_zones_valid'));
+        $this->confirmList([]);
+        $this->assertTrue($this->zoneStatusValue('native_zones_valid'));
+        IPS_SetProperty($this->deviceID, 'MQTTTopic', 'Hall/New');
+        IPS_ApplyChanges($this->deviceID);
+        $this->assertFalse($this->zoneStatusValue('native_zones_valid'));
+    }
+
+    public function testZoneStatusIsOptionalReadOnlyAndFollowsConfirmedZoneIDs(): void
+    {
+        $a = ['zone_id' => 8, 'mask_hex' => str_repeat('ab', 40), 'enabled' => false];
+        $b = ['zone_id' => 2, 'mask_hex' => str_repeat('cd', 40), 'enabled' => true];
+        $this->report([$a, $b]);
+        $this->confirmList([$a, $b]);
+        $this->device->RequestAction('RefreshVariableSelection', true);
+        $rows = $this->zoneStatusRows();
+        $this->assertCount(10, $rows);
+        $this->gateway->publications = [];
+        foreach (array_keys($rows) as $ident) {
+            $this->assertFalse(@IPS_GetObjectIDByIdent($ident, $this->deviceID));
+            $this->device->RequestAction('ToggleVariableCreation', $ident);
+            $variable = IPS_GetVariable(IPS_GetObjectIDByIdent($ident, $this->deviceID));
+            $this->assertSame($ident === 'native_zones_count' ? VARIABLETYPE_INTEGER : VARIABLETYPE_BOOLEAN, $variable['VariableType']);
+            $this->assertSame(0, $variable['VariableAction']);
+            $this->device->RequestAction($ident, true);
+        }
+        $this->assertSame([], $this->gateway->publications);
+        $this->assertTrue($this->zoneStatusValue('native_zones_valid'));
+        $this->assertSame(2, $this->zoneStatusValue('native_zones_count'));
+        foreach (range(1, 8) as $id) {
+            $this->assertSame(in_array($id, [2, 8], true), $this->zoneStatusValue('native_zone_' . $id . '_present'));
+        }
+        $this->device->writes = [];
+        $this->confirmList([$b, $a]);
+        $this->assertSame([['native_zones_valid', true]], $this->device->writes);
+        $this->device->writes = [];
+        $this->confirmList([$a]);
+        $this->assertSame([
+            ['native_zone_2_present', false], ['native_zones_count', 1], ['native_zones_valid', true]
+        ], $this->device->writes);
+        $this->device->writes = [];
+        $this->confirmList([]);
+        $this->assertSame([
+            ['native_zone_8_present', false], ['native_zones_count', 0], ['native_zones_valid', true]
+        ], $this->device->writes);
+        $this->assertTrue($this->zoneStatusValue('native_zones_valid'));
+        $this->assertSame(0, $this->zoneStatusValue('native_zones_count'));
+        $scan = StaleVariableCleanupHelper::ScanInstance($this->deviceID);
+        $this->assertSame([], $scan['errors']);
+        foreach (['clearCandidates', 'reviewCandidates'] as $group) {
+            $this->assertSame([], array_intersect(array_keys($rows), array_column($scan[$group], 'ident')));
+        }
+    }
+
+    public function testZoneStatusRejectsCachedValuesAndPreservesLastConfirmedDetails(): void
+    {
+        $zone = ['zone_id' => 3, 'mask_hex' => str_repeat('ad', 40), 'enabled' => false];
+        $this->zoneStatusRows();
+        foreach (['native_zones_valid', 'native_zone_3_present', 'native_zones_count'] as $ident) {
+            $this->device->RequestAction('ToggleVariableCreation', $ident);
+        }
+        $this->report([$zone]);
+        $this->assertFalse($this->zoneStatusValue('native_zones_valid'));
+        $this->device->writes = [];
+        $this->confirmList([$zone]);
+        $this->assertSame([
+            ['native_zone_3_present', true], ['native_zones_count', 1], ['native_zones_valid', true]
+        ], $this->device->writes);
+        $this->device->writes = [];
+        $this->publishReport(['native_zones_valid' => false, 'native_zones_count' => 0, 'native_zone_3_present' => false]);
+        $this->report([], true);
+        $this->assertSame([], $this->device->writes);
+        $this->report([]);
+        $this->assertFalse($this->zoneStatusValue('native_zones_valid'));
+        $this->report([$zone]);
+        $this->assertFalse($this->zoneStatusValue('native_zones_valid'));
+        $this->assertTrue($this->zoneStatusValue('native_zone_3_present'));
+        $this->assertSame(1, $this->zoneStatusValue('native_zones_count'));
+        $this->confirmList([$zone]);
+        $this->publishReport(['transaction' => $this->requestDirectRead(), 'ieee_address' => self::IEEE, 'status' => 'error'], self::DIRECT_RESPONSE);
+        $this->assertFalse($this->zoneStatusValue('native_zones_valid'));
+        $this->assertTrue($this->zoneStatusValue('native_zone_3_present'));
+        $this->confirmList([$zone]);
+        (new ReflectionMethod($this->device, 'SetBuffer'))->invoke($this->device, 'FP400ZoneState', '');
+        IPS_ApplyChanges($this->deviceID);
+        $this->assertFalse($this->zoneStatusValue('native_zones_valid'));
+        $this->assertSame(1, $this->zoneStatusValue('native_zones_count'));
+    }
+
     public function testListMaintenanceProtectsSixOmittedVariablesAndKeepsCurrentSlots(): void
     {
         IPS\ModuleLoader::loadLibrary(__DIR__ . '/stubs/CoreStubs/library.json');
@@ -2184,6 +2404,17 @@ class FP400ZoneEditorTest extends TestCase
         (new ReflectionMethod($this->device, 'WriteAttributeString'))->invoke($this->device, 'Model', 'Other');
         $this->assertContains('occupancy_1', $publish($p));
         $this->assertContains('occupancy_1', $publish($p));
+    }
+
+    private function zoneStatusRows(): array
+    {
+        $rows = (new ReflectionMethod($this->device, 'BuildVariableSelectionFormValues'))->invoke($this->device);
+        return array_filter(array_column($rows, null, 'ident'), static fn (string $ident): bool => preg_match('/^native_(zones_(valid|count)|zone_[1-8]_present)$/D', $ident) === 1, ARRAY_FILTER_USE_KEY);
+    }
+
+    private function zoneStatusValue(string $ident): bool|int
+    {
+        return GetValue(IPS_GetObjectIDByIdent($ident, $this->deviceID));
     }
 
     private function confirmList(array $zones): void

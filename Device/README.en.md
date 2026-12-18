@@ -172,6 +172,22 @@ The temperature's last update time tells you when a target was last stored. Use 
 
 The original temperature variable keeps its ID and controls. Older converters that omit the field when the target is cleared provide no explicit signal to invalidate it.
 
+**Aqara FP400 native zone status**
+
+Under **Advanced device settings → Variables**, an FP400 with native zones offers ten optional read-only variables. Create `native_zones_valid` first and select the details your automation needs. Selecting a variable does not query the sensor.
+
+| Ident | Type | Meaning |
+| --- | --- | --- |
+| `native_zones_valid` | Boolean | The last directly verified zone list is still valid. |
+| `native_zones_count` | Integer | Number of confirmed zones from 0 to 8, including disabled zones. |
+| `native_zone_1_present` through `native_zone_8_present` | Boolean | A zone with this `zone_id` exists, even when disabled or unoccupied. |
+
+**Use the count and individual zone values only when `native_zones_valid` is true.** Before the first confirmation, the initial values are unknown. A restart, device change, write attempt, failed direct read or conflicting MQTT report can invalidate the list. The last confirmed details remain available. A valid count of zero means the sensor confirmed an empty list.
+
+For an automation involving zone 2, trigger **On update** on `native_zones_valid`. Check that it is true before reading `native_zone_2_present`. A successful [direct read](#read-fp400-device-zones-directly) through the Symcon Extension updates changed zone flags first, then the count if it changed, and finally validity. Validity updates even when the result is unchanged. Ordinary MQTT reports cannot confirm a list. Use **On change** on an individual zone flag to detect a change in its existence.
+
+To find a zone's mask or enabled state, look up its `zone_id` in `Z2M_GetFP400ZoneState($id)['zones']`. Existing variables such as `native_zones__1__enabled` still follow the MQTT list order. The second position can refer to a different zone than zone 2.
+
 **Variable catalog**
 
 The local catalog remembers definitions from exposes, payloads and system messages. **Refresh variables** rebuilds it from current data without deleting actual variables. Explicitly disabled/deleted definitions are retained while still relevant to the device. Composite exposes contribute their usable child variables, not an unusable composite parent.

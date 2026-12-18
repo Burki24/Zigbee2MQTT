@@ -371,6 +371,22 @@ Sobald das Gerät mit dem numerischen Expose `timer_mode_target_temp` erstmals e
 
 Die bisherige Temperaturvariable behält ihre ID und Bedienung. Ältere Converter, die das Feld beim Löschen weglassen, liefern kein eindeutiges Löschsignal.
 
+**Aqara FP400 – Status der nativen Sensorzonen**
+
+Unter **Erweiterte Geräteeinstellungen → Variablen** kannst du bei einem FP400 mit nativen Zonen bis zu zehn schreibgeschützte Variablen einzeln anlegen. Starte mit `native_zones_valid` und wähle danach die für deine Automation benötigten Angaben. Die Auswahl löst keine Sensorabfrage aus.
+
+| Ident | Typ | Bedeutung |
+| --- | --- | --- |
+| `native_zones_valid` | Boolean | Der zuletzt direkt bestätigte Zonenstand ist weiterhin gültig. |
+| `native_zones_count` | Integer | Anzahl der bestätigten Sensorzonen von 0 bis 8, einschließlich deaktivierter Zonen. |
+| `native_zone_1_present` bis `native_zone_8_present` | Boolean | Die Zone mit dieser `zone_id` existiert. Eine deaktivierte oder unbelegte Zone zählt ebenfalls als vorhanden. |
+
+**Werte Anzahl und einzelne Zonen nur aus, wenn `native_zones_valid` wahr ist.** Vor der ersten Bestätigung sind die Anfangswerte unbekannt. Nach einem Neustart, Gerätewechsel, Schreibversuch, fehlgeschlagenen Direktabruf oder einer widersprüchlichen MQTT-Meldung kann die Gültigkeit entfallen. Die letzten bestätigten Detailwerte bleiben erhalten. Nur eine direkt bestätigte leere Liste bedeutet bei gültigem Status, dass keine Zone vorhanden ist.
+
+Für eine Automation zur Sensorzone 2 wählst du **Bei Aktualisierung** an `native_zones_valid`. Prüfe zuerst, ob der Wert wahr ist, und lies dann `native_zone_2_present`. Der [Direktabruf](#fp400-gerätezonen-direkt-lesen) über die Symcon Extension aktualisiert zuerst die geänderten Zonenstatus, dann die gegebenenfalls geänderte Anzahl und zuletzt die Gültigkeit. Auch bei unverändertem Ergebnis wird die Gültigkeit erneut aktualisiert. Gewöhnliche MQTT-Meldungen bestätigen den Stand nicht. Für **Bei Änderung** an einer einzelnen Zone ist der Wechsel zwischen vorhanden und entfallen maßgeblich.
+
+Für Maske und Aktivierung suche in `Z2M_GetFP400ZoneState($id)['zones']` nach der passenden `zone_id`. Die bisherigen Variablen wie `native_zones__1__enabled` folgen weiterhin der Reihenfolge im MQTT-Payload. Die zweite Listenposition kann daher eine andere Zone als Sensorzone 2 enthalten.
+
 **Variablenkatalog**
 
 Die Instanz merkt sich alle aus Exposes, Payloads und Systemmeldungen bekannten Variablen in einem lokalen Variablenkatalog. In der Konfiguration erscheint dazu unter **Erweiterte Geräteeinstellungen** der Bereich **Variablen**. Dort kann pro Variable gesteuert werden, ob das Modul sie automatisch anlegen darf.

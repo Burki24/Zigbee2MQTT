@@ -11,6 +11,7 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## 7.0 gegenüber dev_V6
 
+- Für den Aqara FP400 kannst du in der Variablenverwaltung zehn schreibgeschützte Statusvariablen einzeln anlegen. Automationen können die Gültigkeit der Sensorzonen, ihre Anzahl und das Vorhandensein jeder Zone anhand ihrer festen Zonennummer prüfen.
 - Die Variablen-Wartung schützt die Felder nativer FP400-Zonen vor dem Löschen. Sie zeigt entfallene Listenpositionen, fehlende Felder und unbestätigte Zuordnungen getrennt nach Prüfgrund an.
 - Der FP400-Zoneneditor akzeptiert gültige Direktantworten auch dann, wenn Symcon die Felder einer Zone anders anordnet. Die Prüfung der vollständigen Zonenliste bleibt bei Sicherung, Vergleich und Wiederherstellung erhalten.
 - Der FP400-Zoneneditor prüft beim Wiederherstellen auch lokale Namen und dazwischenliegende Zonenaufträge. Bei Fehlern stoppt er die Übertragung. Fehlt eine Fortschrittsmeldung, fragt die Kachel den Status ab, ohne einen Schreibbefehl zu wiederholen.

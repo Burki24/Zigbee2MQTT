@@ -127,6 +127,9 @@ final class StaleVariableCleanupHelper
                     }
 
                     $sources = array_keys($expected[$ident] ?? []);
+                    if (($lists['native_zones']['statusIDs'][$ident] ?? null) === (int) $childID) {
+                        $sources[] = 'derived';
+                    }
                     $inExpose = \in_array('expose', $sources, true)
                         || \in_array('derived', $sources, true)
                         || \in_array('system', $sources, true);
