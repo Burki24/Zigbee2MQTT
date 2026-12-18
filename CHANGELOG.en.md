@@ -11,6 +11,7 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## 7.0 compared with dev_V6
 
+- Variable maintenance protects native FP400 zone fields from deletion. Review entries distinguish removed list positions, missing fields and unconfirmed assignments.
 - The FP400 zone editor accepts valid direct responses even when Symcon reorders the fields within a zone. Backup, comparison and restore still verify the complete zone list.
 - The FP400 zone editor checks local names and intervening zone commands during a restore. It stops on errors. If a progress update is lost, the tile requests the status without repeating a write.
 - The FP400 zone editor restores selected device zones and optional names after confirmation. It shows progress for each zone and checks the full list directly on the sensor before the first write and after each transfer.

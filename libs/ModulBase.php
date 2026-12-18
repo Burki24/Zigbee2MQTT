@@ -1111,13 +1111,24 @@ abstract class ModulBase extends \IPSModuleStrict
         return true;
     }
 
+    /** Ohne Payload werden für gespeicherte Suchläufe nur die geschützten Listen benötigt. */
+    protected function GetDynamicListMaintenanceData(?array $payload = null): array
+    {
+        return [];
+    }
+
     private function ReadVariableMaintenancePayloads(): array
     {
-        return [
+        $data = [
             'Exposes'       => $this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES),
             'LastPayload'   => $this->lastPayload,
             'LatestPayload' => $this->latestPayload
         ];
+        $lists = $this->GetDynamicListMaintenanceData($data['LastPayload']);
+        if ($lists !== []) {
+            $data['DynamicLists'] = $lists;
+        }
+        return $data;
     }
 
     /**

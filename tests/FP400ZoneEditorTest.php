@@ -8,6 +8,7 @@ include_once __DIR__ . '/../FP400ZoneEditor/module.php';
 include_once __DIR__ . '/../Device/module.php';
 
 use PHPUnit\Framework\TestCase;
+use Zigbee2MQTT\Maintenance\StaleVariableCleanupHelper;
 
 class FP400MqttRecorder extends DiscoveryMqtt5Client
 {
@@ -1317,6 +1318,142 @@ class FP400ZoneEditorTest extends TestCase
         $this->enableSoftwareZones();
         $this->assertNull($this->device->listState());
         $this->assertNull($this->device->listState('software_zones'));
+    }
+
+    public function testListMaintenanceProtectsSixOmittedVariablesAndKeepsCurrentSlots(): void
+    {
+        IPS\ModuleLoader::loadLibrary(__DIR__ . '/stubs/CoreStubs/library.json');
+        $zones = [];
+        foreach ([8, 2, 6, 3, 5, 1] as $id) {
+            $zones[] = ['zone_id' => $id, 'mask_hex' => str_repeat('0' . $id, 40), 'enabled' => true];
+        }
+        $this->report($zones);
+        $this->report(array_slice($zones, 0, 5));
+        $remaining = array_slice($zones, 0, 4);
+        $this->report($remaining);
+        $this->confirmList(array_reverse($remaining));
+        $this->device->writes = [];
+        $this->gateway->publications = [];
+        $expected = [];
+        foreach ([4, 5] as $slot) {
+            foreach (['zone_id', 'mask_hex', 'enabled'] as $field) {
+                $expected[] = 'native_zones__' . $slot . '__' . $field;
+            }
+        }
+        $variable = IPS_GetObjectIDByIdent($expected[0], $this->deviceID);
+        $archive = IPS_CreateInstance('{43192F0B-135B-4CE7-A0A7-1475603F3060}');
+        AC_SetLoggingStatus($archive, $variable, true);
+        (new ReflectionMethod($this->gateway, 'RegisterReference'))->invoke($this->gateway, $variable);
+        $scan = StaleVariableCleanupHelper::ScanInstance($this->deviceID);
+        $this->assertSame([], $scan['errors']);
+        $this->assertSame([], $scan['clearCandidates']);
+        $rows = array_column($scan['reviewCandidates'], null, 'ident');
+        $this->assertEqualsCanonicalizing($expected, array_keys($rows));
+        $this->assertTrue($rows[$expected[0]]['archived']);
+        $this->assertNotEmpty($rows[$expected[0]]['references']);
+        foreach ($rows as $row) {
+            $this->assertSame('absent', $row['listStatus']);
+            $this->assertTrue($row['protected']);
+        }
+        $inputs = $this->device->GetVariableMaintenanceInputs();
+        $this->assertSame($scan, StaleVariableCleanupHelper::Scan([
+            'instanceIDs' => [$this->deviceID],
+            'otaIndex'    => ['bridgeID' => $inputs['BridgeID'], 'topic' => [], 'ieee' => [], 'ota' => []]
+        ]));
+        $result = StaleVariableCleanupHelper::DeleteSelected($scan, array_column($rows, 'variableID'), [
+            'protectArchivedVariables' => false, 'protectReferencedVariables' => false
+        ]);
+        $this->assertSame([], $result['deleted']);
+        $this->assertCount(6, $result['skipped']);
+        $this->assertSame([], $this->device->writes);
+        $this->assertSame([], $this->gateway->publications);
+        $this->report($zones);
+        $this->confirmList($zones);
+        $this->assertSame([], StaleVariableCleanupHelper::ScanInstance($this->deviceID)['reviewCandidates']);
+        $this->assertSame($variable, IPS_GetObjectIDByIdent($expected[0], $this->deviceID));
+    }
+
+    public function testListMaintenanceDistinguishesUnconfirmedListsMissingFieldsAndEmptyLists(): void
+    {
+        $zone = ['zone_id' => 8, 'mask_hex' => str_repeat('ab', 40), 'enabled' => false];
+        $this->report([$zone + ['optional' => 'previous']]);
+        $this->report([$zone]);
+        $review = function (): array
+        {
+            $scan = StaleVariableCleanupHelper::ScanInstance($this->deviceID, ['showPayloadOnlyReview' => false]);
+            $this->assertSame([], $scan['errors']);
+            $this->assertSame([], $scan['clearCandidates']);
+            return array_column($scan['reviewCandidates'], 'listStatus', 'ident');
+        };
+        $this->assertSame(['unknown'], array_unique(array_values($review())));
+        $this->confirmList([$zone]);
+        $this->assertSame(['native_zones__0__optional' => 'field_missing'], $review());
+        $this->report([$zone + ['optional' => null]]);
+        $this->assertSame(['native_zones__0__optional' => 'field_missing'], $review());
+        $this->assertSame('previous', GetValue(IPS_GetObjectIDByIdent('native_zones__0__optional', $this->deviceID)));
+        $this->confirmList([['zone_id' => 3] + $zone]);
+        $this->assertSame(['unknown'], array_unique(array_values($review())));
+        $this->confirmList([]);
+        $this->assertCount(4, $review());
+        $this->assertSame(['absent'], array_unique(array_values($review())));
+        $this->report([$zone]);
+        $this->assertSame(['unknown'], array_unique(array_values($review())));
+    }
+
+    public function testListMaintenanceFollowsMqttOrderAndRejectsInconsistentPayloadPositions(): void
+    {
+        $first = ['zone_id' => 2, 'mask_hex' => str_repeat('ab', 40), 'enabled' => false];
+        $second = ['zone_id' => 8, 'mask_hex' => str_repeat('cd', 40), 'enabled' => true];
+        $this->report([$first, $second]);
+        $this->confirmList([$first, $second]);
+        $this->report([$second, $first]);
+        $this->assertSame([], StaleVariableCleanupHelper::ScanInstance($this->deviceID)['reviewCandidates']);
+        // A report may reach the zone buffer before the payload variables have been updated.
+        $this->device->lastPayload = ['native_zones' => [$first, $second]];
+        $scan = StaleVariableCleanupHelper::ScanInstance($this->deviceID);
+        $this->assertSame([], $scan['clearCandidates']);
+        $this->assertCount(6, $scan['reviewCandidates']);
+        $this->assertSame(['unknown'], array_unique(array_column($scan['reviewCandidates'], 'listStatus')));
+    }
+
+    public function testListMaintenanceBlocksOldDeletionRequestsOnlyForSupportedLists(): void
+    {
+        $this->report([['zone_id' => 7, 'mask_hex' => str_repeat('ab', 40), 'enabled' => true]]);
+        $this->report([]);
+        $ident = 'native_zones__0__enabled';
+        $id = IPS_GetObjectIDByIdent($ident, $this->deviceID);
+        $candidate = ['instanceID' => $this->deviceID, 'variableID' => $id, 'ident' => $ident];
+        $otherIdent = 'native_zones__0__zone_id';
+        $legacy = [
+            'clearCandidates'  => [$candidate],
+            'reviewCandidates' => [[
+                'instanceID' => $this->deviceID, 'ident' => $otherIdent,
+                'variableID' => IPS_GetObjectIDByIdent($otherIdent, $this->deviceID)
+            ]]
+        ];
+        $write = new ReflectionMethod($this->device, 'WriteAttributeArray');
+        $write->invoke($this->device, 'LocalStaleVariableScan', $legacy);
+        $write->invoke($this->device, 'PendingLocalStaleVariableDelete', $candidate);
+        $cached = (new ReflectionMethod($this->device, 'ReadLocalStaleVariableScan'))->invoke($this->device);
+        $this->assertSame([], $cached['clearCandidates']);
+        $this->assertSame(['unknown', 'unknown'], array_column($cached['reviewCandidates'], 'listStatus'));
+        $rows = (new ReflectionMethod($this->device, 'BuildLocalStaleVariableCandidateFormValues'))
+            ->invoke($this->device, $cached['reviewCandidates'], false);
+        $this->assertSame('List position unconfirmed', $rows[0]['reason']);
+        $this->assertSame('Dynamic list', $rows[0]['protection']);
+        $this->assertSame('', $rows[0]['action']);
+        $this->assertSame([], StaleVariableCleanupHelper::DeleteSelected($legacy, [$id])['deleted']);
+        $this->assertFalse((new ReflectionMethod($this->device, 'ConfirmPendingLocalStaleVariableDelete'))->invoke($this->device));
+        $this->assertTrue(GetValue($id));
+
+        $other = IPS_CreateVariable(0);
+        IPS_SetParent($other, $this->deviceID);
+        IPS_SetIdent($other, 'samples__0__enabled');
+        $scan = StaleVariableCleanupHelper::ScanInstance($this->deviceID);
+        $this->assertSame([$other], array_column($scan['clearCandidates'], 'variableID'));
+        (new ReflectionMethod($this->device, 'WriteAttributeString'))->invoke($this->device, 'Model', 'Other');
+        $scan = StaleVariableCleanupHelper::ScanInstance($this->deviceID);
+        $this->assertContains($id, array_column($scan['clearCandidates'], 'variableID'));
     }
 
     public function testNativeListShrinkPreservesAllSixOmittedVariablesWithoutWritingThem(): void

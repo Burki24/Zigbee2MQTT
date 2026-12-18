@@ -405,6 +405,16 @@ Composite-Exposes werden dabei auf die tatsächlich anlegbaren Untervariablen re
 
 Unter **Expertenwerkzeuge → Variablen-Wartung**, direkt unterhalb der **Erweiterten Geräteentfernung**, kann die Geräteinstanz ausschließlich ihre eigenen direkten Variablen auf veraltete Expose- oder Payload-Zuordnungen prüfen. Klare Löschkandidaten werden getrennt von unsicheren Review-Kandidaten und Suchlauf-Hinweisen dargestellt. Archivierte oder von anderen Symcon-Objekten referenzierte Variablen sind geschützt. Eine klare Kandidatenvariable kann erst nach einer erneuten Schutz- und Besitzprüfung sowie einer ausdrücklichen Bestätigung gelöscht werden.
 
+Bei **nativen FP400-Zonen** bezeichnet die Zahl in `native_zones__4__enabled` die fünfte Position der MQTT-Liste. Welche Zone dort steht, ergibt sich aus `native_zones__4__zone_id`. Nach einer Umsortierung kann diese Position zu einer anderen Zone gehören.
+
+Die Wartung verwendet die bereits vorliegenden Daten und löst keine Sensorabfrage aus. Stimmen die direkt bestätigte Liste und die MQTT-Meldung überein, erscheinen aktuelle Felder nicht als Kandidaten. Unter **Review-Kandidaten** gibt es drei mögliche Prüfgründe für geschützte Listenfelder.
+
+- **Entfallene Listenposition** bedeutet, dass die direkt bestätigte Liste kürzer ist. Bei einer leeren Liste betrifft das alle bisherigen Positionen.
+- **Fehlendes Feld an dieser Listenposition** bedeutet, dass die Position noch belegt ist, aber eine frühere Eigenschaft fehlt oder als `null` gemeldet wurde.
+- **Unbestätigte Listenposition** bedeutet, dass die Bestätigung fehlt oder die MQTT-Meldung keine verlässliche Zuordnung zur bestätigten Liste erlaubt.
+
+Der Suchlauf erhält Variablen-IDs und letzte Werte. Ein gespeicherter Wert allein belegt keine aktuelle Zone. Starte nach einer neuen Meldung oder einem Direktabruf den Suchlauf erneut, um die Einstufung zu aktualisieren.
+
 Im Bereich **Darstellungswechsel** protokolliert die Instanz zusätzlich, bei welchen vorhandenen Variablen ein altes `Z2M.*`-Profil durch eine moderne Symcon-Darstellung ersetzt wurde. Die Liste zeigt Variable, Ident, bisheriges Profil, neue Darstellung, Zeitpunkt und ob bereits eine benutzerdefinierte Darstellung oder ein benutzerdefiniertes Profil vorhanden war. Benutzerdefinierte Einstellungen werden dabei nicht verändert.
 
 Unter **Suchlauf-Hinweise** erscheinen keine Löschkandidaten, sondern diagnostische Meldungen zu einem unvollständigen oder übersprungenen Suchlauf. Das ist beispielsweise der Fall, wenn für die Instanz weder aktuelle Exposes noch Daten aus dem letzten Payload vorhanden sind, Debugdaten nicht gelesen oder decodiert werden konnten oder während der Prüfung ein Fehler auftrat. Eine leere Liste bedeutet, dass der Suchlauf für diese Instanz ohne besondere Hinweise abgeschlossen wurde.

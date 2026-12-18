@@ -187,6 +187,16 @@ Manual deletion is respected and does not lead to immediate automatic recreation
 
 **Expert tools → Variable maintenance** inspects only direct child variables. Logged or referenced variables are protected. Clear candidates, uncertain review candidates and scan notices are separate. Deletion requires another ownership/protection check and explicit confirmation. The Bridge overview can open the owning instance but does not centrally delete these variables. Scan notices indicate incomplete/skipped checks, not deletion candidates. **Presentation changes** records replacement of old `Z2M.*` module profiles; it does not overwrite custom settings.
 
+For **native FP400 zones**, the number in `native_zones__4__enabled` refers to the fifth position in the MQTT list. Check `native_zones__4__zone_id` for the zone at that position. Reordering the list can assign a different zone to the same position.
+
+Maintenance uses existing data without querying the sensor. When the directly verified list and the MQTT report agree, current fields stay out of the candidate lists. Protected fields can appear under **Review candidates** for three reasons.
+
+- **List position no longer present** means the directly verified list is shorter. A verified empty list covers every previous position.
+- **Field missing at this list position** means the position still exists but a previously reported property is missing or was reported as `null`.
+- **List position unconfirmed** means confirmation is missing or the MQTT report cannot reliably map the position to the verified list.
+
+The scan preserves variable IDs and last values. A stored value alone cannot confirm that a zone is current. Run the scan again after a new report or direct read to refresh the results.
+
 ## Operational notes
 
 - Missing endpoints/bindings: refresh endpoint data and check the Zigbee2MQTT interview/cache. Refresh device information separately when exposes are missing.

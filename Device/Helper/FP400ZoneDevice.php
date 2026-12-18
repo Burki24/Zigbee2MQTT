@@ -195,6 +195,31 @@ trait FP400ZoneDevice
         ];
     }
 
+    /** A direct read confirms the length. Only matching MQTT reports establish slot order. */
+    protected function GetDynamicListMaintenanceData(?array $payload = null): array
+    {
+        if ($this->ReadAttributeString('Model') !== 'FP400') {
+            return [];
+        }
+        $list = $payload === null ? null : $this->GetDynamicListState('native_zones');
+        if (!($list['valid'] ?? false)) {
+            return ['native_zones' => []];
+        }
+
+        $fields = [];
+        if ($list['mqttMatches']) {
+            foreach ($list['mqttSlots'] ?? [] as $index => $slot) {
+                $entry = $payload['native_zones'][$index] ?? [];
+                if (($entry['zone_id'] ?? null) !== $slot['id'] || ($list['presence'][$slot['id']] ?? null) !== 'present') {
+                    continue;
+                }
+                // Null fields are skipped by the payload processor and leave the previous value in place.
+                $fields[$index] = array_values(array_filter($slot['fields'], static fn ($field): bool => isset($entry[$field])));
+            }
+        }
+        return ['native_zones' => ['count' => \count($list['ids']), 'fields' => $fields]];
+    }
+
     protected function AcceptNativeZonesReport(string $rawPayload, bool $retained): bool
     {
         if ($this->ReadAttributeString('Model') !== 'FP400') {

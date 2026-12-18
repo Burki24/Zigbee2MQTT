@@ -20,6 +20,12 @@ final class StaleVariableCleanupHelper
     private const GROUP_MODULE_ID = '{11BF3773-E940-469B-9DD7-FB9ACD7199A2}';
     private const ARCHIVE_MODULE_ID = '{43192F0B-135B-4CE7-A0A7-1475603F3060}';
     private const SKIP_COMPOSITES = ['device', 'endpoints', 'options'];
+    private const NATIVE_ZONE_FIELD = '/^native_zones__([0-7])__(.+)$/D';
+    private const LIST_REASONS = [
+        'absent'        => 'List position no longer present',
+        'field_missing' => 'Field missing at this list position',
+        'unknown'       => 'List position unconfirmed',
+    ];
     private const ALWAYS_KEEP_IDENTS = [
         'device_status',
         'last_seen',
@@ -95,6 +101,7 @@ final class StaleVariableCleanupHelper
                 }
 
                 [$expected, $capabilities] = self::BuildExpected($debugData);
+                $lists = $debugData['DynamicLists'] ?? (($debugData['Model'] ?? '') === 'FP400' ? ['native_zones' => []] : []);
                 $hasExposeData = \is_array($debugData['Exposes'] ?? null) && $debugData['Exposes'] !== [];
                 $hasPayloadData = \is_array($debugData['LastPayload'] ?? null) && $debugData['LastPayload'] !== [];
 
@@ -124,6 +131,11 @@ final class StaleVariableCleanupHelper
                         || \in_array('derived', $sources, true)
                         || \in_array('system', $sources, true);
                     $inPayload = \in_array('payload', $sources, true);
+                    $listStatus = self::ListStatus($lists, $ident, $inPayload);
+                    if ($listStatus === 'current') {
+                        ++$keptCount;
+                        continue;
+                    }
                     $isUnsupportedColorTemperatureDerived = \in_array($ident, ['color_temp_kelvin', 'color_temp_presets'], true)
                         && !($capabilities['color_temp'] ?? false);
                     $isUnsupportedDerivedWhiteColor = $ident === 'color'
@@ -131,9 +143,10 @@ final class StaleVariableCleanupHelper
                         && !($capabilities['color_temp'] ?? false)
                         && !$inPayload;
 
-                    $review = (bool) $options['showPayloadOnlyReview'] && !$inExpose && $inPayload
-                        && !$isUnsupportedColorTemperatureDerived && !$isUnsupportedDerivedWhiteColor;
+                    $review = $listStatus !== null || ((bool) $options['showPayloadOnlyReview'] && !$inExpose && $inPayload
+                        && !$isUnsupportedColorTemperatureDerived && !$isUnsupportedDerivedWhiteColor);
                     $reason = match (true) {
+                        $listStatus !== null                  => self::LIST_REASONS[$listStatus],
                         $isUnsupportedColorTemperatureDerived => 'Abgeleitete Farbtemperaturvariable ohne aktuelles color_temp-Expose',
                         $isUnsupportedDerivedWhiteColor       => 'Abgeleitete Weiss-Farbvariable ohne aktuelles Farb- oder Farbtemperatur-Expose',
                         !$inExpose && !$inPayload             => 'Nicht in aktuellen Exposes und nicht im letzten Payload',
@@ -153,7 +166,8 @@ final class StaleVariableCleanupHelper
                         $ident,
                         $sources,
                         $archiveID,
-                        $referenceIndex[$childID] ?? []
+                        $referenceIndex[$childID] ?? [],
+                        $listStatus
                     );
                     $row['reason'] = $reason;
                     if ($review) {
@@ -172,6 +186,29 @@ final class StaleVariableCleanupHelper
             'reviewCandidates' => $reviewCandidates,
             'errors'           => $errors,
         ];
+    }
+
+    /** Auch gespeicherte Ergebnisse älterer Versionen dürfen keine Listenfelder zum Löschen anbieten. */
+    public static function ProtectLegacyListCandidates(array $scan, array $lists): array
+    {
+        if (!isset($lists['native_zones'])) {
+            return $scan;
+        }
+        foreach (['reviewCandidates', 'clearCandidates'] as $group) {
+            foreach ($scan[$group] as $key => $row) {
+                if (isset($row['listStatus']) || !preg_match(self::NATIVE_ZONE_FIELD, (string) ($row['ident'] ?? ''))) {
+                    continue;
+                }
+                unset($scan[$group][$key]);
+                $row['listStatus'] = 'unknown';
+                $row['reason'] = self::LIST_REASONS['unknown'];
+                $row['protected'] = true;
+                $row['protection'] = self::FormatProtection($row);
+                $scan['reviewCandidates'][] = $row;
+            }
+            $scan[$group] = array_values($scan[$group]);
+        }
+        return $scan;
     }
 
     /**
@@ -219,22 +256,24 @@ final class StaleVariableCleanupHelper
             }
 
             $row = $candidateByID[$variableID];
-            if ($ownerInstanceID > 0) {
-                if ((int) ($row['instanceID'] ?? 0) !== $ownerInstanceID) {
-                    $skipped[] = ['variableID' => $variableID, 'reason' => 'Variable gehoert nicht zu dieser Instanz.'];
-                    continue;
-                }
+            if ($ownerInstanceID > 0 && (int) ($row['instanceID'] ?? 0) !== $ownerInstanceID) {
+                $skipped[] = ['variableID' => $variableID, 'reason' => 'Variable gehoert nicht zu dieser Instanz.'];
+                continue;
+            }
+            try {
+                $variable = IPS_GetObject($variableID);
+            } catch (\Throwable) {
+                $variable = [];
+            }
+            $parentID = (int) ($variable['ParentID'] ?? 0);
+            if ($parentID <= 0 || ($ownerInstanceID > 0 && $parentID !== $ownerInstanceID)) {
+                $skipped[] = ['variableID' => $variableID, 'reason' => 'Variable ist kein direktes Kind dieser Instanz.'];
+                continue;
+            }
 
-                try {
-                    $variable = IPS_GetObject($variableID);
-                } catch (\Throwable) {
-                    $variable = [];
-                }
-
-                if ((int) ($variable['ParentID'] ?? 0) !== $ownerInstanceID) {
-                    $skipped[] = ['variableID' => $variableID, 'reason' => 'Variable ist kein direktes Kind dieser Instanz.'];
-                    continue;
-                }
+            if (isset($row['listStatus']) || self::IsProtectedListField($parentID, (string) ($variable['ObjectIdent'] ?? ''))) {
+                $skipped[] = ['variableID' => $variableID, 'reason' => 'Dynamic list fields cannot be deleted here.'];
+                continue;
             }
 
             if ((bool) $options['protectArchivedVariables'] && ($row['archived'] ?? false)) {
@@ -288,9 +327,12 @@ final class StaleVariableCleanupHelper
     /**
      * Formatiert die Schutzdetails eines Kandidaten für Formular- oder Textausgaben.
      */
-    public static function FormatProtection(array $row): string
+    public static function FormatProtection(array $row, string $listLabel = 'Dynamic list'): string
     {
         $protection = [];
+        if (isset($row['listStatus'])) {
+            $protection[] = $listLabel;
+        }
         if ($row['archived'] ?? false) {
             $protection[] = 'archiviert';
         }
@@ -302,11 +344,45 @@ final class StaleVariableCleanupHelper
     }
 
     /**
-     * Prüft, ob ein Kandidat durch Archivierung oder Referenzen geschützt ist.
+     * Prüft den Schutz durch Listenzugehörigkeit, Archivierung oder Referenzen.
      */
     public static function IsProtected(array $row): bool
     {
-        return (bool) ($row['archived'] ?? false) || !empty($row['references']);
+        return isset($row['listStatus']) || (bool) ($row['archived'] ?? false) || !empty($row['references']);
+    }
+
+    /** Der Index ist eine MQTT-Position und keine Zonen-ID. */
+    private static function ListStatus(array $lists, string $ident, bool $inPayload): ?string
+    {
+        if (!isset($lists['native_zones']) || !preg_match(self::NATIVE_ZONE_FIELD, $ident, $match)) {
+            return null;
+        }
+        $list = $lists['native_zones'];
+        $index = (int) $match[1];
+        if (!isset($list['count'])) {
+            return 'unknown';
+        }
+        if ($index >= $list['count']) {
+            return 'absent';
+        }
+        if (!isset($list['fields'][$index])) {
+            return 'unknown';
+        }
+        return $inPayload && \in_array($match[2], $list['fields'][$index], true) ? 'current' : 'field_missing';
+    }
+
+    /** Alte Löschbestätigungen anhand des aktuellen Objekts prüfen, auch ohne gespeicherten Listenstatus. */
+    private static function IsProtectedListField(int $instanceID, string $ident): bool
+    {
+        if (!preg_match(self::NATIVE_ZONE_FIELD, $ident)) {
+            return false;
+        }
+        try {
+            $data = Z2M_GetVariableMaintenanceInputs($instanceID);
+            return !isset($data['Exposes']) || isset($data['DynamicLists']['native_zones']);
+        } catch (\Throwable) {
+            return true;
+        }
     }
 
     /**
@@ -383,7 +459,8 @@ final class StaleVariableCleanupHelper
         string $ident,
         array $sources,
         int $archiveID,
-        array $references
+        array $references,
+        ?string $listStatus
     ): array {
         $object = IPS_GetObject($variableID);
         $row = [
@@ -400,6 +477,9 @@ final class StaleVariableCleanupHelper
             'references'   => $references,
             'reason'       => '',
         ];
+        if ($listStatus !== null) {
+            $row['listStatus'] = $listStatus;
+        }
         $row['protected'] = self::IsProtected($row);
         $row['protection'] = self::FormatProtection($row);
 

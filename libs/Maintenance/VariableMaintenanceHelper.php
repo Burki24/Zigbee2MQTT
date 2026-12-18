@@ -162,13 +162,17 @@ trait VariableMaintenanceHelper
     {
         $scan = $this->ReadAttributeArray(self::ATTRIBUTE_LOCAL_STALE_VARIABLE_SCAN);
 
-        return [
+        $result = [
             'instanceCount'    => (int) ($scan['instanceCount'] ?? 0),
             'keptCount'        => (int) ($scan['keptCount'] ?? 0),
             'clearCandidates'  => \is_array($scan['clearCandidates'] ?? null) ? $scan['clearCandidates'] : [],
             'reviewCandidates' => \is_array($scan['reviewCandidates'] ?? null) ? $scan['reviewCandidates'] : [],
             'errors'           => \is_array($scan['errors'] ?? null) ? $scan['errors'] : [],
         ];
+        if ($result['clearCandidates'] === [] && $result['reviewCandidates'] === []) {
+            return $result;
+        }
+        return StaleVariableCleanupHelper::ProtectLegacyListCandidates($result, $this->GetDynamicListMaintenanceData());
     }
 
     /**
@@ -334,14 +338,17 @@ trait VariableMaintenanceHelper
             }
 
             $protected = StaleVariableCleanupHelper::IsProtected($row);
+            $reason = (string) ($row['reason'] ?? '');
             $values[] = [
                 'variable_id' => (int) ($row['variableID'] ?? 0),
                 'variable'    => '#' . (int) ($row['variableID'] ?? 0) . ' ' . (string) ($row['name'] ?? ''),
                 'ident'       => (string) ($row['ident'] ?? ''),
                 'archived'    => $this->Translate(($row['archived'] ?? false) ? 'Yes' : 'No'),
                 'last_update' => $this->FormatLocalStaleVariableTimestamp((int) ($row['lastUpdated'] ?? 0)),
-                'reason'      => (string) ($row['reason'] ?? ''),
-                'protection'  => StaleVariableCleanupHelper::FormatProtection($row),
+                'reason'      => isset($row['listStatus']) ? $this->Translate($reason) : $reason,
+                'protection'  => isset($row['listStatus'])
+                    ? StaleVariableCleanupHelper::FormatProtection($row, $this->Translate('Dynamic list'))
+                    : StaleVariableCleanupHelper::FormatProtection($row),
                 'action'      => $withAction ? ($protected ? $this->Translate('Protected') : $this->Translate('Delete')) : '',
             ];
         }
