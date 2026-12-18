@@ -78,6 +78,8 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## Fixes
 
+- Überlappende MQTT-Listenmeldungen vermischen keine Positionswerte mehr. Nach einem Geräte- oder Topicwechsel bleibt der alte Meldungsstatus ungültig.
+- Bei der amina S verhindert ein fehlgeschlagener Schreibzugriff auf `alarm_active` eine falsche Entwarnung. Das Modul holt ausgefallene Statusaktualisierungen auch nach einem Fehler beim Einrichten der Wiederholung nach.
 - Geräte und Gruppen verwenden Übersetzungen und Metadaten innerhalb eines Aufrufs erneut. Zustandskacheln zeigen pro MQTT-Meldung den Endstand. Alle Variablenupdates und einzelnen Tastenimpulse bleiben erhalten.
 - Der Konfigurator lädt fehlende Listen im Hintergrund. Die klassische Discovery begrenzt die Wartezeit. Die Netzwerkkarte behält beim Aktualisieren des Scanstatus die aktuelle Ansicht.
 - Die Extension 6.12 für Zigbee2MQTT 2.x und 6.10 für 1.x baut Gerätelisten schneller auf. In der 2.x-Variante bleiben Gruppenmerkmale bei zyklischen Geräteobjekten erhalten.

@@ -11,6 +11,46 @@ trait DynamicListHelper
 {
     private const LIST_REPORT = 'DynamicListReport';
 
+    /** Nur für verschachtelte Aufrufe im selben PHP-Kontext. Andere Ausführungen warten am Semaphor. */
+    private ?\SplQueue $pendingListPayloads = null;
+
+    protected function RunListPayload(array $payload, \Closure $process): void
+    {
+        $exposes = \is_array($payload['exposes'] ?? null) ? $payload['exposes'] : null;
+        $context = $this->DynamicListContext($exposes);
+        if (!isset($context[1]) || !$this->ContainsListReport($context[0]->path, $payload)) {
+            $process($payload);
+            return;
+        }
+        $scope = $context[1];
+        $run = function () use ($scope, $exposes, $process, $payload): bool
+        {
+            if ($scope === ($this->DynamicListContext($exposes)[1] ?? null)) {
+                $process($payload);
+            }
+            return true;
+        };
+        if ($this->pendingListPayloads !== null) {
+            $this->pendingListPayloads->enqueue($run);
+            return;
+        }
+        if ($this->WithListPayloadLock($run, 5000) !== null || $scope !== ($this->DynamicListContext($exposes)[1] ?? null)) {
+            return;
+        }
+        // Bei Zeitüberschreitung nur die betroffene Liste verwerfen. Unabhängige Messwerte bleiben erhalten.
+        $this->SendDebug('Dynamic list processing', 'Timeout waiting for payload lock', 0);
+        $this->ClearDynamicListReport();
+        $this->ResetListStatus();
+        $path = $context[0]->path;
+        unset($payload[$path]);
+        if ($path === 'alarms') {
+            unset($payload['alarm_active']);
+        }
+        if ($payload !== []) {
+            $process($payload);
+        }
+    }
+
     /** Auch ein Wechsel zurück zum alten Topic darf den alten Stand nicht wiederherstellen. */
     protected function SynchronizeDynamicListContext(): void
     {
@@ -25,6 +65,8 @@ trait DynamicListHelper
                 && $this->ReadDynamicListReport($context[0], $context[1], $this->lastPayload, $report)['status'] === 'unknown')) {
             $this->ClearDynamicListReport();
             $this->ResetListStatus();
+        } elseif ($this->GetBuffer(self::LIST_STATUS_RECOVERY) !== '') {
+            $this->RetryDynamicListStatus();
         }
     }
 
@@ -83,6 +125,41 @@ trait DynamicListHelper
         return $lists;
     }
 
+    /** Vom Zusammenführen der Payload bis zum letzten Statusereignis darf nur eine Meldung schreiben. */
+    private function WithListPayloadLock(\Closure $operation, int $timeout = 1000): mixed
+    {
+        if ($this->pendingListPayloads !== null) {
+            return null;
+        }
+        $lock = 'Z2M_ListPayload_' . $this->InstanceID;
+        if (!IPS_SemaphoreEnter($lock, $timeout)) {
+            return null;
+        }
+        $this->pendingListPayloads = new \SplQueue();
+        try {
+            $this->pendingListPayloads->enqueue($operation);
+            while (!$this->pendingListPayloads->isEmpty()) {
+                $next = $this->pendingListPayloads->dequeue();
+                try {
+                    $value = $next();
+                    if ($next === $operation) {
+                        $result = $value;
+                    }
+                } catch (\Throwable $error) {
+                    // Bereits empfangene Folgemeldungen verarbeiten und den ursprünglichen Fehler weitergeben.
+                    $failure ??= $error;
+                }
+            }
+            if (isset($failure)) {
+                throw $failure;
+            }
+            return $result ?? null;
+        } finally {
+            $this->pendingListPayloads = null;
+            IPS_SemaphoreLeave($lock);
+        }
+    }
+
     /** @return array{DynamicListDefinition, ?string}|null Definition und Gültigkeitsbereich der MQTT-Liste. */
     private function DynamicListContext(?array $exposes = null): ?array
     {
@@ -127,6 +204,11 @@ trait DynamicListHelper
         }
     }
 
+    private function ContainsListReport(string $path, array $payload): bool
+    {
+        return array_key_exists($path, $payload) || ($path === 'alarms' && array_key_exists('alarm_active', $payload));
+    }
+
     private function StoreDynamicListReport(array $payload, string $rawPayload, bool $retained): ?array
     {
         $context = $this->DynamicListContext();
@@ -135,15 +217,14 @@ trait DynamicListHelper
         }
         [$definition, $scope] = $context;
         $path = $definition->path;
-        $hasList = array_key_exists($path, $payload);
-        if (!$hasList && !($path === 'alarms' && array_key_exists('alarm_active', $payload))) {
+        if (!$this->ContainsListReport($path, $payload)) {
             return null;
         }
         // Ein alter Timer darf den neuen Stand nicht mitten in der Payload-Verarbeitung veröffentlichen.
         $this->SetListStatusRetry(false);
         if ($retained) {
             $report = ['status' => 'unknown'];
-        } elseif (!$hasList) {
+        } elseif (!array_key_exists($path, $payload)) {
             // amina S meldet das Alarmende ohne Liste. Keine alten Details aus LastPayload ergänzen.
             $report = ['status' => 'incomplete'];
         } else {

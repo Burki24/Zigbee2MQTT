@@ -15,6 +15,9 @@ class DynamicListRecordingDevice extends Zigbee2MQTTDevice
     public array $writes = [];
     public bool $failReport = false;
     public ?string $failWrite = null;
+    public ?Closure $beforeWrite = null;
+    public int $markerFailures = 0;
+    public int $timerFailures = 0;
     public ?Closure $afterWrite = null;
     public array $sent = [];
     public bool $legacyExport = false;
@@ -42,25 +45,41 @@ class DynamicListRecordingDevice extends Zigbee2MQTTDevice
 
     protected function getTime(): int
     {
-        return time();
+        return 1760000000;
     }
 
     protected function SetBuffer(string $Name, string $Data): bool
     {
+        if ($Name === 'DynamicListStatusRetry' && $Data === '1' && $this->markerFailures > 0) {
+            $this->markerFailures--;
+            return false;
+        }
         if ($Name === 'DynamicListReport' && $Data !== '' && $this->failReport) {
             throw new RuntimeException('Simulated buffer failure');
         }
         return parent::SetBuffer($Name, $Data);
     }
 
+    protected function SetTimerInterval(string $Ident, int $Milliseconds): bool
+    {
+        if ($Ident === 'DynamicListStatusRetry' && $Milliseconds > 0 && $this->timerFailures > 0) {
+            $this->timerFailures--;
+            return false;
+        }
+        return parent::SetTimerInterval($Ident, $Milliseconds);
+    }
+
     protected function SetValue(string $ident, mixed $value): bool
     {
+        if ($this->beforeWrite !== null) {
+            ($this->beforeWrite)($ident);
+        }
         $this->writes[] = $ident;
         if ($this->failWrite === $ident) {
             return false;
         }
         $result = parent::SetValue($ident, $value);
-        if ($this->afterWrite !== null) {
+        if ($result && $this->afterWrite !== null) {
             ($this->afterWrite)($ident);
         }
         return $result;
@@ -200,13 +219,7 @@ class DynamicListTest extends TestCase
 
     public function testOptionalAlarmStatusDoesNotTreatCachedDetailsAsAnAllClear(): void
     {
-        $this->configure('amina S', [
-            'name'      => 'alarms', 'property' => 'alarms', 'type' => 'list', 'access' => 5,
-            'item_type' => ['type' => 'enum', 'name' => 'alarm', 'access' => 5, 'values' => ['overvoltage']]
-        ], [
-            'name'     => 'alarm_active', 'property' => 'alarm_active', 'type' => 'binary', 'access' => 1,
-            'value_on' => true, 'value_off' => false
-        ]);
+        $this->configureAlarms();
         $this->selectStatus('alarms');
         $status = $this->variable('alarms_report_status');
         $count = $this->variable('alarms_count');
@@ -434,6 +447,218 @@ class DynamicListTest extends TestCase
         $this->assertSame('unknown', GetValue($this->variable('faults_report_status')));
         $this->device->RequestAction('RetryDynamicListStatus', true);
         $this->assertSame(['faults__0', 'faults_count', 'faults_report_status'], $this->device->writes);
+    }
+
+    public function testOverlappingReportsCompleteInOrderIncludingIdenticalUpdates(): void
+    {
+        $this->configure('TS0601_din_1', self::FAULTS);
+        $this->selectStatus('faults');
+        $a = ['surge', 'overload'];
+        $b = array_reverse($a);
+        $events = [];
+        $this->device->afterWrite = function (string $ident) use (&$events): void
+        {
+            if ($ident === 'faults__0' && Fiber::getCurrent() !== null && $events === []) {
+                Fiber::suspend();
+            }
+            if ($ident === 'faults_report_status') {
+                $events[] = [GetValue($this->variable('faults__0')), GetValue($this->variable('faults__1')),
+                    GetValue($this->variable('faults_count')), GetValue($this->variable($ident))];
+            }
+        };
+        $first = new Fiber(fn () => $this->report(['faults' => $a]));
+        $first->start();
+        $this->assertTrue($first->isSuspended());
+        $this->report(['faults' => $b]);
+        $this->report(['faults' => $b]);
+        $first->resume();
+        $this->assertTrue($first->isTerminated());
+        $this->assertSame([$a, $b, $b], array_map(static fn ($row) => array_slice($row, 0, 2), $events));
+        $this->assertSame([2, 2, 2], array_column($events, 2));
+        $this->assertSame(['reported', 'reported', 'reported'], array_column($events, 3));
+        $this->assertSame($b, $this->inputs()['LastPayload']['faults']);
+        $this->assertSame($b[1], GetValue($this->variable('faults__1')));
+    }
+
+    public function testOverlappingReportsPreserveLegacyUpdatesWithoutOptionalStatus(): void
+    {
+        $this->configure('TS0601_din_1', self::FAULTS);
+        $writes = [];
+        $this->device->afterWrite = function (string $ident) use (&$writes): void
+        {
+            $writes[] = [$ident, GetValue($this->variable($ident))];
+            if (count($writes) === 1) {
+                $this->report(['faults' => ['overload', 'surge']]);
+            }
+        };
+        $this->report(['faults' => ['surge', 'overload']]);
+        $this->assertSame([
+            ['faults__0', 'surge'], ['faults__1', 'overload'],
+            ['faults__0', 'overload'], ['faults__1', 'surge']
+        ], $writes);
+    }
+
+    public function testPayloadLockTimeoutRevokesStatusWithoutMixingPositions(): void
+    {
+        $this->configure('TS0601_din_1', self::FAULTS, [
+            'name' => 'power', 'property' => 'power', 'type' => 'numeric', 'access' => 1, 'unit' => 'W'
+        ]);
+        $this->selectStatus('faults');
+        $this->report(['faults' => ['surge']]);
+        $lock = 'Z2M_ListPayload_' . $this->id;
+        $this->assertTrue(IPS_SemaphoreEnter($lock, 0));
+        try {
+            $this->report(['faults' => ['overload'], 'power' => 42]);
+            $this->assertSame(['faults_report_status', 'power'], $this->device->writes);
+            $this->assertEquals(42, GetValue($this->variable('power')));
+            $this->assertSame('unknown', GetValue($this->variable('faults_report_status')));
+            $this->assertSame('surge', GetValue($this->variable('faults__0')));
+        } finally {
+            IPS_SemaphoreLeave($lock);
+        }
+        $this->device->RequestAction('RetryDynamicListStatus', true);
+        $this->assertSame('unknown', GetValue($this->variable('faults_report_status')));
+        $this->report(['faults' => ['overload']]);
+        $this->assertSame('reported', GetValue($this->variable('faults_report_status')));
+        $this->assertSame('overload', GetValue($this->variable('faults__0')));
+    }
+
+    public function testQueuedReportSurvivesEarlierWriteExceptionAndLockIsReleased(): void
+    {
+        $this->configure('TS0601_din_1', self::FAULTS);
+        $this->selectStatus('faults');
+        $this->device->beforeWrite = function (string $ident): void
+        {
+            if ($ident === 'faults__0') {
+                $this->device->beforeWrite = null;
+                $this->report(['faults' => ['overload']]);
+                throw new RuntimeException('Slot failure');
+            }
+        };
+        try {
+            $this->report(['faults' => ['surge']]);
+            $this->fail('The original write exception must remain visible');
+        } catch (RuntimeException $error) {
+            $this->assertSame('Slot failure', $error->getMessage());
+        }
+        $this->assertSame('overload', GetValue($this->variable('faults__0')));
+        $this->assertSame('reported', GetValue($this->variable('faults_report_status')));
+        $this->report(['faults' => []]);
+        $this->assertSame(0, GetValue($this->variable('faults_count')));
+    }
+
+    public function testQueuedReportFromPreviousTopicIsDiscarded(): void
+    {
+        $this->configure('TS0601_din_1', self::FAULTS);
+        $this->selectStatus('faults');
+        $this->device->afterWrite = function (string $ident): void
+        {
+            if ($ident === 'faults__0') {
+                $this->device->afterWrite = null;
+                $this->report(['faults' => ['overload']]);
+                IPS_SetProperty($this->id, 'MQTTTopic', 'other');
+                IPS_ApplyChanges($this->id);
+            }
+        };
+        $this->report(['faults' => ['surge']]);
+        $this->assertSame('surge', GetValue($this->variable('faults__0')));
+        $this->assertSame('unknown', GetValue($this->variable('faults_report_status')));
+    }
+
+    public function testTopicChangeInsideStatusWriteCannotPublishOldCompletion(): void
+    {
+        $this->configure('TS0601_din_1', self::FAULTS);
+        $this->selectStatus('faults');
+        $this->report(['faults' => []]);
+        $events = [];
+        $this->device->beforeWrite = function (string $ident): void
+        {
+            if ($ident === 'faults_report_status') {
+                $this->device->beforeWrite = null;
+                IPS_SetProperty($this->id, 'MQTTTopic', 'other');
+                IPS_ApplyChanges($this->id);
+            }
+        };
+        $this->device->afterWrite = function (string $ident) use (&$events): void
+        {
+            if ($ident === 'faults_report_status') {
+                $events[] = GetValue($this->variable($ident));
+            }
+        };
+        $this->report(['faults' => ['surge']]);
+        $this->device->RequestAction('RetryDynamicListStatus', true);
+        $this->assertSame(['unknown'], $events);
+        $this->assertSame('unknown', GetValue($this->variable('faults_report_status')));
+        $this->assertSame('unknown', $this->device->listState('faults')['status']);
+    }
+
+    public static function retrySetupFailures(): iterable
+    {
+        yield 'marker' => ['markerFailures'];
+        yield 'timer' => ['timerFailures'];
+    }
+
+    #[DataProvider('retrySetupFailures')]
+    public function testRestartRecoversFromRetrySetupFailure(string $failure): void
+    {
+        $this->configure('TS0601_din_1', self::FAULTS);
+        $this->selectStatus('faults');
+        $this->report(['faults' => ['surge']]);
+        $this->device->$failure = 1;
+        $this->device->failWrite = 'faults_report_status';
+        (new ReflectionMethod($this->device, 'SetBuffer'))->invoke($this->device, 'DynamicListReport', '');
+        IPS_ApplyChanges($this->id);
+        $timer = new ReflectionMethod($this->device, 'GetTimerInterval');
+        $this->assertSame(2000, $timer->invoke($this->device, 'DynamicListStatusRetry'));
+        $this->device->failWrite = null;
+        $this->device->writes = [];
+        $this->device->RequestAction('RetryDynamicListStatus', true);
+        $this->device->RequestAction('RetryDynamicListStatus', true);
+        $this->assertSame(['faults_report_status'], $this->device->writes);
+        $this->assertSame('unknown', GetValue($this->variable('faults_report_status')));
+        $this->assertSame(0, $timer->invoke($this->device, 'DynamicListStatusRetry'));
+    }
+
+    #[DataProvider('retrySetupFailures')]
+    public function testPersistentRetrySetupFailureRecoversWithoutReplayingPositions(string $failure): void
+    {
+        $this->configure('TS0601_din_1', self::FAULTS);
+        $this->selectStatus('faults');
+        $this->report(['faults' => []]);
+        $this->device->$failure = 100;
+        $this->device->failWrite = 'faults_count';
+        $this->report(['faults' => ['surge']]);
+        $this->assertSame('unknown', GetValue($this->variable('faults_report_status')));
+        $this->device->failWrite = null;
+        $this->device->writes = [];
+        if ($failure === 'markerFailures') {
+            $this->device->RequestAction('RetryDynamicListStatus', true);
+        } else {
+            IPS_ApplyChanges($this->id);
+        }
+        $this->device->RequestAction('RetryDynamicListStatus', true);
+        $this->assertSame(['faults_count', 'faults_report_status'], $this->device->writes);
+        $this->assertSame('reported', GetValue($this->variable('faults_report_status')));
+        $this->assertSame(1, GetValue($this->variable('faults_count')));
+    }
+
+    public function testAlarmWriteFailureCannotSignalAllClearOrReplayAlarm(): void
+    {
+        $this->configureAlarms();
+        $this->selectStatus('alarms');
+        $this->report(['alarms' => ['overvoltage'], 'alarm_active' => true]);
+        $this->device->failWrite = 'alarm_active';
+        $this->report(['alarms' => [], 'alarm_active' => false]);
+        $this->device->failWrite = null;
+        $this->device->RequestAction('RetryDynamicListStatus', true);
+        $this->assertSame('unknown', GetValue($this->variable('alarms_report_status')));
+        $this->assertTrue(GetValue($this->variable('alarm_active')));
+        $this->assertSame(1, GetValue($this->variable('alarms_count')));
+        $this->assertSame(['alarm_active', 'alarms_report_status'], $this->device->writes);
+        $this->report(['alarm_active' => false, 'alarms' => []]);
+        $this->assertSame(['alarm_active', 'alarms_count', 'alarms_report_status'], $this->device->writes);
+        $this->assertSame('reported', GetValue($this->variable('alarms_report_status')));
+        $this->assertSame(0, GetValue($this->variable('alarms_count')));
     }
 
     public function testPendingRetryCannotCompleteDuringTheNextReport(): void
@@ -1106,6 +1331,17 @@ class DynamicListTest extends TestCase
         $this->assertSame(['unknown', 'unknown'], array_column($scan['reviewCandidates'], 'listStatus'));
         $this->assertSame($scan, StaleVariableCleanupHelper::ProtectLegacyListCandidates($scan, $resolve));
         $this->assertSame([$this->id], $calls);
+    }
+
+    private function configureAlarms(): void
+    {
+        $this->configure('amina S', [
+            'name'      => 'alarms', 'property' => 'alarms', 'type' => 'list', 'access' => 5,
+            'item_type' => ['type' => 'enum', 'name' => 'alarm', 'access' => 5, 'values' => ['overvoltage']]
+        ], [
+            'name'     => 'alarm_active', 'property' => 'alarm_active', 'type' => 'binary', 'access' => 1,
+            'value_on' => true, 'value_off' => false
+        ]);
     }
 
     private function selection(): array

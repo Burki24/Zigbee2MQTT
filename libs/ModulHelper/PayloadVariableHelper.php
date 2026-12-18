@@ -150,7 +150,7 @@ trait PayloadVariableHelper
         }
 
         if (!$this->SetValue($key, $value)) {
-            $this->failedCompositeWrites[] = $key;
+            $this->failedListWrites[] = $key;
         }
         return true;
     }
@@ -255,7 +255,9 @@ trait PayloadVariableHelper
             return false;
         }
 
-        $this->WritePayloadVariable($ident, $variableID, $value);
+        if (!$this->WritePayloadVariable($ident, $variableID, $value) && $ident === 'alarm_active') {
+            $this->failedListWrites[] = $ident;
+        }
         return true;
     }
 
@@ -327,7 +329,9 @@ trait PayloadVariableHelper
         }
 
         $this->synchronizeVariableAction($ident, $variableProps);
-        $this->SetValue($ident, $value);
+        if (!$this->SetValue($ident, $value) && $ident === 'alarm_active') {
+            $this->failedListWrites[] = $ident;
+        }
     }
 
     /**

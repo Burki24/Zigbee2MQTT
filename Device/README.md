@@ -399,7 +399,9 @@ Beispiel für einen Tuya-Zähler. Werte `faults__1` nur aus, wenn `faults_report
 
 Ohne auswertbare Länge bleibt die letzte Anzahl erhalten. Auch der Anfangswert 0 allein ist keine Entwarnung. Bei der amina S bleibt `alarm_active` maßgeblich, wenn die Alarmdetails fehlen. HALO+ setzt die Wetterwarnliste aus Teilmeldungen zusammen. Ihr Status bleibt deshalb auch bei einer leeren Teilliste `incomplete`. Der Meldungsstatus beschreibt die MQTT-Daten. Für die direkte Bestätigung nativer FP400-Zonen gilt weiterhin `native_zones_valid`.
 
-Scheitert das Schreiben einer Listenposition, wartet das Modul auf eine neue Meldung. Bei einem blockierten oder fehlgeschlagenen Schreibzugriff auf die optionalen Statusvariablen versucht es die Aktualisierung nach zwei Sekunden lokal erneut. Solange Symcon den Status nicht schreiben kann, kann der vorherige Wert sichtbar bleiben.
+Das Modul verarbeitet überlappende Listenmeldungen je Gerät nacheinander. Bleibt die Verarbeitung länger als fünf Sekunden blockiert, verwirft das Modul die wartenden Listendaten und setzt den Status auf `unknown`. Unabhängige Messwerte derselben Meldung werden weiter verarbeitet. Wechselt das Gerät oder das MQTT-Topic, verliert die bisherige Meldung ihre Gültigkeit. Ein später gestartetes Skript kann bereits die Werte der nächsten Meldung lesen.
+
+Scheitert das Schreiben einer Listenposition oder von `alarm_active` bei der amina S, setzt das Modul den Meldungsstatus auf `unknown` und wartet auf eine neue Meldung. Die letzte Anzahl bleibt erhalten. Bei einem blockierten oder fehlgeschlagenen Schreibzugriff auf die optionalen Statusvariablen versucht das Modul die Aktualisierung nach zwei Sekunden lokal erneut. Dabei schreibt es die Positionswerte nicht erneut. Lässt sich der Timer nicht starten, prüft das Modul den Status beim nächsten Abgleich der Geräteeinstellungen. Solange Symcon den Status nicht schreiben kann, kann der vorherige Wert sichtbar bleiben.
 
 **Aqara FP400 – Status der nativen Sensorzonen**
 

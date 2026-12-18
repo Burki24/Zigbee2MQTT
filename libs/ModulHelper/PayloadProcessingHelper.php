@@ -13,7 +13,7 @@ trait PayloadProcessingHelper
     private const TIMER_TARGET_VALID = 'timer_mode_target_temp_valid';
 
     /** Nur fehlgeschlagene Schreibversuche des aktuellen Reports, keine bewusst ausgelassenen Variablen. */
-    private array $failedCompositeWrites = [];
+    private array $failedListWrites = [];
 
     /** Nur Einzelgeräte besitzen eine eindeutige IEEE-Zuordnung. */
     protected function AvailabilityScope(): array
@@ -235,6 +235,15 @@ trait PayloadProcessingHelper
      */
     private function processPayload(array $payload, ?string $rawPayload = null, bool $retained = false): void
     {
+        if ($this instanceof \Zigbee2MQTTDevice && $rawPayload !== null && DynamicListDefinition::IsRelevant($payload)) {
+            $this->RunListPayload($payload, fn (array $values) => $this->processSinglePayload($values, $rawPayload, $retained));
+            return;
+        }
+        $this->processSinglePayload($payload, $rawPayload, $retained);
+    }
+
+    private function processSinglePayload(array $payload, ?string $rawPayload, bool $retained): void
+    {
         $this->TraceHelperCall(
             'VariableCatalogHelper',
             'BeginVariableCatalogBatch',
@@ -244,8 +253,8 @@ trait PayloadProcessingHelper
         // Nur Metadaten wiederverwenden. Jede Meldung durchläuft alle regulären Schreibpfade.
         $nested = $this->payloadTile !== null;
         $outerTileUpdates = $this->pendingTileUpdates;
-        $outerFailures = $this->failedCompositeWrites;
-        $this->failedCompositeWrites = [];
+        $outerFailures = $this->failedListWrites;
+        $this->failedListWrites = [];
         $this->pendingTileUpdates = [];
         $this->payloadTile = [];
         $this->payloadVariableIDs = [];
@@ -268,7 +277,7 @@ trait PayloadProcessingHelper
             // Ein verschachtelter Report kann Exposes und Variablen verändert haben.
             $this->payloadTile = $nested ? [] : null;
             $this->pendingTileUpdates = $outerTileUpdates;
-            $this->failedCompositeWrites = $outerFailures;
+            $this->failedListWrites = $outerFailures;
             $this->payloadVariableIDs = $nested ? [] : null;
             $this->payloadKnownVariables = null;
             $this->TraceHelperCall(
@@ -319,7 +328,7 @@ trait PayloadProcessingHelper
             throw $error;
         }
         if ($report !== null) {
-            $this->CompleteDynamicListReport($report, $this->failedCompositeWrites);
+            $this->CompleteDynamicListReport($report, $this->failedListWrites);
         }
     }
 

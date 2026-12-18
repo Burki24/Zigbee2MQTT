@@ -180,6 +180,10 @@ trait VariableRuntimeHelper
      */
     private function SetModuleValue(string $ident, int $variableID, mixed $value): bool
     {
+        if ($this instanceof \Zigbee2MQTTDevice && str_ends_with($ident, '_report_status')
+            && $value !== 'unknown' && !$this->CanPublishListStatus()) {
+            return false;
+        }
         if (\defined('PHPUNIT_TESTSUITE') && \constant('PHPUNIT_TESTSUITE')) {
             \SetValue($variableID, $value);
             return true;

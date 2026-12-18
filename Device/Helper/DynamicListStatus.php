@@ -9,6 +9,7 @@ trait DynamicListStatus
 {
     private const LIST_STATUS_IDS = 'DynamicListStatusIDs';
     private const LIST_STATUS_RETRY = 'DynamicListStatusRetry';
+    private const LIST_STATUS_RECOVERY = 'DynamicListStatusRecovery';
     private const LIST_LABELS = [
         'faults'                  => 'Fault list',
         'alarms'                  => 'Alarm list',
@@ -18,6 +19,7 @@ trait DynamicListStatus
         'gradient'                => 'Color gradient',
         'weather_alerts_interest' => 'Weather alert interests'
     ];
+    private ?array $publishingListReport = null;
 
     protected function GetListStatusIDs(): array
     {
@@ -68,7 +70,7 @@ trait DynamicListStatus
         if (str_starts_with($ident, 'native_zone')) {
             return $this->CreateNativeZoneStatusVariable($ident, $feature);
         }
-        return $this->WithListStatusLock(function () use ($ident): bool
+        $create = function () use ($ident): bool
         {
             // Der gespeicherte Katalog kann noch zu einem anderen Gerät gehören.
             $current = $this->GetOptionalStatusFeatures()[$ident] ?? null;
@@ -77,7 +79,8 @@ trait DynamicListStatus
             }
             $this->RefreshListStatus($this->StoredDynamicListReport(), $ident);
             return true;
-        }) === true;
+        };
+        return $this->WithListPayloadLock(fn () => $this->WithListStatusLock($create)) === true;
     }
 
     /** Der Abschluss folgt allen bisherigen Payload-Schreibvorgängen, auch bei gleicher Meldung. */
@@ -86,7 +89,8 @@ trait DynamicListStatus
         if ($failures !== []) {
             $path = $this->DynamicListContext()[0]->path ?? null;
             foreach ($failures as $ident) {
-                if ($path !== null && str_starts_with($ident, $path . '__')) {
+                if (($path !== null && str_starts_with($ident, $path . '__'))
+                    || ($path === 'alarms' && $ident === 'alarm_active')) {
                     $this->RejectDynamicListReport($report);
                     return;
                 }
@@ -115,6 +119,14 @@ trait DynamicListStatus
         }
         // Auch während einer laufenden Veröffentlichung darf ein Kontextwechsel die Gültigkeit entziehen.
         $this->SetListStatusRetry(!$this->InvalidateListStatuses($ids));
+    }
+
+    /** Letzte Prüfung direkt vor dem Symcon-Schreibzugriff, auch bei verschachteltem ApplyChanges. */
+    protected function CanPublishListStatus(): bool
+    {
+        return $this->publishingListReport === null
+            || ($this->publishingListReport === $this->StoredDynamicListReport()
+                && $this->publishingListReport['scope'] === ($this->DynamicListContext()[1] ?? null));
     }
 
     private function InvalidateListStatuses(array $ids): bool
@@ -190,11 +202,14 @@ trait DynamicListStatus
 
     private function RetryDynamicListStatus(): void
     {
-        if ($this->GetBuffer(self::LIST_STATUS_RETRY) === '') {
-            $this->SetTimerInterval(self::LIST_STATUS_RETRY, 0);
-            return;
-        }
-        $this->UpdateListStatus(null);
+        $this->WithListPayloadLock(function (): void
+        {
+            if (!$this->ListStatusRetryPending()) {
+                $this->TryListStatusOperation('stop timer', fn () => $this->SetTimerInterval(self::LIST_STATUS_RETRY, 0));
+                return;
+            }
+            $this->UpdateListStatus(null);
+        });
     }
 
     /** Nur die Absicht zur Wiederholung merken. Der aktuelle Kontext entscheidet über den Inhalt. */
@@ -204,7 +219,7 @@ trait DynamicListStatus
             $done = $this->WithListStatusLock(function () use ($report): bool
             {
                 $current = $this->StoredDynamicListReport();
-                if (($report === null && $this->GetBuffer(self::LIST_STATUS_RETRY) === '')
+                if (($report === null && !$this->ListStatusRetryPending())
                     || ($report !== null && $report !== $current)) {
                     return true;
                 }
@@ -221,16 +236,40 @@ trait DynamicListStatus
         }
     }
 
+    private function ListStatusRetryPending(): bool
+    {
+        return $this->GetBuffer(self::LIST_STATUS_RETRY) !== '' || $this->GetBuffer(self::LIST_STATUS_RECOVERY) !== '';
+    }
+
+    private function TryListStatusOperation(string $name, \Closure $operation): bool
+    {
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            try {
+                if ($operation()) {
+                    return true;
+                }
+                $this->SendDebug('List status ' . $name, 'Failed', 0);
+            } catch (\Throwable $error) {
+                $this->SendDebug('List status ' . $name, $error::class, 0);
+            }
+        }
+        return false;
+    }
+
     private function SetListStatusRetry(bool $retry): void
     {
-        try {
-            if (!$retry && $this->GetBuffer(self::LIST_STATUS_RETRY) === '') {
-                return;
-            }
-            $this->SetBuffer(self::LIST_STATUS_RETRY, $retry ? '1' : '');
-            $this->SetTimerInterval(self::LIST_STATUS_RETRY, $retry ? 2000 : 0);
-        } catch (\Throwable $error) {
-            $this->SendDebug('List status timer', $error::class, 0);
+        if (!$retry && !$this->ListStatusRetryPending()) {
+            return;
+        }
+        $marked = $this->TryListStatusOperation('marker', fn () => $this->SetBuffer(self::LIST_STATUS_RETRY, $retry ? '1' : ''));
+        $scheduled = $this->TryListStatusOperation('timer', fn () => $this->SetTimerInterval(self::LIST_STATUS_RETRY, $retry ? 2000 : 0));
+        // Auch bei ausgefallenem Timer beim nächsten Kontextabgleich nachholen. Keine Payload wiederholen.
+        $recovery = $retry && (!$marked || !$scheduled);
+        if ($recovery || $this->GetBuffer(self::LIST_STATUS_RECOVERY) !== '') {
+            $this->TryListStatusOperation('recovery', fn () => $this->SetBuffer(self::LIST_STATUS_RECOVERY, $recovery ? '1' : ''));
+        }
+        if ($recovery) {
+            $this->InvalidateListStatuses($this->GetListStatusIDs());
         }
     }
 
@@ -249,13 +288,21 @@ trait DynamicListStatus
         if ($report !== $this->StoredDynamicListReport()) {
             return;
         }
-        if ($initialize !== $count || !$success || $this->GetBuffer(self::LIST_STATUS_RETRY) !== '') {
+        if ($initialize !== $count || !$success || $this->ListStatusRetryPending()) {
             $value = $success ? ($state['status'] ?? 'unknown') : 'unknown';
             $force = $initialize === $status || ($initialize === null && $report !== []);
-            $success = $this->WriteOptionalStatusValue($ids, $status, $value, $force) && $success;
+            $this->publishingListReport = $report ?: null;
+            try {
+                $success = $this->WriteOptionalStatusValue($ids, $status, $value, $force) && $success;
+            } finally {
+                $this->publishingListReport = null;
+            }
         }
         if ($report === $this->StoredDynamicListReport()) {
             $this->SetListStatusRetry(!$success);
+        } else {
+            // Ein Wechsel während des Kernelaufrufs kann erst nach dessen Rückkehr korrigiert werden.
+            $this->ResetListStatus();
         }
     }
 }

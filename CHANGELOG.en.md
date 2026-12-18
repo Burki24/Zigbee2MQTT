@@ -77,6 +77,8 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## Fixes
 
+- Overlapping MQTT list reports no longer mix positional values. A device or topic change keeps the previous report invalid.
+- A failed `alarm_active` write on the amina S no longer signals a false all-clear. The module also recovers missed status updates when retry setup fails.
 - Devices and groups reuse translations and metadata within a single call. State tiles display the final state of each MQTT report. Variable writes and individual button presses are preserved.
 - The configurator requests missing lists in the background. Classic discovery limits the time spent waiting for messages. The network map retains the current view during scan status updates.
 - Extensions 6.12 for Zigbee2MQTT 2.x and 6.10 for 1.x build device lists faster. The 2.x extension preserves group features for circular device objects.

@@ -200,7 +200,9 @@ For example, on a Tuya meter read `faults__1` only when `faults_report_status` i
 
 The count keeps its previous value when no usable length is available. The initial 0 alone cannot establish that all faults have cleared. On the amina S, use `alarm_active` when alarm details are missing. HALO+ combines partial weather alert reports, so even an empty partial list remains `incomplete`. Report status describes MQTT data. Direct confirmation of native FP400 zones still uses `native_zones_valid`.
 
-If a positional write fails, the module waits for a new report. If an optional status write is blocked or fails, the module retries locally after two seconds. The previous status may remain visible while Symcon cannot write the variable.
+The module processes overlapping list reports one at a time for each device. If processing stays blocked for more than five seconds, the module discards the waiting list data and sets the status to `unknown`. It still processes unrelated readings from the same message. A device or MQTT topic change invalidates the previous report. A script that starts later may already see values from the next report.
+
+If a positional write or an `alarm_active` write on the amina S fails, the module sets the report status to `unknown` and waits for a new report. The previous count stays in place. If an optional status write is blocked or fails, the module retries locally after two seconds without rewriting the positions. If the timer cannot start, the module checks the status the next time it synchronizes the device settings. The previous status may remain visible while Symcon cannot write the variable.
 
 **Aqara FP400 native zone status**
 
