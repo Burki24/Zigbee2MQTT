@@ -20,10 +20,16 @@ final class StaleVariableCleanupHelper
     private const GROUP_MODULE_ID = '{11BF3773-E940-469B-9DD7-FB9ACD7199A2}';
     private const ARCHIVE_MODULE_ID = '{43192F0B-135B-4CE7-A0A7-1475603F3060}';
     private const SKIP_COMPOSITES = ['device', 'endpoints', 'options'];
-    private const NATIVE_ZONE_FIELD = '/^native_zones__([0-7])__(.+)$/D';
+    private const LIST_FIELD = '/^(?|(native_zones)__([0-7])__(.+)|'
+        . '(faults|alarms|gradient|weather_alerts_interest)__(0|[1-9][0-9]*)|'
+        . '(targets|mmwave_targets|schedule)__(0|[1-9][0-9]*)__(.+))$/D';
     private const LIST_REASONS = [
         'absent'        => 'List position no longer present',
+        'not_reported'  => 'Position missing from last list report',
         'field_missing' => 'Field missing at this list position',
+        'incomplete'    => 'Incomplete list report',
+        'conflicting'   => 'Conflicting list data',
+        'invalid'       => 'Invalid list report',
         'unknown'       => 'List position unconfirmed',
     ];
     private const ALWAYS_KEEP_IDENTS = [
@@ -101,7 +107,7 @@ final class StaleVariableCleanupHelper
                 }
 
                 [$expected, $capabilities] = self::BuildExpected($debugData);
-                $lists = $debugData['DynamicLists'] ?? (($debugData['Model'] ?? '') === 'FP400' ? ['native_zones' => []] : []);
+                $lists = self::MaintenanceLists($debugData);
                 $hasExposeData = \is_array($debugData['Exposes'] ?? null) && $debugData['Exposes'] !== [];
                 $hasPayloadData = \is_array($debugData['LastPayload'] ?? null) && $debugData['LastPayload'] !== [];
 
@@ -191,15 +197,39 @@ final class StaleVariableCleanupHelper
         ];
     }
 
-    /** Auch gespeicherte Ergebnisse älterer Versionen dürfen keine Listenfelder zum Löschen anbieten. */
-    public static function ProtectLegacyListCandidates(array $scan, array $lists): array
+    /** Lokale Daten für alte Suchläufe und ausstehende Löschbestätigungen. Bei Lesefehlern bleibt der Schutz aktiv. */
+    public static function ReadProtectedLists(int $instanceID): ?array
     {
-        if (!isset($lists['native_zones'])) {
+        try {
+            $data = Z2M_GetVariableMaintenanceInputs($instanceID);
+            return isset($data['Exposes']) ? self::MaintenanceLists($data) : null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * Auch alte Suchläufe dürfen keine Listenfelder zum Löschen anbieten.
+     * Die Bridge ermittelt die geschützten Pfade nur für betroffene Besitzer.
+     *
+     * @param array|\Closure(int):?array $lists Lokale Pfade oder Abfrage je Instanz. Bei Lesefehlern schützt null alle passenden Felder.
+     */
+    public static function ProtectLegacyListCandidates(array $scan, array|\Closure $lists): array
+    {
+        if ($lists === []) {
             return $scan;
         }
+        $byOwner = [];
         foreach (['reviewCandidates', 'clearCandidates'] as $group) {
             foreach ($scan[$group] as $key => $row) {
-                if (isset($row['listStatus']) || !preg_match(self::NATIVE_ZONE_FIELD, (string) ($row['ident'] ?? ''))) {
+                if (isset($row['listStatus']) || !preg_match(self::LIST_FIELD, (string) ($row['ident'] ?? ''), $match)) {
+                    continue;
+                }
+                $owner = (int) ($row['instanceID'] ?? 0);
+                if (!array_key_exists($owner, $byOwner)) {
+                    $byOwner[$owner] = $lists instanceof \Closure ? $lists($owner) : $lists;
+                }
+                if ($byOwner[$owner] !== null && !isset($byOwner[$owner][$match[1]])) {
                     continue;
                 }
                 unset($scan[$group][$key]);
@@ -354,38 +384,73 @@ final class StaleVariableCleanupHelper
         return isset($row['listStatus']) || (bool) ($row['archived'] ?? false) || !empty($row['references']);
     }
 
-    /** Der Index ist eine MQTT-Position und keine Zonen-ID. */
+    /** Alte Debugexporte liefern Modell und Exposes, aber keine belastbare Listenmeldung. */
+    private static function MaintenanceLists(array $data): array
+    {
+        if (isset($data['DynamicLists'])) {
+            return $data['DynamicLists'];
+        }
+        $model = $data['Model'] ?? '';
+        if (!\is_string($model) || $model === '') {
+            return [];
+        }
+        require_once dirname(__DIR__, 2) . '/Device/Helper/DynamicListDefinition.php';
+        $lists = $model === 'FP400' ? ['native_zones' => []] : [];
+        $definition = \Zigbee2MQTT\DynamicListDefinition::Resolve($model, (array) ($data['Exposes'] ?? []));
+        if ($definition !== null) {
+            $lists[$definition->path] = [];
+        }
+        return $lists;
+    }
+
+    /** Nur direkt bestätigte native Zonen belegen, dass eine Position am Gerät entfallen ist. */
     private static function ListStatus(array $lists, string $ident, bool $inPayload): ?string
     {
-        if (!isset($lists['native_zones']) || !preg_match(self::NATIVE_ZONE_FIELD, $ident, $match)) {
+        if ($lists === [] || !preg_match(self::LIST_FIELD, $ident, $match) || !isset($lists[$match[1]])) {
             return null;
         }
-        $list = $lists['native_zones'];
-        $index = (int) $match[1];
-        if (!isset($list['count'])) {
+        [, $path, $position] = $match;
+        $list = $lists[$path];
+        $index = (int) $position;
+        $field = $match[3] ?? null;
+        if ($path === 'native_zones') {
+            if (!isset($list['count'])) {
+                return 'unknown';
+            }
+            if ($index >= $list['count']) {
+                return 'absent';
+            }
+        } else {
+            $status = $list['status'] ?? 'unknown';
+            // Bei Alarmen und Wetterwarnungen kann die gesamte Liste nur teilweise bekannt sein.
+            if ($status !== 'reported' && !($status === 'incomplete' && $field !== null)) {
+                return \in_array($status, ['incomplete', 'conflicting', 'invalid'], true) ? $status : 'unknown';
+            }
+            $count = $list['reportedCount'] ?? null;
+            if (!\is_int($count) || $count < 0 || !\is_array($list['fields'] ?? null) || \count($list['fields']) !== $count) {
+                return 'unknown';
+            }
+            if ($index >= $count) {
+                return 'not_reported';
+            }
+            if ($field === null) {
+                return $inPayload ? 'current' : 'unknown';
+            }
+        }
+        if (!\is_array($list['fields'][$index] ?? null)) {
             return 'unknown';
         }
-        if ($index >= $list['count']) {
-            return 'absent';
-        }
-        if (!isset($list['fields'][$index])) {
-            return 'unknown';
-        }
-        return $inPayload && \in_array($match[2], $list['fields'][$index], true) ? 'current' : 'field_missing';
+        return $inPayload && \in_array($field, $list['fields'][$index], true) ? 'current' : 'field_missing';
     }
 
     /** Alte Löschbestätigungen anhand des aktuellen Objekts prüfen, auch ohne gespeicherten Listenstatus. */
     private static function IsProtectedListField(int $instanceID, string $ident): bool
     {
-        if (!preg_match(self::NATIVE_ZONE_FIELD, $ident)) {
+        if (!preg_match(self::LIST_FIELD, $ident, $match)) {
             return false;
         }
-        try {
-            $data = Z2M_GetVariableMaintenanceInputs($instanceID);
-            return !isset($data['Exposes']) || isset($data['DynamicLists']['native_zones']);
-        } catch (\Throwable) {
-            return true;
-        }
+        $lists = self::ReadProtectedLists($instanceID);
+        return $lists === null || isset($lists[$match[1]]);
     }
 
     /**

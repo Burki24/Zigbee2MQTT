@@ -1202,6 +1202,19 @@ class FP400ZoneEditorTest extends TestCase
         $this->assertSame(1, $lists['targets']['reportedCount']);
         $this->assertArrayNotHasKey('count', $lists['targets']);
         $this->assertSame([], $this->gateway->publications);
+
+        $this->publishReport(['targets' => []]);
+        $this->confirmList([]);
+        $this->gateway->publications = [];
+        $this->device->writes = [];
+        $scan = StaleVariableCleanupHelper::ScanInstance($this->deviceID);
+        $this->assertSame([], $scan['errors']);
+        $this->assertSame([], $scan['clearCandidates']);
+        $statuses = array_column($scan['reviewCandidates'], 'listStatus', 'ident');
+        $this->assertSame('absent', $statuses['native_zones__0__enabled']);
+        $this->assertSame('not_reported', $statuses['targets__0__id']);
+        $this->assertSame([], $this->device->writes);
+        $this->assertSame([], $this->gateway->publications);
     }
 
     public function testDynamicListConflictingCacheCannotReconfirmAPreviousRevision(): void

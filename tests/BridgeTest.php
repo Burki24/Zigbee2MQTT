@@ -779,6 +779,41 @@ class BridgeTest extends TestCase
         $this->assertSame($expected, $method->invoke($bridge));
     }
 
+    public function testCachedBridgeListResultsRespectTheDeviceDefinitionAndKeepGroupCandidates(): void
+    {
+        $gateway = IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID);
+        $bridgeID = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
+        IPS_SetProperty($bridgeID, 'MQTTBaseTopic', 'lab');
+        IPS_ApplyChanges($bridgeID);
+        IPS_ConnectInstance($bridgeID, $gateway);
+        $bridge = IPS\InstanceManager::getInstanceInterface($bridgeID);
+        $owner = $this->createConfiguredVariableMaintenanceInstance(self::DEVICE_MODULE_ID, 'lab', 'Sensor', $gateway);
+        $group = $this->createConfiguredVariableMaintenanceInstance(self::GROUP_MODULE_ID, 'lab', 'Group', $gateway);
+        $device = IPS\InstanceManager::getInstanceInterface($owner);
+        (new ReflectionMethod($device, 'WriteAttributeString'))->invoke($device, 'Model', 'TS0601_din_1');
+        $device->BUFFER_MQTT_SUSPENDED = false;
+        $device->ReceiveData(json_encode(['Topic' => 'lab/Sensor', 'Payload' => bin2hex(json_encode([
+            'exposes' => [[
+                'name'      => 'faults', 'property' => 'faults', 'type' => 'list', 'access' => 1,
+                'item_type' => ['type' => 'enum', 'name' => 'fault', 'access' => 1, 'values' => ['surge']]
+            ]],
+            'faults' => []
+        ]))]));
+        $legacy = ['instanceCount' => 2];
+        foreach ([$owner, $group] as $id) {
+            $variable = $this->createCustomProfileTestVariable($id, 'faults__0', 'Fault');
+            $legacy['clearCandidates'][] = ['ident' => 'faults__0', 'instanceID' => $id, 'variableID' => $variable];
+        }
+        (new ReflectionMethod($bridge, 'WriteAttributeArray'))->invoke($bridge, 'StaleVariableScan', $legacy);
+        $form = json_decode($bridge->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
+        $rows = array_column($this->findFormField($form, 'StaleVariableInstanceSummary')['values'], null, 'instance_id');
+        $this->assertSame(0, $rows[$owner]['clear_count']);
+        $this->assertSame(1, $rows[$owner]['review_count']);
+        $this->assertSame(1, $rows[$group]['clear_count']);
+        $this->assertSame(0, $rows[$group]['review_count']);
+        $this->assertStringContainsString('clear candidates: 1, review candidates: 1', $this->findFormField($form, 'StaleVariableStatus')['caption']);
+    }
+
     public function testMaintenanceRefreshesReferencesAndPreservesArchiveProtection(): void
     {
         $gateway = IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID);

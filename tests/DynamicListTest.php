@@ -14,6 +14,23 @@ class DynamicListRecordingDevice extends Zigbee2MQTTDevice
 {
     public array $writes = [];
     public bool $failReport = false;
+    public bool $legacyExport = false;
+
+    public function GetVariableMaintenanceData(): array
+    {
+        return $this->legacyExport ? [] : parent::GetVariableMaintenanceData();
+    }
+
+    public function UIExportDebugData(): string
+    {
+        if (!$this->legacyExport) {
+            return parent::UIExportDebugData();
+        }
+        $data = parent::GetVariableMaintenanceData();
+        unset($data['DynamicLists']);
+        $data['Model'] = $this->ReadAttributeString('Model');
+        return 'data:application/json;base64,' . base64_encode(json_encode($data, JSON_THROW_ON_ERROR));
+    }
 
     public function listState(string $path): ?array
     {
@@ -138,6 +155,7 @@ class DynamicListTest extends TestCase
         $this->assertArrayNotHasKey('alarms', $this->inputs()['LatestPayload']);
         $this->assertSame(['overvoltage'], $this->inputs()['LastPayload']['alarms']);
         $this->assertSame('overvoltage', GetValue($detail));
+        $this->assertSame(['alarms__0' => 'incomplete'], $this->reviewStatuses());
 
         // Ein erneut mitgelieferter Detailwert darf den Alarmstatus nicht einschalten.
         $this->report(['alarm_active' => false, 'alarms' => ['overvoltage']]);
@@ -146,12 +164,14 @@ class DynamicListTest extends TestCase
         $this->assertSame(['alarm_active', 'alarms__0'], $this->device->writes);
         $this->assertSame('conflicting', $this->device->listState('alarms')['status']);
         $this->assertFalse($this->device->listState('alarms')['valid']);
+        $this->assertSame(['alarms__0' => 'conflicting'], $this->reviewStatuses());
         $this->report(['alarms' => ['overvoltage']]);
         $this->assertSame('incomplete', $this->device->listState('alarms')['status']);
         $this->report(['alarms' => [], 'alarm_active' => true]);
         $this->assertSame('conflicting', $this->device->listState('alarms')['status']);
         $this->report(['alarms' => [], 'alarm_active' => false]);
         $this->assertSame('reported', $this->device->listState('alarms')['status']);
+        $this->assertSame(['alarms__0' => 'not_reported'], $this->reviewStatuses());
     }
 
     public function testInovelliTargetsFollowPositionsAndStopWritingOmittedCoordinates(): void
@@ -197,12 +217,14 @@ class DynamicListTest extends TestCase
         $this->assertSame([['id' => 3, 'fields' => ['id', 'x', 'y']]], $state['mqttSlots']);
         $this->assertNotContains('targets__0__zone', $this->device->writes);
         $this->assertSame('2', GetValue($slot));
+        $this->assertSame(['targets__0__zone' => 'field_missing'], $this->reviewStatuses());
 
         $this->report(['targets' => [$newTarget + ['zone' => 0]]]);
         $this->assertSame($slot, $this->variable('targets__0__zone'));
         $this->assertSame('0', GetValue($slot));
         $this->assertSame('reported', $this->device->listState('targets')['status']);
         $this->assertContains('targets__0__zone', $this->device->writes);
+        $this->assertSame([], $this->reviewStatuses());
     }
 
     public function testFeederScheduleDistinguishesMissingNullAndRestoredFields(): void
@@ -223,11 +245,16 @@ class DynamicListTest extends TestCase
             $this->assertSame(['schedule__0__days', 'schedule__0__hour', 'schedule__0__minute'], $this->device->writes);
             $this->assertSame('2', GetValue($size));
             $this->assertSame('18', GetValue($later));
+            $statuses = $this->reviewStatuses();
+            $this->assertCount(5, $statuses);
+            $this->assertSame('field_missing', $statuses['schedule__0__size']);
+            $this->assertSame('not_reported', $statuses['schedule__1__hour']);
         }
         $this->report(['schedule' => [$evening, $morning]]);
         $this->assertSame('1', GetValue($size));
         $this->assertSame('8', GetValue($later));
         $this->assertSame([0, 1], $this->device->listState('schedule')['ids']);
+        $this->assertSame([], $this->reviewStatuses());
     }
 
     public function testHueGradientPreservesOrderDuplicatesAndRepeatedUpdates(): void
@@ -253,6 +280,7 @@ class DynamicListTest extends TestCase
         $this->assertSame($colors, $this->inputs()['LastPayload']['gradient']);
         $this->assertSame(2, $this->device->listState('gradient')['count']);
         $this->assertNotContains('gradient__0', $this->device->writes);
+        $this->assertSame(['gradient__2' => 'not_reported'], $this->reviewStatuses());
         foreach ([[], ['red'], array_fill(0, 10, '#FF0000')] as $invalid) {
             $this->report(['gradient' => $invalid]);
             $this->assertSame('invalid', $this->device->listState('gradient')['status']);
@@ -325,6 +353,7 @@ class DynamicListTest extends TestCase
         $this->assertSame('TOR', GetValue($slot));
         $this->assertSame('SVR', $this->inputs()['LastPayload']['current_weather_alert']);
         $this->assertSame('incomplete', $this->device->listState('weather_alerts_interest')['status']);
+        $this->assertSame(['weather_alerts_interest__0' => 'incomplete', 'weather_alerts_interest__1' => 'incomplete'], $this->reviewStatuses());
     }
 
     public function testSberObjectWithListExposeKeepsNamedFields(): void
@@ -389,6 +418,9 @@ class DynamicListTest extends TestCase
         $this->assertSame([$this->id], $rows[$referenced]['references']);
         $this->assertTrue($rows[$logged]['protected']);
         $this->assertTrue($rows[$referenced]['protected']);
+        $this->assertSame([], $scan['clearCandidates']);
+        $this->assertSame('not_reported', $rows[$logged]['listStatus']);
+        $this->assertStringContainsString('Dynamic list', $rows[$referenced]['protection']);
         $result = StaleVariableCleanupHelper::DeleteSelected($scan, [$logged, $referenced]);
         $this->assertSame([], $result['deleted']);
         $this->assertEqualsCanonicalizing([$logged, $referenced], array_column($result['skipped'], 'variableID'));
@@ -569,11 +601,150 @@ class DynamicListTest extends TestCase
         $this->assertFalse($this->device->listState('mmwave_targets')['valid']);
     }
 
-    /** 7.2 prüft die betroffenen Felder unabhängig von der Umstufung in geschützte Prüfzeilen in 7.4. */
-    private function missingFields(): array
+    public function testFaultMaintenanceKeepsOnlyMissingSlotsInProtectedReview(): void
+    {
+        $this->configure('TS0601_din_1', self::FAULTS);
+        $this->report(['faults' => ['surge', 'overload']]);
+        $this->assertSame([], $this->reviewStatuses());
+        $this->report(['faults' => ['overload']]);
+        $this->assertSame(['faults__1' => 'not_reported'], $this->reviewStatuses());
+        $this->report(['faults' => []]);
+        $this->assertSame(['faults__0' => 'not_reported', 'faults__1' => 'not_reported'], $this->reviewStatuses());
+        $this->assertSame([], $this->device->writes);
+        $this->device->RequestAction('ScanLocalStaleVariables', true);
+        $read = new ReflectionMethod($this->device, 'ReadLocalStaleVariableScan');
+        $cached = $read->invoke($this->device);
+        $this->assertSame([], $cached['clearCandidates']);
+        $this->assertSame(['not_reported', 'not_reported'], array_column($cached['reviewCandidates'], 'listStatus'));
+        $this->report(['faults' => ['overload', 'surge']]);
+        $this->assertSame([], $this->reviewStatuses());
+        $this->device->RequestAction('ScanLocalStaleVariables', true);
+        $this->assertSame([], $read->invoke($this->device)['reviewCandidates']);
+        $this->assertSame(['faults__0', 'faults__1'], $this->device->writes);
+    }
+
+    public function testUncertainFaultReportsRemainProtectedEvenWithCachedPayload(): void
+    {
+        $this->configure('SPM01', self::FAULTS);
+        $this->report(['faults' => ['surge']]);
+        $this->report(['faults' => ['surge']], true);
+        $this->assertSame(['faults__0' => 'unknown'], $this->reviewStatuses());
+        $this->report(['faults' => null]);
+        $this->assertSame(['faults__0' => 'invalid'], $this->reviewStatuses());
+        $this->report(['faults' => ['surge']]);
+        (new ReflectionMethod($this->device, 'SetBuffer'))->invoke($this->device, 'DynamicListReport', '');
+        $this->assertSame(['faults__0' => 'unknown'], $this->reviewStatuses());
+        IPS_SetProperty($this->id, 'MQTTTopic', '');
+        IPS_ApplyChanges($this->id);
+        $this->assertSame(['faults__0' => 'unknown'], $this->reviewStatuses());
+    }
+
+    public function testLegacyMaintenanceAndPendingDeletionCannotRemoveDynamicListSlots(): void
+    {
+        $this->configure('TS0601_din_1', self::FAULTS);
+        $this->report(['faults' => ['surge', 'overload']]);
+        $this->report(['faults' => ['surge']]);
+        $first = $this->variable('faults__0');
+        $second = $this->variable('faults__1');
+        $candidate = ['instanceID' => $this->id, 'variableID' => $second, 'ident' => 'faults__1'];
+        $legacy = [
+            'clearCandidates'  => [$candidate],
+            'reviewCandidates' => [['instanceID' => $this->id, 'variableID' => $first, 'ident' => 'faults__0']]
+        ];
+        $write = new ReflectionMethod($this->device, 'WriteAttributeArray');
+        $write->invoke($this->device, 'LocalStaleVariableScan', $legacy);
+        $write->invoke($this->device, 'PendingLocalStaleVariableDelete', $candidate);
+        $read = new ReflectionMethod($this->device, 'ReadLocalStaleVariableScan');
+        $cached = $read->invoke($this->device);
+        $this->assertSame([], $cached['clearCandidates']);
+        $this->assertSame(['unknown', 'unknown'], array_column($cached['reviewCandidates'], 'listStatus'));
+        $this->assertSame($cached, $read->invoke($this->device));
+        $this->assertFalse((new ReflectionMethod($this->device, 'RequestDeleteLocalStaleVariableFromForm'))->invoke($this->device, $second));
+        $this->assertFalse((new ReflectionMethod($this->device, 'ConfirmPendingLocalStaleVariableDelete'))->invoke($this->device));
+        $legacy['clearCandidates'][0]['ident'] = 'obsolete';
+        $this->report(['faults' => []]);
+        foreach ([$legacy, $this->scanBoth()] as $scan) {
+            $result = StaleVariableCleanupHelper::DeleteSelected($scan, [$first, $second], [
+                'protectArchivedVariables' => false, 'protectReferencedVariables' => false
+            ]);
+            $this->assertSame([], $result['deleted']);
+            $this->assertSame(['Dynamic list fields cannot be deleted here.'], array_unique(array_column($result['skipped'], 'reason')));
+        }
+        $this->assertSame('overload', GetValue($second));
+        $this->assertSame('surge', GetValue($first));
+    }
+
+    public function testMaintenanceMatchesOnlyNumericListPositionsOfTheExpectedShape(): void
+    {
+        $this->configure('TS0601_din_1', self::FAULTS);
+        $this->report(['faults' => []]);
+        $others = ['faults__name', 'faults__01', 'faults__0__value', 'faults__1_extra', 'alarms__0', 'targets__0__zone'];
+        foreach (array_merge($others, ['faults__10']) as $ident) {
+            $id = IPS_CreateVariable(VARIABLETYPE_STRING);
+            IPS_SetParent($id, $this->id);
+            IPS_SetIdent($id, $ident);
+        }
+        $scan = $this->scanBoth();
+        $this->assertEqualsCanonicalizing($others, array_column($scan['clearCandidates'], 'ident'));
+        $this->assertSame(['faults__10'], array_column($scan['reviewCandidates'], 'ident'));
+        $rows = (new ReflectionMethod($this->device, 'BuildLocalStaleVariableCandidateFormValues'))
+            ->invoke($this->device, $scan['reviewCandidates'], false);
+        $this->assertSame('', $rows[0]['action']);
+        $this->assertSame('Position missing from last list report', $rows[0]['reason']);
+        $this->assertSame('Dynamic list', $rows[0]['protection']);
+    }
+
+    public function testLegacyDebugExportCanProtectButCannotConfirmListPositions(): void
+    {
+        $this->configure('TS0601_din_1', self::FAULTS);
+        $this->report(['faults' => ['overload', 'surge']]);
+        $this->report(['faults' => ['surge']]);
+        $this->device->legacyExport = true;
+        $scan = StaleVariableCleanupHelper::ScanInstance($this->id);
+        $this->assertSame([], $scan['errors']);
+        $this->assertSame([], array_column($scan['clearCandidates'], 'ident'));
+        $this->assertSame(['unknown', 'unknown'], array_column($scan['reviewCandidates'], 'listStatus'));
+        $this->configure('UnrelatedModel', self::FAULTS);
+        $scan = StaleVariableCleanupHelper::ScanInstance($this->id);
+        $this->assertSame(['faults__1'], array_column($scan['clearCandidates'], 'ident'));
+    }
+
+    public function testLegacyMaintenanceProtectsListFieldsOnReadFailureAndResolvesEachOwnerOnce(): void
+    {
+        $candidate = ['instanceID' => $this->id, 'ident' => 'faults__0'];
+        $legacy = [
+            'clearCandidates'  => [$candidate, ['instanceID' => $this->id + 1, 'ident' => 'ordinary']],
+            'reviewCandidates' => [['instanceID' => $this->id, 'ident' => 'faults__1']]
+        ];
+        $calls = [];
+        $resolve = static function (int $id) use (&$calls): ?array
+        {
+            $calls[] = $id;
+            return null;
+        };
+        $scan = StaleVariableCleanupHelper::ProtectLegacyListCandidates($legacy, $resolve);
+        $this->assertSame(['ordinary'], array_column($scan['clearCandidates'], 'ident'));
+        $this->assertSame(['unknown', 'unknown'], array_column($scan['reviewCandidates'], 'listStatus'));
+        $this->assertSame($scan, StaleVariableCleanupHelper::ProtectLegacyListCandidates($scan, $resolve));
+        $this->assertSame([$this->id], $calls);
+    }
+
+    private function reviewStatuses(): array
     {
         $scan = $this->scanBoth(['showPayloadOnlyReview' => false]);
-        return array_column(array_merge($scan['clearCandidates'], $scan['reviewCandidates']), 'ident');
+        $this->assertSame([], array_column($scan['clearCandidates'], 'ident'));
+        $statuses = [];
+        foreach ($scan['reviewCandidates'] as $row) {
+            $this->assertTrue($row['protected']);
+            $statuses[$row['ident']] = $row['listStatus'];
+        }
+        ksort($statuses);
+        return $statuses;
+    }
+
+    private function missingFields(): array
+    {
+        return array_keys($this->reviewStatuses());
     }
 
     private function scanBoth(array $options = []): array

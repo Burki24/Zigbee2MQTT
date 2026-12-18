@@ -47,7 +47,7 @@ trait DynamicListHelper
             return $native;
         }
         $context = $this->DynamicListContext();
-        if ($context === null || $context[0]->path !== $path) {
+        if (!isset($context[1]) || $context[0]->path !== $path) {
             return null;
         }
         return $this->ReadDynamicListReport($context[0], $context[1], $this->lastPayload);
@@ -60,7 +60,7 @@ trait DynamicListHelper
         $context = $this->DynamicListContext($exposes);
         if ($context !== null) {
             [$definition, $scope] = $context;
-            if ($payload === null) {
+            if ($payload === null || $scope === null) {
                 return $lists + [$definition->path => []];
             }
             $state = $this->ReadDynamicListReport($definition, $scope, $payload);
@@ -73,7 +73,7 @@ trait DynamicListHelper
         return $lists;
     }
 
-    /** @return array{DynamicListDefinition, string}|null Definition und Gültigkeitsbereich der MQTT-Liste. */
+    /** @return array{DynamicListDefinition, ?string}|null Definition und Gültigkeitsbereich der MQTT-Liste. */
     private function DynamicListContext(?array $exposes = null): ?array
     {
         $model = $this->ReadAttributeString('Model');
@@ -83,7 +83,8 @@ trait DynamicListHelper
         }
         [$connection, $base, $topic, $ieee] = $this->AvailabilityScope();
         if ($base === '' || $topic === '') {
-            return null;
+            // Auch ohne empfangsbereites Topic schützt die Wartung die bekannten Listenfelder.
+            return [$definition, null];
         }
         $scope = hash('sha256', serialize([$model, $connection, $base, $topic, $ieee, $this->ReadAttributeString('IEEE'), $definition]));
         return [$definition, $scope];
@@ -119,7 +120,7 @@ trait DynamicListHelper
     private function StoreDynamicListReport(array $payload, string $rawPayload, bool $retained): void
     {
         $context = $this->DynamicListContext();
-        if ($context === null) {
+        if (!isset($context[1])) {
             return;
         }
         [$definition, $scope] = $context;

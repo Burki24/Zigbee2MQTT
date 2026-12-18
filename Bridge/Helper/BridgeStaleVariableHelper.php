@@ -281,21 +281,29 @@ trait BridgeStaleVariableHelper
     private function ReadStaleVariableScan(): array
     {
         $scan = $this->ReadAttributeArray(self::ATTRIBUTE_STALE_VARIABLE_SCAN);
-        return [
+        $result = [
             'instanceCount'    => (int) ($scan['instanceCount'] ?? 0),
             'keptCount'        => (int) ($scan['keptCount'] ?? 0),
             'clearCandidates'  => \is_array($scan['clearCandidates'] ?? null) ? $scan['clearCandidates'] : [],
             'reviewCandidates' => \is_array($scan['reviewCandidates'] ?? null) ? $scan['reviewCandidates'] : [],
             'errors'           => \is_array($scan['errors'] ?? null) ? $scan['errors'] : [],
         ];
+        $devices = null;
+        return \Zigbee2MQTT\Maintenance\StaleVariableCleanupHelper::ProtectLegacyListCandidates($result, function (int $id) use (&$devices): ?array
+        {
+            $devices ??= array_flip($this->GetStaleVariableMaintenanceInstanceIDs([self::GUID_MODULE_DEVICE]));
+            if (!isset($devices[$id])) {
+                return [];
+            }
+            return \Zigbee2MQTT\Maintenance\StaleVariableCleanupHelper::ReadProtectedLists($id);
+        });
     }
 
     /**
      * Erstellt den Statustext für den Bereich der Variablenwartung.
      */
-    private function BuildStaleVariableStatusCaption(): string
+    private function BuildStaleVariableStatusCaption(array $scan): string
     {
-        $scan = $this->ReadStaleVariableScan();
         if (($scan['instanceCount'] ?? 0) === 0
             && ($scan['clearCandidates'] ?? []) === []
             && ($scan['reviewCandidates'] ?? []) === []
@@ -372,7 +380,7 @@ trait BridgeStaleVariableHelper
      */
     private function UpdateStaleVariableFormLists(array $scan): void
     {
-        $this->TryUpdateFormField('StaleVariableStatus', 'caption', $this->BuildStaleVariableStatusCaption());
+        $this->TryUpdateFormField('StaleVariableStatus', 'caption', $this->BuildStaleVariableStatusCaption($scan));
         $summary = $this->BuildStaleVariableInstanceSummaryFormValues($scan);
         $this->TryUpdateFormField('StaleVariableInstanceSummary', 'values', json_encode($summary));
         $this->TryUpdateFormField('StaleVariableInstanceSummary', 'rowCount', min(12, max(3, \count($summary) + 1)));

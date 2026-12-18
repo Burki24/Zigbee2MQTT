@@ -427,13 +427,19 @@ Unter **Expertenwerkzeuge → Variablen-Wartung**, direkt unterhalb der **Erweit
 
 Bei **nativen FP400-Zonen** bezeichnet die Zahl in `native_zones__4__enabled` die fünfte Position der MQTT-Liste. Welche Zone dort steht, ergibt sich aus `native_zones__4__zone_id`. Nach einer Umsortierung kann diese Position zu einer anderen Zone gehören.
 
-Die Wartung verwendet die bereits vorliegenden Daten und löst keine Sensorabfrage aus. Stimmen die direkt bestätigte Liste und die MQTT-Meldung überein, erscheinen aktuelle Felder nicht als Kandidaten. Unter **Review-Kandidaten** gibt es drei mögliche Prüfgründe für geschützte Listenfelder.
+Die Wartung verwendet die bereits vorliegenden Daten und löst keine Sensorabfrage aus. Stimmen die direkt bestätigte Liste und die MQTT-Meldung überein, erscheinen aktuelle Felder nicht als Kandidaten. Für native Zonen gibt es unter **Review-Kandidaten** drei mögliche Prüfgründe.
 
 - **Entfallene Listenposition** bedeutet, dass die direkt bestätigte Liste kürzer ist. Bei einer leeren Liste betrifft das alle bisherigen Positionen.
 - **Fehlendes Feld an dieser Listenposition** bedeutet, dass die Position noch belegt ist, aber eine frühere Eigenschaft fehlt oder als `null` gemeldet wurde.
 - **Unbestätigte Listenposition** bedeutet, dass die Bestätigung fehlt oder die MQTT-Meldung keine verlässliche Zuordnung zur bestätigten Liste erlaubt.
 
-Der Suchlauf erhält Variablen-IDs und letzte Werte. Ein gespeicherter Wert allein belegt keine aktuelle Zone. Starte nach einer neuen Meldung oder einem Direktabruf den Suchlauf erneut, um die Einstufung zu aktualisieren.
+Die Wartung schützt auch die Positionen **weiterer dynamischer Listen**, wenn Gerätemodell und Expose zur unterstützten Liste passen. Dazu gehören Tuya-Fehler (`faults`), Alarme der amina S (`alarms`), Radarziele von Aqara FP400 und Inovelli (`targets`, `mmwave_targets`), Aqara-Fütterungspläne (`schedule`), Hue-Farbverläufe (`gradient`) und HALO+-Wetterwarnungen (`weather_alerts_interest`).
+
+Meldet ein Zähler beispielsweise nur noch einen Fehler, bleibt `faults__1` mit seinem letzten Wert erhalten. **Position zuletzt nicht gemeldet** bezieht sich auf die letzte Listenmeldung. Der Fehler kann nach einer Umsortierung an einer anderen Position stehen. Fehlt bei einem weiterhin gemeldeten Ziel nur die Zone, erscheint allein das betroffene Feld unter **Fehlendes Feld an dieser Listenposition**.
+
+Bei unvollständigen, widersprüchlichen oder ungültigen Meldungen zeigt die Wartung den jeweiligen Prüfgrund an. Ohne verlässliche Meldung bleibt die Zuordnung unbestätigt. Das gilt auch nach einem Neustart oder bei einer vom Broker gespeicherten Meldung. Bei der amina S gibt `alarm_active` Auskunft über den Alarmzustand, auch wenn alte Alarmdetails weiterhin angezeigt werden.
+
+Die geschützten Variablen lassen sich in der Wartung auch über ältere Suchergebnisse nicht löschen. Ihre IDs, letzten Werte und benutzerdefinierten Einstellungen bleiben erhalten. Starte nach einer neuen Meldung oder einem Direktabruf den Suchlauf erneut, um die Einstufung zu aktualisieren.
 
 Im Bereich **Darstellungswechsel** protokolliert die Instanz zusätzlich, bei welchen vorhandenen Variablen ein altes `Z2M.*`-Profil durch eine moderne Symcon-Darstellung ersetzt wurde. Die Liste zeigt Variable, Ident, bisheriges Profil, neue Darstellung, Zeitpunkt und ob bereits eine benutzerdefinierte Darstellung oder ein benutzerdefiniertes Profil vorhanden war. Benutzerdefinierte Einstellungen werden dabei nicht verändert.
 

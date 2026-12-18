@@ -100,6 +100,8 @@ With QoS 1 or 2 and a MQTT 5 Client that supports per-publication confirmations,
 
 Under **Advanced administration → Variable maintenance**, search for stale variables in Device and Group instances on this MQTT splitter and base topic. The summary groups clear deletion candidates, review candidates and search notes by instance. **Open selected instance** opens that instance's **Expert tools → Variable maintenance**.
 
+Missing or unconfirmed fields in supported dynamic lists count as protected **Review candidates**. The [Device instance](../Device/README.en.md) shows the reason for each affected variable. Run the scan again after a new list report to refresh the summary.
+
 The Bridge checks OTA support using the stored device list once per scan. The list must belong to the current MQTT splitter and base topic. If no matching list is available or the topic and IEEE address yield ambiguous or conflicting matches, the Bridge falls back to the existing check for that instance.
 
 The Bridge never deletes another instance's variables. Deletion is local, requires confirmation for one clear candidate, and repeats ownership/reference/archive checks immediately before deletion. Archived or referenced variables are protected. Stable metadata of OTA-capable devices (installed/latest version and status) is protected; progress and remaining time are transient and are considered only while present in current payloads. Historical update fields do not imply that a non-OTA device is OTA-capable.

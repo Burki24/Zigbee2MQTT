@@ -195,6 +195,8 @@ Die Variablen-Wartung befindet sich unter **Erweiterte Administration** und dien
 
 ![Variablen-Wartung](imgs/variable-maintenance.png)
 
+Fehlende oder unbestätigte Felder unterstützter dynamischer Listen zählen zu den geschützten **Review-Kandidaten**. Die [Geräteinstanz](../Device/README.md) zeigt den Prüfgrund für jede betroffene Variable. Nach einer neuen Listenmeldung aktualisiert ein erneuter Suchlauf die Übersicht.
+
 Für die OTA-Prüfung wertet die Bridge die gespeicherte Geräteliste einmal pro Suchlauf aus. Die Liste muss zum aktuellen MQTT-Splitter und Basistopic gehören. Fehlt eine passende Liste oder sind Topic und IEEE-Adresse mehrdeutig oder widersprüchlich, greift die bisherige Einzelprüfung.
 
 Nach Auswahl einer Zeile öffnet **Ausgewählte Instanz öffnen** direkt die zuständige Geräte- oder Gruppeninstanz. Die konkrete Prüfung und ein mögliches Löschen erfolgen dort unter **Expertenwerkzeuge → Variablen-Wartung**. Dadurch kann eine Instanz ausschließlich ihre eigenen direkten Variablen verwalten; die Bridge löscht keine Variablen fremder Instanzen.

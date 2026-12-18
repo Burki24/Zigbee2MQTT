@@ -1371,7 +1371,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $this->SetBridgeFormField($form, 'StaleVariableStatus', 'caption', $this->TraceHelperCall(
             'BridgeStaleVariableHelper',
             'BuildStaleVariableStatusCaption',
-            fn (): mixed => $this->BuildStaleVariableStatusCaption(),
+            fn (): mixed => $this->BuildStaleVariableStatusCaption($staleVariableScan),
             'Form=Bridge'
         ));
         $staleVariableSummary = $this->TraceHelperCall(

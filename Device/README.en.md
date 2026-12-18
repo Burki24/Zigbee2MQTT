@@ -209,13 +209,19 @@ Manual deletion is respected and does not lead to immediate automatic recreation
 
 For **native FP400 zones**, the number in `native_zones__4__enabled` refers to the fifth position in the MQTT list. Check `native_zones__4__zone_id` for the zone at that position. Reordering the list can assign a different zone to the same position.
 
-Maintenance uses existing data without querying the sensor. When the directly verified list and the MQTT report agree, current fields stay out of the candidate lists. Protected fields can appear under **Review candidates** for three reasons.
+Maintenance uses existing data without querying the sensor. When the directly verified list and the MQTT report agree, current fields stay out of the candidate lists. Native zone fields can appear under **Review candidates** for three reasons.
 
 - **List position no longer present** means the directly verified list is shorter. A verified empty list covers every previous position.
 - **Field missing at this list position** means the position still exists but a previously reported property is missing or was reported as `null`.
 - **List position unconfirmed** means confirmation is missing or the MQTT report cannot reliably map the position to the verified list.
 
-The scan preserves variable IDs and last values. A stored value alone cannot confirm that a zone is current. Run the scan again after a new report or direct read to refresh the results.
+Maintenance also protects positions in **other dynamic lists** when the device model and expose match a supported definition. These include Tuya faults (`faults`), amina S alarms (`alarms`), Aqara FP400 and Inovelli radar targets (`targets`, `mmwave_targets`), Aqara feeding schedules (`schedule`), Hue gradients (`gradient`) and HALO+ weather alert interests (`weather_alerts_interest`).
+
+For example, when a meter reports only one fault, `faults__1` keeps its last value. **Position missing from last list report** refers to that report. A fault may have moved to another position. If a target is still present and only its zone is missing, only the zone field appears under **Field missing at this list position**.
+
+Maintenance flags incomplete, conflicting or invalid reports separately. Positions remain unconfirmed until a usable report arrives, including after a restart or a retained MQTT message. On the amina S, check `alarm_active` for the alarm state even when earlier alarm details are still visible.
+
+Maintenance blocks deletion of protected variables even through older scan results. Variable IDs, last values and custom settings are preserved. Run the scan again after a new report or direct read to refresh the results.
 
 ## Operational notes
 
