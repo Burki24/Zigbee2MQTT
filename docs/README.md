@@ -7,13 +7,13 @@
 - [Changelog Deutsch](../CHANGELOG.md) / [English changelog](../CHANGELOG.en.md): konsolidierter Vergleich mit der letzten Beta 5.43.
 - [Historische Änderungsnotizen](CHANGELOG_HISTORY.md): deutsche Entwicklungschronik und ältere 5.x-Einträge; Zwischenstände sind keine aktuelle Bedienungsanleitung.
 
-Alle sechs Modulverzeichnisse und `actions/` enthalten deutsche und englische READMEs. Die englischen Texte beschreiben denselben aktuellen Funktionsumfang; Screenshots können deutsche Oberflächen zeigen.
+Alle Modulverzeichnisse und `actions/` enthalten deutsche und englische READMEs. Die englischen Texte beschreiben denselben aktuellen Funktionsumfang. Screenshots können deutsche Oberflächen zeigen.
 
-Each of the six module directories and `actions/` includes German and English READMEs covering the current functionality. Screenshots may show the German interface. Historical German development notes are retained as history rather than presented as current release behavior.
+All module directories and `actions/` include German and English READMEs covering the current functionality. Screenshots may show the German interface. Historical German development notes are retained as history rather than presented as current release behavior.
 
 ## Entwicklung und Nachweise / Development and evidence
 
-- [Prüfnachweis / Verification](VERIFICATION.md): realer Test der Erkennen-Migration, Dokumentationsprüfung und Abgleich mit Beta 5.43; Grenzen der Nachweise.
+- [Prüfnachweis / Verification](VERIFICATION.md) – FP400-Praxistests, Erkennen-Migration, Dokumentationsprüfung, Abgleich mit Beta 5.43 und Grenzen der Prüfungen.
 - [Simulator Deutsch](../tests/DeviceSimulator/README.md) / [English simulator guide](../tests/DeviceSimulator/README.en.md): isolierte MQTT-Simulation ohne Funkhardware.
 - [Übersetzungssuche](SymconScripts/FindMissingTranslations.php): bewusst auszuführendes Symcon-Skript, das standardmäßig einen Bericht als Stringvariable unterhalb des Skripts erzeugt. `refreshInstancesBeforeScan` ist standardmäßig aus; die Aktivierung kann Instanzen neu übernehmen und MQTT-Kommunikation auslösen. Nur nach Prüfung der Optionen verwenden.
 
@@ -21,32 +21,54 @@ The translation scanner is a manually executed Symcon script. By default it crea
 
 `tests/stubs` and `.style` are external submodules. Their upstream READMEs are maintained by their respective projects and are not translated or rewritten as part of the library's user documentation.
 
-## Geplante Erweiterungen / Planned enhancements
+## Arbeitspaket 6 – Aqara FP400 / Work package 6
 
-- [x] **Aqara FP400** – Im [Zoneneditor](../FP400ZoneEditor/README.md) native Gerätezonen manuell mit Nummern, Masken, Aktivierungszuständen und Namen sichern.
+**Abgeschlossen am 18.12.2026 · Completed on 18 December 2026** · [Prüfnachweis / Verification](VERIFICATION.md#aqara-fp400)
 
-  **Aqara FP400** – Manually back up native zone IDs, masks, enabled states and names in the [zone editor](../FP400ZoneEditor/README.en.md).
+- [x] **6.1–6.2** – Im [Zoneneditor](../FP400ZoneEditor/README.md) die Zonenliste direkt vom Sensor lesen und Nummern, Masken, Aktivierungszustände und lokale Namen manuell sichern.
 
-- [x] **Aqara FP400** – Sicherungen verwalten, importieren, exportieren und einzeln nach Bestätigung löschen.
+  Read the zone list directly from the sensor and manually back up zone IDs, masks, enabled states and local names in the [zone editor](../FP400ZoneEditor/README.en.md).
 
-  **Aqara FP400** – Manage, import and export backups and confirm individual deletions.
+- [x] **6.3** – Sicherungen verwalten, importieren, exportieren und einzeln nach Bestätigung löschen.
 
-- [x] **Aqara FP400** – Sicherung mit den direkt ausgelesenen Gerätezonen vergleichen und Maskenunterschiede grafisch darstellen.
+  Manage, import and export backups and confirm individual deletions.
 
-  **Aqara FP400** – Compare a backup with a fresh direct read and display mask differences on the grid.
+- [x] **6.4** – Sicherung mit den direkt ausgelesenen Gerätezonen vergleichen und Maskenunterschiede grafisch darstellen.
 
-- [x] **Aqara FP400** – Gerätestand erneut prüfen, ausgewählte Zonen nach Bestätigung wiederherstellen und Fortschritt pro Zone anzeigen.
+  Compare a backup with a fresh direct read and display mask differences on the grid.
 
-  **Aqara FP400** – Recheck the device state, restore selected zones after confirmation and show progress for each zone.
+- [x] **6.5** – Gerätestand erneut prüfen, ausgewählte Zonen nach Bestätigung wiederherstellen und Fortschritt pro Zone anzeigen.
 
-- [x] **Aqara FP400** – Teilabbrüche, konkurrierende Aufträge, Speicherfehler und verlorene Rückmeldungen der Wiederherstellung lokal mit simuliertem Sensor prüfen.
+  Recheck the device state, restore selected zones after confirmation and show progress for each zone.
 
-  **Aqara FP400** – Test partial restores, intervening commands, storage failures and lost status updates locally with a simulated sensor.
+- [x] **6.6** – Teilabbrüche, konkurrierende Aufträge, Speicherfehler und verlorene Rückmeldungen der Wiederherstellung lokal mit simuliertem Sensor prüfen.
 
-- [x] **Aqara FP400** – Direktabruf, Sicherung und Vergleich mit realen Sensordaten prüfen. Für Build 2683 war eine Korrektur der Feldreihenfolge im flüchtigen Prüfskript erforderlich. Siehe [Prüfnachweis](VERIFICATION.md).
+  Test partial restores, intervening commands, storage failures and lost status updates locally with a simulated sensor.
 
-  **Aqara FP400** – Verify direct reads, backup and comparison with real sensor data. Build 2683 required reordering fields in a temporary test script. See [verification](VERIFICATION.md).
+- [x] **6.7** – Direktabruf, Sicherung und Vergleich in der nativen Kachel mit Build 2685 ohne temporäre Feldkorrektur prüfen.
 
-- [ ] **Aqara FP400** – Nach dem Modulupdate Sicherung und Vergleich im regulären Editor ohne Prüfskript wiederholen. Schreibtests am Gerät erst nach geprüfter Sicherung und gesonderter Freigabe durchführen.
+  Verify direct reads, backup and comparison in the native tile on build 2685 without a field-order workaround.
 
-  **Aqara FP400** – After updating the module, repeat backup and comparison in the regular editor without the test script. Obtain separate approval and verify the backup before testing writes on the device.
+- [x] **6.8–6.9** – Aktivierungszustand, geänderte Maske, fehlende Zone und mehrere Zonen am Sensor wiederherstellen. Testzonen und Testsicherung entfernen und den Ausgangszustand bestätigen.
+
+  Restore an enabled state, a changed mask, a missing zone and multiple zones on the sensor. Remove the test zones and temporary backup and verify the original state.
+
+- [x] **6.10a–f** – Entfallene Listenfelder schützen und die zehn optionalen [Statusvariablen](../Device/README.md) einschließlich ihrer Aktualisierungsreihenfolge prüfen.
+
+  Protect fields at removed list positions and verify the ten optional [status variables](../Device/README.en.md) and their update order.
+
+- [x] **6.11** – Praxisergebnisse, Regressionstests und Prüfgrenzen dokumentieren und Arbeitspaket 6 abschließen.
+
+  Record device tests, regression results and coverage limits and close work package 6.
+
+## Arbeitspaket 7 – Weitere dynamische Gerätelisten / Work package 7 – Other dynamic device lists
+
+**Offen · Open** · Übernommen aus Teilpaket 6.10g / Moved from subtask 6.10g
+
+- [ ] Für weitere Geräte untersuchen, welche Listen einen vollständigen Zustand, Teilmeldungen oder Ereignisse enthalten. Je Liste klären, wie sich verkürzte und leere Listen, Umsortierungen und fehlende Felder auf bestehende Variablen, Archive und Automationen auswirken.
+
+  Identify which lists on other devices represent complete snapshots, partial updates or events. For each list, assess how shorter or empty lists, reordering and omitted fields affect existing variables, archives and automations.
+
+Die FP400-Regeln gelten weiterhin nur für `native_zones` des FP400. Über eine Erweiterung wird nach der Untersuchung entschieden.
+
+The FP400 rules still apply only to `native_zones` on the FP400. The findings will inform any decision to extend support.

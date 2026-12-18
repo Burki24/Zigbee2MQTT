@@ -1,16 +1,53 @@
 # Dokumentations- und Migrationsnachweis / Verification
 
-Stand **17.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
+Stand **18.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
 
-## Aqara FP400 – Prüfung der nativen Zonen am 17.12.2026
+## Aqara FP400
 
-Auf Symcon 10.0 mit Modul 7.0 Build 2683 und Extension 6.14 antwortete der Sensor auf den Direktabruf. Beim Übergang zwischen den Instanzen erhielt der Editor die Felder jeder Zone in der Reihenfolge `enabled`, `mask_hex`, `zone_id`. Die Geräteinstanz hatte die Revision mit `zone_id`, `mask_hex`, `enabled` berechnet. Deshalb lehnte die Sicherungsvorschau gültige Daten mit `invalid_zones` ab. Auch der strikte Arrayvergleich beim Wiederherstellen setzte dieselbe Feldreihenfolge voraus.
+**Arbeitspaket 6 abgeschlossen · Work package 6 completed** · 18.12.2026 · Symcon 10.0 · Zigbee2MQTT-Modul 7.0 · Symcon Extension 6.14
 
-Ein flüchtiges Prüfskript ordnete die Felder ohne Wertänderungen für den installierten Editorcode um. Die Sicherung bestand die Rücklese- und Prüfsummenprüfung. Export, Importvorschau und Vergleich mit einem neuen Direktabruf waren erfolgreich. Alle Zonen stimmten überein. Das Skript fing die Dialogmeldungen ab und rief die Timerprüfung selbst auf. Es wurden keine Zonen geschrieben oder gelöscht.
+### Sicherung und Wiederherstellung am Sensor
 
-Die lokale Korrektur stellt die Feldreihenfolge vor der Revisionsprüfung wieder her. Die Regressionstests in `tests/FP400ZoneEditorTest.php` bilden den Instanzübergang nach und prüfen auch veränderte Werte und eine vertauschte Zonenfolge. Ein lokaler Chromium-Test mit simuliertem Sensor prüfte den Dialog einschließlich Mausradbedienung und verlorener Abschlussmeldung. Die Prüfung im aktualisierten nativen Editor einschließlich Live-Rückmeldungen und eine schreibende Praxisprüfung am Sensor stehen aus.
+**Leseverfahren (6.1).** In drei Durchläufen mit wechselnder Reihenfolge lieferten MQTT `/get` und der Direktabruf über die Extension dieselben Zonen. Gewöhnliche MQTT-Meldungen können Werte aus dem Cache enthalten. Für Sicherung, Vergleich und Abschlussprüfung zählt deshalb nur die zum jeweiligen Auftrag gehörende Direktantwort.
 
-**English summary.** Symcon 10.0 reordered object fields between instances. Build 2683 rejected a valid direct response. Reordering the fields in a temporary test script allowed the installed editor code to save and verify a backup, export it, preview its import and match it against a fresh sensor read. The local fix passed simulated restore tests. The updated native tile and writes to a real sensor remain unverified.
+**Build 2683 · 17.12.2026.** Beim Übergang zwischen den Instanzen erhielt der Editor die Felder jeder Zone in der Reihenfolge `enabled`, `mask_hex`, `zone_id`. Die Geräteinstanz hatte die Revision mit `zone_id`, `mask_hex`, `enabled` berechnet. Deshalb lehnte die Sicherungsvorschau gültige Direktantworten mit `invalid_zones` ab. Auch der strikte Arrayvergleich beim Wiederherstellen setzte dieselbe Feldreihenfolge voraus.
+
+Ein flüchtiges Prüfskript ordnete die Felder einmalig ohne Wertänderungen um und übernahm Dialogmeldungen und Timerprüfung. Rücklesen, Prüfsummenprüfung, Export, Importvorschau und Direktvergleich gelangen. Der Sensor blieb unverändert.
+
+**Build 2685 · 17.12.2026.** Der Editor vereinheitlicht die Feldreihenfolge vor der Revisionsprüfung. Sicherung und Vergleich gelangen ohne temporäre Feldkorrektur. In der nativen Kachel funktionierten Mausradbedienung in beide Richtungen, Sicherungsauswahl, Live-Rückmeldungen und grafischer Maskenvergleich. Identische Zonen blieben für die Wiederherstellung gesperrt. Die vollständige visuelle Kontrolle der Kachel war eingeschränkt.
+
+Nach geprüfter Sicherung und gesonderter Freigabe fanden die Schreibtests am FP400 statt.
+
+| Teilpaket | Beobachtung am Gerät |
+|---|---|
+| 6.8 | Nach vorübergehender Deaktivierung stellte der Editor den gesicherten Aktivierungszustand wieder her. Ein unabhängiger Direktvergleich bestätigte die ursprüngliche Zonenrevision. |
+| 6.9a–b | Nach Prüfung des Ausgangszustands wurden zwei deaktivierte Testzonen angelegt. Die native Kachel erstellte eine temporäre Sicherung. Der Direktvergleich bestätigte alle Zonen. |
+| 6.9c | Der Vergleich erkannte eine verschobene Zelle trotz gleicher Zellanzahl. Die wiederhergestellte Maske stimmte bitgenau mit der Sicherung überein. |
+| 6.9d | Die Auswahl fehlender Zonen erfasste nur die entfernte Testzone. Nummer, Maske und deaktivierter Zustand stimmten nach der Wiederherstellung überein. |
+| 6.9e | Bei der gemeinsamen Wiederherstellung zeigte die Kachel den Fortschritt von 0 bis 2 an. Erst nach MQTT-Rückmeldung und direkter Prüfung der gesamten Liste für die erste Zone begann die zweite Übertragung. |
+| 6.9f | Beide Testzonen und die temporäre Sicherung wurden entfernt. Der abschließende Direktvergleich bestätigte den Ausgangszustand. Es blieb kein Zonenauftrag offen. |
+
+### Listenstatus und Abschlussprüfung
+
+**Build 2695 · 18.12.2026 · `a5e7039`.** Nach dem Entfernen der Testzonen behielten sechs positionsbezogene MQTT-Variablen ihre letzten Werte. Die Wartungslogik stufte anhand der ausgelesenen Listenstruktur lokal zwölf Felder als aktuell und sechs als entfallen und geschützt ein. Die bisherigen Variablen behielten ihre IDs. Die optionalen Statusvariablen verwenden die feste Zonennummer unabhängig von der Listenposition.
+
+In Symcon wurden alle zehn schreibgeschützten Statusvariablen angelegt und beibehalten. Zwei Direktabfragen bestätigten denselben Zonenstand. Bei der ersten schrieb Symcon die acht Zonenstatus, dann `native_zones_count` und zuletzt `native_zones_valid`. Bei der zweiten rückte unter diesen zehn Variablen nur „Aktualisiert“ von `native_zones_valid` um 13 Sekunden vor. „Geändert“ blieb gleich. Damit können Automationen auch eine unveränderte Bestätigung über **Bei Aktualisierung** erkennen.
+
+**Lokale Regression.** 568 PHP-Tests mit 7.825 Assertions und 74 JavaScript-Tests bestanden. PHP CS Fixer prüfte 76 Dateien ohne Änderungsbedarf. JSON- und Dokumentationsprüfung bestanden. Die [FP400-Regressionstests](../tests/FP400ZoneEditorTest.php) prüfen unter anderem die Feldreihenfolge beim Instanzübergang, abweichende Zonendaten, Zeitüberschreitungen, konkurrierende Aufträge und fehlgeschlagene Statusaktualisierungen. Ein lokaler Chromium-Test mit simuliertem Sensor prüfte auch die Bedienung bei verlorener Abschlussmeldung.
+
+**Prüfgrenzen.** Die Schreibtests liefen mit Build 2685. Mit Build 2695 wurden die Statusvariablen am Sensor geprüft und die Schreibabläufe lokal getestet. Ein Neustart während der Übertragung, ein physischer Funkabbruch, Sensortausch, geänderte lokale Zonennamen und Speicherfehler wurden im Produktivsystem nicht nachgestellt.
+
+### English summary
+
+**Read methods (6.1).** MQTT `/get` and direct reads returned the same zones in three trials with alternating request order. Ordinary MQTT reports can contain cached values. Backups, comparisons and final checks therefore require a direct extension reply matching the request.
+
+**Device tests, 17 December 2026.** Symcon reordered fields between instances. Build 2683 rejected valid direct replies until a temporary script restored the field order. The script verified backup, checksum, export, import preview and comparison without writing to the sensor. Build 2685 normalized the fields in the editor. Backup and comparison succeeded without the workaround. The native tile supported scrolling in both directions, backup selection, live feedback and visual mask comparison. Full visual inspection was limited.
+
+After backup verification and separate approval, the editor restored an enabled state, a changed mask with the same cell count, a missing zone and two zones in sequence. The native tile created the temporary backup and showed progress for both zones. The editor waited for the MQTT report and verified the full list directly before sending the second zone. Both test zones and the temporary backup were removed. An independent direct read confirmed the original state with no pending command.
+
+**Final checks, 18 December 2026.** On build 2695, existing variable IDs and the last values at removed positions were preserved. A local maintenance check using the observed list structure classified twelve fields as current and protected six fields at removed positions. All ten optional read-only variables were created and retained. The first direct read updated eight flags by zone ID, then the count and finally `native_zones_valid`. On the second identical read, only the validity variable’s update time advanced by 13 seconds. Its change time stayed the same.
+
+All 568 PHP tests (7,825 assertions) and 74 JavaScript tests passed, along with style checks on 76 files, JSON and documentation checks. Local tests covered field ordering, altered data, timeouts, concurrent commands, failed status updates and lost completion messages. Sensor writes were tested on build 2685 and simulated on build 2695. The production tests did not include a restart during transfer, physical radio loss, sensor replacement, changes to local zone names or storage failures.
 
 ## Upgrade von Symcon 9.0 und dev_V6 auf Symcon 9.1 und Modul 6.1
 
