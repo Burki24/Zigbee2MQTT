@@ -12,6 +12,9 @@ trait PayloadProcessingHelper
     private const TIMER_TARGET = 'timer_mode_target_temp';
     private const TIMER_TARGET_VALID = 'timer_mode_target_temp_valid';
 
+    /** Nur fehlgeschlagene Schreibversuche des aktuellen Reports, keine bewusst ausgelassenen Variablen. */
+    private array $failedCompositeWrites = [];
+
     /** Nur Einzelgeräte besitzen eine eindeutige IEEE-Zuordnung. */
     protected function AvailabilityScope(): array
     {
@@ -241,6 +244,8 @@ trait PayloadProcessingHelper
         // Nur Metadaten wiederverwenden. Jede Meldung durchläuft alle regulären Schreibpfade.
         $nested = $this->payloadTile !== null;
         $outerTileUpdates = $this->pendingTileUpdates;
+        $outerFailures = $this->failedCompositeWrites;
+        $this->failedCompositeWrites = [];
         $this->pendingTileUpdates = [];
         $this->payloadTile = [];
         $this->payloadVariableIDs = [];
@@ -263,6 +268,7 @@ trait PayloadProcessingHelper
             // Ein verschachtelter Report kann Exposes und Variablen verändert haben.
             $this->payloadTile = $nested ? [] : null;
             $this->pendingTileUpdates = $outerTileUpdates;
+            $this->failedCompositeWrites = $outerFailures;
             $this->payloadVariableIDs = $nested ? [] : null;
             $this->payloadKnownVariables = null;
             $this->TraceHelperCall(
@@ -302,9 +308,23 @@ trait PayloadProcessingHelper
         }
 
         $this->lastPayload = $this->MergeLastPayload($this->lastPayload, $payload);
-        if ($this instanceof \Zigbee2MQTTDevice && $rawPayload !== null) {
-            $this->ObserveDynamicLists($payload, $rawPayload, $retained);
+        $report = $this instanceof \Zigbee2MQTTDevice && $rawPayload !== null
+            ? $this->ObserveDynamicLists($payload, $rawPayload, $retained) : null;
+        try {
+            $this->processPayloadValues($payload);
+        } catch (\Throwable $error) {
+            if ($report !== null) {
+                $this->RejectDynamicListReport($report);
+            }
+            throw $error;
         }
+        if ($report !== null) {
+            $this->CompleteDynamicListReport($report, $this->failedCompositeWrites);
+        }
+    }
+
+    private function processPayloadValues(array $payload): void
+    {
         $flattenedPayload = $this->TraceHelperCall(
             'PayloadStructureHelper',
             'flattenPayload',

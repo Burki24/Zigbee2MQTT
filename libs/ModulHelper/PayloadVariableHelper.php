@@ -149,7 +149,9 @@ trait PayloadVariableHelper
             $this->synchronizeVariableAction($key);
         }
 
-        $this->SetValue($key, $value);
+        if (!$this->SetValue($key, $value)) {
+            $this->failedCompositeWrites[] = $key;
+        }
         return true;
     }
 

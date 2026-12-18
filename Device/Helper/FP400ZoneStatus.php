@@ -14,7 +14,7 @@ trait FP400ZoneStatus
     private const FP400_VALID = 'native_zones_valid';
     private const FP400_COUNT = 'native_zones_count';
 
-    protected function GetOptionalStatusFeatures(): array
+    protected function GetNativeZoneStatusFeatures(): array
     {
         if (!($this->GetFP400ZoneContext()['native'] ?? false)) {
             return [];
@@ -34,7 +34,7 @@ trait FP400ZoneStatus
             ];
         }
         foreach (array_keys($features) as $ident) {
-            if (!$this->IsAvailableFP400StatusIdent($ident)) {
+            if (!$this->IsAvailableStatusIdent(self::FP400_STATUS_IDS, $ident)) {
                 unset($features[$ident]);
                 continue;
             }
@@ -44,52 +44,27 @@ trait FP400ZoneStatus
     }
 
     /** Never claim a foreign child or a converter feature that predates the opt-in. */
-    protected function IsLocalStatusIdent(string $ident, bool $ownedOnly = false): bool
+    protected function IsNativeZoneStatusIdent(string $ident, bool $ownedOnly = false): bool
     {
         if (!str_starts_with($ident, 'native_zone') || !preg_match('/^native_(zones_(valid|count)|zone_[1-8]_present)$/D', $ident)) {
             return false;
         }
-        if ($ownedOnly || !($this->GetFP400ZoneContext()['native'] ?? false)) {
-            return $this->IsAvailableFP400StatusIdent($ident, true);
-        }
-        return $this->IsAvailableFP400StatusIdent($ident);
+        return $this->IsAvailableStatusIdent(self::FP400_STATUS_IDS, $ident, $ownedOnly || !($this->GetFP400ZoneContext()['native'] ?? false));
     }
 
-    protected function CreateOptionalStatusVariable(string $ident, array $feature): bool
+    protected function CreateNativeZoneStatusVariable(string $ident, array $feature): bool
     {
-        if (!($this->GetFP400ZoneContext()['native'] ?? false) || !$this->IsLocalStatusIdent($ident)) {
+        if (!($this->GetFP400ZoneContext()['native'] ?? false) || !$this->IsNativeZoneStatusIdent($ident)) {
             return false;
         }
         return $this->WithFP400ZoneLock(function () use ($ident, $feature): bool
         {
-            if (@IPS_GetObjectIDByIdent($ident, $this->InstanceID) !== false) {
-                return $this->IsLocalStatusIdent($ident, true);
+            if (!$this->RegisterOptionalStatus(self::FP400_STATUS_IDS, $ident, $feature)) {
+                return $this->IsNativeZoneStatusIdent($ident, true);
             }
-            if ($ident === self::FP400_COUNT) {
-                $this->RegisterVariableInteger($ident, $feature['label'], $this->BuildNumericFeaturePresentation($feature) ?? '');
-            } else {
-                $this->RegisterVariableBoolean($ident, $feature['label'], $this->BuildBinaryFeaturePresentation($feature) ?? '');
-            }
-            $variableID = $this->GetIDForIdent($ident);
-            if ($variableID === false) {
-                return false;
-            }
-            $this->DisableAction($ident);
-            $ids = $this->ReadAttributeArray(self::FP400_STATUS_IDS);
-            $ids[$ident] = $variableID;
-            $this->WriteAttributeArray(self::FP400_STATUS_IDS, $ids);
             $this->PublishFP400ZoneStatus($this->ReadFP400ZoneState(), false, $ident);
             return true;
         }) === true;
-    }
-
-    private function IsAvailableFP400StatusIdent(string $ident, bool $ownedOnly = false): bool
-    {
-        $variableID = @IPS_GetObjectIDByIdent($ident, $this->InstanceID);
-        if ($variableID !== false) {
-            return ($this->ReadAttributeArray(self::FP400_STATUS_IDS)[$ident] ?? null) === $variableID;
-        }
-        return !$ownedOnly && !$this->HasExposeProperty($ident);
     }
 
     private function SetFP400StatusTimer(int $milliseconds): bool
@@ -109,7 +84,7 @@ trait FP400ZoneStatus
         if ($ids === []) {
             return;
         }
-        if (!$this->WriteFP400StatusValue($ids, self::FP400_VALID, false, false)) {
+        if (!$this->WriteOptionalStatusValue($ids, self::FP400_VALID, false, false)) {
             $this->SetBuffer(self::FP400_STATUS_RETRY, '1');
         }
         $this->SetFP400StatusTimer(self::FP400_STATUS_RETRY_MS);
@@ -175,7 +150,7 @@ trait FP400ZoneStatus
         if ($initialize === null || $initialize === self::FP400_VALID || $retry || !$success || !$valid) {
             $complete = $valid && $success;
             $force = $initialize === self::FP400_VALID || ($complete && ($confirmed || $retry));
-            if (!$this->WriteFP400StatusValue($ids, self::FP400_VALID, $complete, $force)) {
+            if (!$this->WriteOptionalStatusValue($ids, self::FP400_VALID, $complete, $force)) {
                 $success = false;
             }
         }
@@ -205,27 +180,10 @@ trait FP400ZoneStatus
             if ($this->GetBuffer(self::FP400_CONTEXT_RECHECK) !== '') {
                 return false;
             }
-            if (!$this->WriteFP400StatusValue($ids, $ident, $value, $ident === $initialize)) {
+            if (!$this->WriteOptionalStatusValue($ids, $ident, $value, $ident === $initialize)) {
                 $success = false;
             }
         }
         return $success;
-    }
-
-    private function WriteFP400StatusValue(array $ids, string $ident, bool|int $value, bool $force): bool
-    {
-        $id = $ids[$ident] ?? null;
-        if ($id === null || @IPS_GetObjectIDByIdent($ident, $this->InstanceID) !== $id) {
-            return true;
-        }
-        try {
-            if (!$force && IPS_GetVariable($id)['VariableUpdated'] > 0 && GetValue($id) === $value) {
-                return true;
-            }
-            return $this->SetValue($ident, $value);
-        } catch (\Throwable $error) {
-            $this->SendDebug('FP400 zone status ' . $ident, $error::class, 0);
-            return false;
-        }
     }
 }

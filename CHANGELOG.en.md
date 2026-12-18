@@ -11,6 +11,7 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## 7.0 compared with dev_V6
 
+- Seven dynamic MQTT lists now offer optional read-only report status and count variables. Automations can use **On update** on the report status to handle repeated reports after all list values have been processed.
 - Variable maintenance now protects positions in supported fault, alarm, radar target, feeding schedule, gradient and weather alert lists. It shows why positions or individual fields need review and blocks deletion even through older scan results.
 - The FP400 retries blocked context checks and failed status updates locally. Returning to a previous topic no longer revives an old zone confirmation when a check was temporarily blocked.
 - The Aqara FP400 offers ten optional read-only variables in the variable catalog. Automations can check zone list validity, the number of zones and whether each native zone exists by its stable zone ID.

@@ -15,22 +15,32 @@ trait DynamicListHelper
     protected function SynchronizeDynamicListContext(): void
     {
         $report = $this->StoredDynamicListReport();
-        if ($report !== [] && $report['scope'] !== ($this->DynamicListContext()[1] ?? null)) {
+        if ($report === []) {
+            $this->ResetListStatus();
+            return;
+        }
+        $context = $this->DynamicListContext();
+        if ($report['scope'] !== ($context[1] ?? null)
+            || (isset($report['mqttSlots']) && $this->GetListStatusIDs() !== []
+                && $this->ReadDynamicListReport($context[0], $context[1], $this->lastPayload, $report)['status'] === 'unknown')) {
             $this->ClearDynamicListReport();
+            $this->ResetListStatus();
         }
     }
 
-    protected function ObserveDynamicLists(array $payload, string $rawPayload, bool $retained): void
+    /** null lässt die bisherigen Werte unberührt, ein leerer Report entzieht die Gültigkeit. */
+    protected function ObserveDynamicLists(array $payload, string $rawPayload, bool $retained): ?array
     {
         if (!DynamicListDefinition::IsRelevant($payload)) {
-            return;
+            return null;
         }
         try {
-            $this->StoreDynamicListReport($payload, $rawPayload, $retained);
+            return $this->StoreDynamicListReport($payload, $rawPayload, $retained);
         } catch (\Throwable $error) {
             // Fehler im Zusatzpuffer dürfen die bisherigen Variablenschreibvorgänge nicht verhindern.
             $this->SendDebug('Dynamic list report', $error::class, 0);
             $this->ClearDynamicListReport();
+            return [];
         }
     }
 
@@ -117,18 +127,20 @@ trait DynamicListHelper
         }
     }
 
-    private function StoreDynamicListReport(array $payload, string $rawPayload, bool $retained): void
+    private function StoreDynamicListReport(array $payload, string $rawPayload, bool $retained): ?array
     {
         $context = $this->DynamicListContext();
         if (!isset($context[1])) {
-            return;
+            return null;
         }
         [$definition, $scope] = $context;
         $path = $definition->path;
         $hasList = array_key_exists($path, $payload);
         if (!$hasList && !($path === 'alarms' && array_key_exists('alarm_active', $payload))) {
-            return;
+            return null;
         }
+        // Ein alter Timer darf den neuen Stand nicht mitten in der Payload-Verarbeitung veröffentlichen.
+        $this->SetListStatusRetry(false);
         if ($retained) {
             $report = ['status' => 'unknown'];
         } elseif (!$hasList) {
@@ -146,12 +158,14 @@ trait DynamicListHelper
         }
         if (!$this->SetBuffer(self::LIST_REPORT, json_encode($report, JSON_THROW_ON_ERROR))) {
             $this->ClearDynamicListReport();
+            return [];
         }
+        return $report;
     }
 
-    private function ReadDynamicListReport(DynamicListDefinition $definition, string $scope, array $payload): array
+    private function ReadDynamicListReport(DynamicListDefinition $definition, string $scope, array $payload, ?array $report = null): array
     {
-        $report = $this->StoredDynamicListReport();
+        $report ??= $this->StoredDynamicListReport();
         $path = $definition->path;
         $slots = $report['mqttSlots'] ?? null;
         // LastPayload und Listenpuffer können bei parallelen Meldungen aus verschiedenen Durchläufen stammen.

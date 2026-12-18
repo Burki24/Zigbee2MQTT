@@ -172,6 +172,36 @@ The temperature's last update time tells you when a target was last stored. Use 
 
 The original temperature variable keeps its ID and controls. Older converters that omit the field when the target is cleared provide no explicit signal to invalidate it.
 
+**Dynamic lists in automations**
+
+Under **Advanced device settings → Variables**, you can create two optional read-only variables independently for each supported MQTT list. Selection uses available reports without querying the device. Existing positional variables keep their IDs, values and update order.
+
+| Device and list | Report status (String) | Count (Integer) |
+| --- | --- | --- |
+| Tuya faults | `faults_report_status` | `faults_count` |
+| amina S alarms | `alarms_report_status` | `alarms_count` |
+| Aqara FP400 radar targets | `targets_report_status` | `targets_count` |
+| Inovelli VZM32-SN radar targets | `mmwave_targets_report_status` | `mmwave_targets_count` |
+| Aqara ZNCWWSQ01LM feeding schedule | `schedule_report_status` | `schedule_count` |
+| Philips Hue gradient | `gradient_report_status` | `gradient_count` |
+| HALO+ weather alert interests | `weather_alerts_interest_report_status` | `weather_alerts_interest_count` |
+
+**Trigger your automation on the report status using On update.** Symcon writes the existing values first, then the count if it changed, and finally the status. Repeated list reports update the status even when it stays the same. **On change** only fires when the status changes. Unrelated messages leave the status untouched.
+
+| Script value | Meaning |
+| --- | --- |
+| `reported` | The received list is complete and consistent. The count gives the number of reported positions. |
+| `incomplete` | Some information is missing. For a usable partial list, the count covers only the positions received. |
+| `conflicting` | The alarm state and alarm list disagree. |
+| `invalid` | The list structure or a value is invalid. |
+| `unknown` | No reliable report is available, for example after a restart, a topic change or a retained message. |
+
+For example, on a Tuya meter read `faults__1` only when `faults_report_status` is `reported` and `faults_count` is at least 2. A count of 0 with `reported` means an empty list was received. Previous fault values remain stored. A different fault may occupy the same position after reordering.
+
+The count keeps its previous value when no usable length is available. The initial 0 alone cannot establish that all faults have cleared. On the amina S, use `alarm_active` when alarm details are missing. HALO+ combines partial weather alert reports, so even an empty partial list remains `incomplete`. Report status describes MQTT data. Direct confirmation of native FP400 zones still uses `native_zones_valid`.
+
+If a positional write fails, the module waits for a new report. If an optional status write is blocked or fails, the module retries locally after two seconds. The previous status may remain visible while Symcon cannot write the variable.
+
 **Aqara FP400 native zone status**
 
 Under **Advanced device settings → Variables**, an FP400 with native zones offers ten optional read-only variables. Create `native_zones_valid` first and select the details your automation needs. Selecting a variable does not query the sensor.

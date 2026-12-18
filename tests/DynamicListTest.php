@@ -14,6 +14,9 @@ class DynamicListRecordingDevice extends Zigbee2MQTTDevice
 {
     public array $writes = [];
     public bool $failReport = false;
+    public ?string $failWrite = null;
+    public ?Closure $afterWrite = null;
+    public array $sent = [];
     public bool $legacyExport = false;
 
     public function GetVariableMaintenanceData(): array
@@ -37,6 +40,11 @@ class DynamicListRecordingDevice extends Zigbee2MQTTDevice
         return $this->GetDynamicListState($path);
     }
 
+    protected function getTime(): int
+    {
+        return time();
+    }
+
     protected function SetBuffer(string $Name, string $Data): bool
     {
         if ($Name === 'DynamicListReport' && $Data !== '' && $this->failReport) {
@@ -48,7 +56,20 @@ class DynamicListRecordingDevice extends Zigbee2MQTTDevice
     protected function SetValue(string $ident, mixed $value): bool
     {
         $this->writes[] = $ident;
-        return parent::SetValue($ident, $value);
+        if ($this->failWrite === $ident) {
+            return false;
+        }
+        $result = parent::SetValue($ident, $value);
+        if ($this->afterWrite !== null) {
+            ($this->afterWrite)($ident);
+        }
+        return $result;
+    }
+
+    protected function SendDataToParent(string $Data): string
+    {
+        $this->sent[] = $Data;
+        return '';
     }
 
     protected function SetValueDirect(string $ident, mixed $value): void
@@ -90,6 +111,364 @@ class DynamicListTest extends TestCase
         IPS_SetProperty($this->id, 'MQTTTopic', 'device');
         IPS_ApplyChanges($this->id);
         $this->device->BUFFER_MQTT_SUSPENDED = false;
+    }
+
+    public function testOptionalListStatusIsReadOnlyAndCompletesAfterLegacyValuesAndCount(): void
+    {
+        $this->configure('TS0601_din_1', self::FAULTS);
+        $this->device->sent = [];
+        $rows = $this->selection();
+        $this->assertSame('Fehlerliste – Meldungsstatus', $rows['faults_report_status']['label']);
+        $this->assertSame('Fehlerliste – Anzahl', $rows['faults_count']['label']);
+        $this->assertArrayNotHasKey('faults_overload', $rows);
+        $this->assertArrayNotHasKey('faults_active', $rows);
+        $this->assertFalse(@IPS_GetObjectIDByIdent('faults_report_status', $this->id));
+        $this->selectStatus('faults');
+        $status = $this->variable('faults_report_status');
+        $count = $this->variable('faults_count');
+        $this->assertSame('unknown', GetValue($status));
+        $this->assertSame(VARIABLETYPE_STRING, IPS_GetVariable($status)['VariableType']);
+        $this->assertSame(VARIABLETYPE_INTEGER, IPS_GetVariable($count)['VariableType']);
+        $this->assertSame(0, IPS_GetVariable($status)['VariableAction']);
+        $this->assertSame(0, IPS_GetVariable($count)['VariableAction']);
+        $this->assertSame(['unknown', 'reported', 'incomplete', 'conflicting', 'invalid'], array_column(
+            json_decode(IPS_GetVariable($status)['VariablePresentation']['OPTIONS'], true),
+            'Value'
+        ));
+        $this->device->RequestAction('faults_count', 7);
+        $this->device->RequestAction('faults_report_status', 'reported');
+        $this->report(['faults_count' => 7, 'faults_report_status' => 'reported']);
+        $this->assertSame([], $this->device->writes);
+        $this->assertSame('unknown', GetValue($status));
+        $this->assertSame([], $this->device->sent);
+        $completed = [];
+        $this->device->afterWrite = function (string $ident) use (&$completed, $status, $count): void
+        {
+            if ($ident === 'faults_report_status') {
+                $completed[] = [GetValue($status), GetValue($count), GetValue($this->variable('faults__0'))];
+            }
+        };
+        $this->report(['faults' => ['surge', 'overload']]);
+        $this->assertSame(['faults__0', 'faults__1', 'faults_count', 'faults_report_status'], $this->device->writes);
+        $this->report(['faults' => ['surge', 'overload']]);
+        $this->assertSame(['faults__0', 'faults__1', 'faults_report_status'], $this->device->writes);
+        $this->report(['faults' => ['overload', 'surge']]);
+        $this->assertSame(['faults__0', 'faults__1', 'faults_report_status'], $this->device->writes);
+        $this->report(['linkquality' => 82]);
+        $this->assertNotContains('faults_report_status', $this->device->writes);
+        $this->report(['faults' => []]);
+        $this->assertSame(['faults_count', 'faults_report_status'], $this->device->writes);
+        $this->assertSame([
+            ['reported', 2, 'surge'], ['reported', 2, 'surge'], ['reported', 2, 'overload'], ['reported', 0, 'overload']
+        ], $completed);
+        $this->assertFalse($this->device->listState('faults')['valid']);
+        $this->assertSame([], $this->device->sent);
+        $this->assertSame(['faults__0', 'faults__1'], $this->missingFields());
+    }
+
+    public function testStatusSelectionUsesOnlyObservedReportsAndInvalidatesAfterBufferLoss(): void
+    {
+        $this->configure('SPM01', self::FAULTS);
+        $this->report(['faults' => ['negative_power']]);
+        $this->selectStatus('faults');
+        $status = $this->variable('faults_report_status');
+        $count = $this->variable('faults_count');
+        $this->assertSame('reported', GetValue($status));
+        $this->assertSame(1, GetValue($count));
+        $this->report(['faults' => []], true);
+        $this->assertSame('unknown', GetValue($status));
+        $this->assertSame(1, GetValue($count));
+        $this->report(['faults' => null]);
+        $this->assertSame('invalid', GetValue($status));
+        $this->assertSame(1, GetValue($count));
+        $this->report(['faults' => ['surge']]);
+        $this->device->writes = [];
+        IPS_ApplyChanges($this->id);
+        $this->assertSame([], $this->device->writes);
+        (new ReflectionMethod($this->device, 'SetBuffer'))->invoke($this->device, 'DynamicListReport', '');
+        IPS_ApplyChanges($this->id);
+        IPS_ApplyChanges($this->id);
+        $this->assertSame(['faults_report_status'], $this->device->writes);
+        $this->assertSame('unknown', GetValue($status));
+        $this->assertSame(1, GetValue($count));
+        $this->report(['faults' => []]);
+        IPS_SetProperty($this->id, 'MQTTTopic', 'other');
+        IPS_ApplyChanges($this->id);
+        $this->assertSame('unknown', GetValue($status));
+        $this->assertSame(0, GetValue($count));
+    }
+
+    public function testOptionalAlarmStatusDoesNotTreatCachedDetailsAsAnAllClear(): void
+    {
+        $this->configure('amina S', [
+            'name'      => 'alarms', 'property' => 'alarms', 'type' => 'list', 'access' => 5,
+            'item_type' => ['type' => 'enum', 'name' => 'alarm', 'access' => 5, 'values' => ['overvoltage']]
+        ], [
+            'name'     => 'alarm_active', 'property' => 'alarm_active', 'type' => 'binary', 'access' => 1,
+            'value_on' => true, 'value_off' => false
+        ]);
+        $this->selectStatus('alarms');
+        $status = $this->variable('alarms_report_status');
+        $count = $this->variable('alarms_count');
+        $this->report(['alarms' => ['overvoltage'], 'alarm_active' => true]);
+        $this->assertSame(['alarms__0', 'alarm_active', 'alarms_count', 'alarms_report_status'], $this->device->writes);
+        $this->assertSame('reported', GetValue($status));
+        $this->report(['alarm_active' => false]);
+        $this->assertSame(['alarm_active', 'alarms_report_status'], $this->device->writes);
+        $this->assertSame('incomplete', GetValue($status));
+        $this->assertSame(1, GetValue($count));
+        $this->report(['alarms' => [], 'alarm_active' => true]);
+        $this->assertSame('conflicting', GetValue($status));
+        $this->assertSame(1, GetValue($count));
+        $this->report(['alarms' => [], 'alarm_active' => false]);
+        $this->assertSame('reported', GetValue($status));
+        $this->assertSame(0, GetValue($count));
+        $this->assertSame('overvoltage', GetValue($this->variable('alarms__0')));
+    }
+
+    public function testOptionalCompoundListStatusTracksMissingFieldsAndReportedPositions(): void
+    {
+        $this->configureComposite('VZM32-SN', 'mmwave_targets', ['id', 'x', 'y', 'z', 'dop']);
+        $this->selectStatus('mmwave_targets');
+        $this->report(['mmwave_targets' => [self::TARGET_A, self::TARGET_B]]);
+        $this->assertSame(2, GetValue($this->variable('mmwave_targets_count')));
+        $this->report(['mmwave_targets' => [array_diff_key(self::TARGET_B, ['dop' => true])]]);
+        $this->assertSame('incomplete', GetValue($this->variable('mmwave_targets_report_status')));
+        $this->assertSame(1, GetValue($this->variable('mmwave_targets_count')));
+        $this->assertSame('-2', GetValue($this->variable('mmwave_targets__0__dop')));
+        $this->assertSame(['mmwave_targets_count', 'mmwave_targets_report_status'], array_slice($this->device->writes, -2));
+        $this->configureComposite('ZNCWWSQ01LM', 'schedule', ['days', 'hour', 'minute', 'size'], 3);
+        $this->assertSame('unknown', GetValue($this->variable('mmwave_targets_report_status')));
+        $this->assertArrayNotHasKey('mmwave_targets_count', $this->selection());
+        $this->selectStatus('schedule');
+        $this->report(['schedule' => [['days' => 'mon', 'hour' => 12, 'minute' => 5, 'size' => null]]]);
+        $this->assertSame('incomplete', GetValue($this->variable('schedule_report_status')));
+        $this->report(['schedule' => []]);
+        $this->assertSame('reported', GetValue($this->variable('schedule_report_status')));
+        $this->assertSame(0, GetValue($this->variable('schedule_count')));
+    }
+
+    public function testOptionalGradientAndWeatherStatusesDistinguishPartialAndInvalidLists(): void
+    {
+        $this->configure('929004440102', [
+            'name'      => 'gradient', 'property' => 'gradient', 'type' => 'list', 'access' => 7,
+            'item_type' => ['type' => 'text', 'name' => 'hex', 'access' => 7]
+        ]);
+        $this->selectStatus('gradient');
+        $this->report(['gradient' => ['#012345', '#012345']]);
+        $this->assertSame('reported', GetValue($this->variable('gradient_report_status')));
+        $this->assertSame(2, GetValue($this->variable('gradient_count')));
+        $this->report(['gradient' => []]);
+        $this->assertSame('invalid', GetValue($this->variable('gradient_report_status')));
+        $this->assertSame(2, GetValue($this->variable('gradient_count')));
+        $this->configure('HALO+', [
+            'name'      => 'weather_alerts_interest', 'property' => 'weather_alerts_interest', 'type' => 'list', 'access' => 3,
+            'item_type' => ['type' => 'enum', 'name' => 'alert', 'access' => 3, 'values' => ['TOR']]
+        ]);
+        $this->selectStatus('weather_alerts_interest');
+        $this->report(['weather_alerts_interest' => ['TOR']]);
+        $this->assertSame('incomplete', GetValue($this->variable('weather_alerts_interest_report_status')));
+        $this->assertSame(1, GetValue($this->variable('weather_alerts_interest_count')));
+        $this->report(['current_weather_alert' => 'TOR']);
+        $this->assertNotContains('weather_alerts_interest_report_status', $this->device->writes);
+    }
+
+    public function testOptionalStatusRespectsSelectionAndNeverClaimsForeignVariables(): void
+    {
+        $this->configure('UnrelatedModel', self::FAULTS);
+        $this->assertArrayNotHasKey('faults_count', $this->selection());
+        $this->assertArrayNotHasKey('faults_report_status', $this->selection());
+        $this->configure('TS0601_din_1', self::FAULTS, ['type' => 'numeric', 'property' => 'faults_count', 'name' => 'faults_count', 'access' => 1]);
+        $this->report(['faults_count' => 12]);
+        $this->assertSame(12, GetValue($this->variable('faults_count')));
+        $ident = 'faults_report_status';
+        $write = new ReflectionMethod($this->device, 'WriteAttributeArray');
+        $write->invoke($this->device, 'FilteredAttributes', [$ident]);
+        $this->assertSame('', $this->selection()[$ident]['action']);
+        $this->device->RequestAction('ToggleVariableCreation', $ident);
+        $this->assertFalse(@IPS_GetObjectIDByIdent($ident, $this->id));
+        $write->invoke($this->device, 'FilteredAttributes', []);
+        $this->device->RequestAction('ToggleVariableCreation', $ident);
+        $id = $this->variable($ident);
+        $this->report(['faults' => []]);
+        $this->assertSame('reported', GetValue($id));
+        $this->assertSame(12, GetValue($this->variable('faults_count')));
+        $this->device->RequestAction('ToggleVariableCreation', $ident);
+        IPS_DeleteVariable($id);
+        $this->device->RequestAction('RefreshVariableSelection', true);
+        $this->report(['faults' => []]);
+        $this->assertFalse(@IPS_GetObjectIDByIdent($ident, $this->id));
+        $foreign = IPS_CreateVariable(VARIABLETYPE_STRING);
+        IPS_SetParent($foreign, $this->id);
+        IPS_SetIdent($foreign, $ident);
+        SetValue($foreign, 'custom');
+        $this->report(['faults' => ['surge']]);
+        $this->assertSame('custom', GetValue($foreign));
+        $this->assertArrayNotHasKey($ident, $this->selection());
+        $this->assertContains($foreign, array_column($this->scanBoth()['clearCandidates'], 'variableID'));
+    }
+
+    public function testOptionalStatusRetriesOnlyCurrentValuesWithoutReplayingLegacyWrites(): void
+    {
+        $this->configure('TS0601_din_1', self::FAULTS);
+        $this->selectStatus('faults');
+        $this->report(['faults' => ['overload']]);
+        $status = $this->variable('faults_report_status');
+        $count = $this->variable('faults_count');
+        $this->device->failWrite = 'faults_count';
+        $this->report(['faults' => []]);
+        $this->assertSame('unknown', GetValue($status));
+        $this->assertSame(1, GetValue($count));
+        $this->device->writes = [];
+        $this->device->failWrite = null;
+        $this->device->RequestAction('RetryDynamicListStatus', true);
+        $this->device->RequestAction('RetryDynamicListStatus', true);
+        $this->assertSame(['faults_count', 'faults_report_status'], $this->device->writes);
+        $this->assertSame('reported', GetValue($status));
+        $this->assertSame(0, GetValue($count));
+        $this->device->failWrite = 'faults_report_status';
+        $this->report(['faults' => null]);
+        $this->device->failWrite = null;
+        $this->report(['faults' => ['surge']]);
+        $this->device->RequestAction('RetryDynamicListStatus', true);
+        $this->assertSame(['faults__0', 'faults_count', 'faults_report_status'], $this->device->writes);
+        $this->assertSame('reported', GetValue($status));
+        $this->device->failReport = true;
+        $this->report(['faults' => []]);
+        $this->assertSame('unknown', GetValue($status));
+        $this->assertSame(1, GetValue($count));
+    }
+
+    public function testOptionalStatusNeverCompletesWithAnUnwrittenSlot(): void
+    {
+        $this->configure('TS0601_din_1', self::FAULTS);
+        $this->selectStatus('faults');
+        $this->report(['faults' => ['overload']]);
+        $this->device->failWrite = 'faults__0';
+        $this->report(['faults' => ['surge', 'overload']]);
+        $this->assertSame('overload', GetValue($this->variable('faults__0')));
+        $this->assertSame('unknown', GetValue($this->variable('faults_report_status')));
+        $this->assertSame(1, GetValue($this->variable('faults_count')));
+        $this->device->failWrite = null;
+        $this->device->RequestAction('RetryDynamicListStatus', true);
+        $this->assertSame('unknown', GetValue($this->variable('faults_report_status')));
+        $this->report(['faults' => ['surge', 'overload']]);
+        $this->assertSame('reported', GetValue($this->variable('faults_report_status')));
+    }
+
+    public function testSelectingOnlyStatusDoesNotCreateACountOrTrustOldPayloadAfterRestart(): void
+    {
+        $this->configure('TS0601_din_1', self::FAULTS);
+        $this->report(['faults' => ['surge']]);
+        $this->selection();
+        $this->device->RequestAction('ToggleVariableCreation', 'faults_report_status');
+        $id = $this->variable('faults_report_status');
+        $this->assertSame('reported', GetValue($id));
+        $this->report(['faults' => []]);
+        $this->assertSame(['faults_report_status'], $this->device->writes);
+        $this->assertFalse(@IPS_GetObjectIDByIdent('faults_count', $this->id));
+        $this->device->lastPayload = ['faults' => ['overload']];
+        IPS_ApplyChanges($this->id);
+        $this->assertSame('unknown', GetValue($id));
+        $this->report(['faults' => ['surge']]);
+        $this->assertSame('reported', GetValue($id));
+        $this->device->writes = [];
+        $this->device->RequestAction('ToggleVariableCreation', 'faults_count');
+        $this->assertSame(['faults_count'], $this->device->writes);
+        $this->assertSame(1, GetValue($this->variable('faults_count')));
+    }
+
+    public function testSelectingOnlyCountDoesNotCreateAStatusOrResetTheCountOnInvalidData(): void
+    {
+        $this->configure('TS0601_din_1', self::FAULTS);
+        $this->selection();
+        $this->device->RequestAction('ToggleVariableCreation', 'faults_count');
+        $this->report(['faults' => ['surge', 'overload']]);
+        $this->assertSame(['faults__0', 'faults__1', 'faults_count'], $this->device->writes);
+        $this->report(['faults' => ['overload', 'surge']]);
+        $this->assertSame(['faults__0', 'faults__1'], $this->device->writes);
+        $this->report(['faults' => null]);
+        $this->assertSame([], $this->device->writes);
+        $this->assertSame(2, GetValue($this->variable('faults_count')));
+        $this->assertFalse(@IPS_GetObjectIDByIdent('faults_report_status', $this->id));
+    }
+
+    public function testListStatusRecoversLocallyWhenThePublicationLockIsBusy(): void
+    {
+        $this->configure('TS0601_din_4', self::FAULTS);
+        $this->selectStatus('faults');
+        $this->report(['faults' => ['surge']]);
+        $status = $this->variable('faults_report_status');
+        $timer = new ReflectionMethod($this->device, 'GetTimerInterval');
+        $this->device->sent = [];
+        $lock = 'Z2M_ListStatus_' . $this->id;
+        $this->assertTrue(IPS_SemaphoreEnter($lock, 0));
+        try {
+            $this->report(['faults' => []]);
+            $this->assertSame('unknown', GetValue($status));
+            $this->assertGreaterThan(0, $timer->invoke($this->device, 'DynamicListStatusRetry'));
+        } finally {
+            IPS_SemaphoreLeave($lock);
+        }
+        $this->device->RequestAction('RetryDynamicListStatus', true);
+        $this->assertSame(0, $timer->invoke($this->device, 'DynamicListStatusRetry'));
+        $this->assertSame(['faults_report_status', 'faults_count', 'faults_report_status'], $this->device->writes);
+        $this->assertSame('reported', GetValue($status));
+        $this->assertSame(0, GetValue($this->variable('faults_count')));
+        $this->assertSame([], $this->device->sent);
+    }
+
+    public function testTopicChangeDuringCountWriteCannotCompleteTheOldReport(): void
+    {
+        $this->configure('TS0601_din_1', self::FAULTS);
+        $this->selectStatus('faults');
+        $this->report(['faults' => []]);
+        $this->device->afterWrite = function (string $ident): void
+        {
+            if ($ident === 'faults_count') {
+                IPS_SetProperty($this->id, 'MQTTTopic', 'other');
+                IPS_ApplyChanges($this->id);
+            }
+        };
+        $this->report(['faults' => ['surge']]);
+        $this->assertSame('unknown', GetValue($this->variable('faults_report_status')));
+        $this->device->RequestAction('RetryDynamicListStatus', true);
+        $this->assertSame(['faults__0', 'faults_count', 'faults_report_status'], $this->device->writes);
+    }
+
+    public function testPendingRetryCannotCompleteDuringTheNextReport(): void
+    {
+        $this->configure('SPM02', self::FAULTS);
+        $this->selectStatus('faults');
+        $this->device->failWrite = 'faults_count';
+        $this->report(['faults' => ['surge']]);
+        $this->device->failWrite = null;
+        $this->device->afterWrite = function (string $ident): void
+        {
+            if ($ident === 'faults__0') {
+                $this->device->RequestAction('RetryDynamicListStatus', true);
+            }
+        };
+        $this->report(['faults' => ['overload', 'surge']]);
+        $this->assertSame(['faults__0', 'faults__1', 'faults_count', 'faults_report_status'], $this->device->writes);
+    }
+
+    public function testForeignExposeCannotReplaceAnOwnedStatusAndUnknownModelKeepsItsOwnPayload(): void
+    {
+        $this->configure('SPM01', self::FAULTS);
+        $this->selectStatus('faults');
+        $status = $this->variable('faults_report_status');
+        $feature = ['property' => 'faults_report_status', 'name' => 'faults_report_status', 'type' => 'numeric', 'access' => 3];
+        $this->report(['exposes' => [self::FAULTS, $feature], 'faults_report_status' => 42, 'faults' => []]);
+        $this->assertSame('reported', GetValue($status));
+        $this->assertSame(0, IPS_GetVariable($status)['VariableAction']);
+        $this->assertSame(VARIABLETYPE_STRING, IPS_GetVariable($status)['VariableType']);
+        $this->assertArrayNotHasKey('faults_report_status', $this->inputs()['LastPayload']);
+        $this->configure('UnrelatedModel', self::FAULTS);
+        $this->assertSame('unknown', GetValue($status));
+        $this->assertSame([], $this->scanBoth()['clearCandidates']);
+        $this->report(['alarms_report_status' => 'other']);
+        $this->assertSame('other', $this->inputs()['LastPayload']['alarms_report_status']);
     }
 
     public function testTuyaFaultSlotsKeepIdentityAndUserSettingsAcrossShrinkEmptyAndReturn(): void
@@ -727,6 +1106,22 @@ class DynamicListTest extends TestCase
         $this->assertSame(['unknown', 'unknown'], array_column($scan['reviewCandidates'], 'listStatus'));
         $this->assertSame($scan, StaleVariableCleanupHelper::ProtectLegacyListCandidates($scan, $resolve));
         $this->assertSame([$this->id], $calls);
+    }
+
+    private function selection(): array
+    {
+        return array_column((new ReflectionMethod($this->device, 'BuildVariableSelectionFormValues'))->invoke($this->device), null, 'ident');
+    }
+
+    private function selectStatus(string $path): void
+    {
+        $rows = $this->selection();
+        foreach (['_report_status', '_count'] as $suffix) {
+            $ident = $path . $suffix;
+            $this->assertArrayHasKey($ident, $rows);
+            $this->device->RequestAction('ToggleVariableCreation', $ident);
+            $this->assertIsInt(@IPS_GetObjectIDByIdent($ident, $this->id));
+        }
     }
 
     private function reviewStatuses(): array

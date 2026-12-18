@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/libs/ModulBase.php';
 require_once dirname(__DIR__) . '/libs/RoutingTableRefresh.php';
 require_once __DIR__ . '/Helper/DynamicListHelper.php';
+require_once __DIR__ . '/Helper/DynamicListStatus.php';
 require_once __DIR__ . '/Helper/FP400ZoneDevice.php';
 require_once __DIR__ . '/Helper/FP400ZoneStatus.php';
 require_once __DIR__ . '/Helper/FP400SoftwareZones.php';
@@ -16,6 +17,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
 {
     use \Zigbee2MQTT\RoutingTableRefresh;
     use \Zigbee2MQTT\DynamicListHelper;
+    use \Zigbee2MQTT\DynamicListStatus;
     use \Zigbee2MQTT\FP400ZoneDevice;
     use \Zigbee2MQTT\FP400ZoneStatus;
     use \Zigbee2MQTT\FP400SoftwareZones;
@@ -52,8 +54,10 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
         $this->RegisterAttributeArray(self::DEVICE_ROUTING_TABLE, []);
         $this->RegisterAttributeArray(self::DEVICE_OBSERVED_ROUTE, []);
         $this->RegisterAttributeArray(self::FP400_STATUS_IDS, []);
+        $this->RegisterAttributeArray(self::LIST_STATUS_IDS, []);
         try {
             $this->RegisterTimer(self::FP400_STATUS_TIMEOUT, 0, '@IPS_RequestAction($_IPS["TARGET"], "CheckFP400ZoneStatus", true);');
+            $this->RegisterTimer(self::LIST_STATUS_RETRY, 0, '@IPS_RequestAction($_IPS["TARGET"], "RetryDynamicListStatus", true);');
         } catch (\Throwable) {
             // The instance interface can be unavailable during a module reload.
         }
@@ -160,6 +164,10 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
     public function RequestAction(string $ident, mixed $value): void
     {
         switch ($ident) {
+            case 'RetryDynamicListStatus':
+                $this->RetryDynamicListStatus();
+                return;
+
             case 'CheckFP400ZoneStatus':
                 $this->CheckFP400ZoneStatus();
                 return;

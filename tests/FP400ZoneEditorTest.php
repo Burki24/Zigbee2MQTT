@@ -1203,8 +1203,20 @@ class FP400ZoneEditorTest extends TestCase
         $this->assertArrayNotHasKey('count', $lists['targets']);
         $this->assertSame([], $this->gateway->publications);
 
+        $this->selectZoneStatus();
+        $this->device->RequestAction('ToggleVariableCreation', 'targets_report_status');
+        $this->device->RequestAction('ToggleVariableCreation', 'targets_count');
+        $this->assertSame('incomplete', GetValue(IPS_GetObjectIDByIdent('targets_report_status', $this->deviceID)));
+        $this->assertSame(1, $this->zoneStatusValue('targets_count'));
+        $this->device->writes = [];
         $this->publishReport(['targets' => []]);
+        $this->assertSame([['targets_count', 0], ['targets_report_status', 'reported']], $this->device->writes);
+        $this->assertTrue($this->zoneStatusValue('native_zones_valid'));
+        $this->assertSame(1, $this->zoneStatusValue('native_zones_count'));
+        $this->assertSame([], $this->gateway->publications);
+        $this->device->writes = [];
         $this->confirmList([]);
+        $this->assertSame([['native_zones_count', 0], ['native_zones_valid', true]], $this->device->writes);
         $this->gateway->publications = [];
         $this->device->writes = [];
         $scan = StaleVariableCleanupHelper::ScanInstance($this->deviceID);

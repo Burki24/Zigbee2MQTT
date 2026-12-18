@@ -1125,6 +1125,9 @@ abstract class ModulBase extends \IPSModuleStrict
             'LatestPayload' => $this->latestPayload
         ];
         $lists = $this->GetDynamicListMaintenanceData($data['LastPayload'], $data['Exposes']);
+        if ($this instanceof \Zigbee2MQTTDevice && ($ids = $this->GetListStatusIDs()) !== []) {
+            $data['ListStatusIDs'] = $ids;
+        }
         if ($lists !== []) {
             $data['DynamicLists'] = $lists;
         }

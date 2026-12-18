@@ -11,6 +11,7 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## 7.0 gegenüber dev_V6
 
+- Für sieben dynamische MQTT-Listen kannst du Meldungsstatus und Anzahl einzeln als schreibgeschützte Variablen anlegen. Automationen können über „Bei Aktualisierung“ am Meldungsstatus auch wiederholte Meldungen nach der Verarbeitung aller Listenwerte auswerten.
 - Die Variablen-Wartung schützt jetzt auch Einträge in unterstützten Listen für Fehler, Alarme, Radarziele, Fütterungspläne, Farbverläufe und Wetterwarnungen. Fehlen Positionen oder einzelne Felder, zeigt sie den Prüfgrund an. Der Löschschutz gilt auch für ältere Suchergebnisse.
 - Der FP400 wiederholt blockierte Kontextprüfungen und fehlgeschlagene Statusaktualisierungen lokal. Nach einem Topicwechsel kann eine alte Zonenbestätigung auch bei vorübergehend blockierter Prüfung nicht wieder gültig werden.
 - Für den Aqara FP400 kannst du in der Variablenverwaltung zehn schreibgeschützte Statusvariablen einzeln anlegen. Automationen können die Gültigkeit der Sensorzonen, ihre Anzahl und das Vorhandensein jeder Zone anhand ihrer festen Zonennummer prüfen.

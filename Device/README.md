@@ -371,6 +371,36 @@ Sobald das Gerät mit dem numerischen Expose `timer_mode_target_temp` erstmals e
 
 Die bisherige Temperaturvariable behält ihre ID und Bedienung. Ältere Converter, die das Feld beim Löschen weglassen, liefern kein eindeutiges Löschsignal.
 
+**Dynamische Listen in Automationen**
+
+Unter **Erweiterte Geräteeinstellungen → Variablen** kannst du für jede unterstützte MQTT-Liste zwei schreibgeschützte Variablen einzeln anlegen. Die Auswahl verwendet die bereits vorliegenden Meldungen und löst keine Geräteabfrage aus. Bestehende Positionsvariablen behalten ihre IDs, Werte und bisherige Aktualisierungsreihenfolge.
+
+| Gerät und Liste | Meldungsstatus (String) | Anzahl (Integer) |
+| --- | --- | --- |
+| Tuya – Fehler | `faults_report_status` | `faults_count` |
+| amina S – Alarme | `alarms_report_status` | `alarms_count` |
+| Aqara FP400 – Radarziele | `targets_report_status` | `targets_count` |
+| Inovelli VZM32-SN – Radarziele | `mmwave_targets_report_status` | `mmwave_targets_count` |
+| Aqara ZNCWWSQ01LM – Fütterungsplan | `schedule_report_status` | `schedule_count` |
+| Philips Hue – Farbverlauf | `gradient_report_status` | `gradient_count` |
+| HALO+ – ausgewählte Wetterwarnungen | `weather_alerts_interest_report_status` | `weather_alerts_interest_count` |
+
+**Für eine Automation wähle „Bei Aktualisierung“ am Meldungsstatus.** Symcon schreibt zuerst die bisherigen Werte, dann eine geänderte Anzahl und zuletzt den Status. Derselbe Status wird bei einer erneuten Listenmeldung wieder aktualisiert. „Bei Änderung“ reagiert nur auf einen Statuswechsel. Eine Meldung ohne Bezug zur Liste löst keine Statusaktualisierung aus.
+
+| Wert im Skript | Bedeutung |
+| --- | --- |
+| `reported` | Die empfangene Liste ist vollständig und widerspruchsfrei. Die Anzahl gibt die gemeldeten Positionen an. |
+| `incomplete` | Angaben fehlen. Bei einer auswertbaren Teilliste zählt die Anzahl nur die empfangenen Positionen. |
+| `conflicting` | Alarmstatus und Alarmliste widersprechen sich. |
+| `invalid` | Die Struktur oder ein Wert der Liste ist ungültig. |
+| `unknown` | Es liegt keine verlässliche Meldung vor, etwa nach einem Neustart, Topicwechsel oder einer vom Broker gespeicherten Meldung. |
+
+Beispiel für einen Tuya-Zähler. Werte `faults__1` nur aus, wenn `faults_report_status` den Wert `reported` hat und `faults_count` mindestens 2 beträgt. Bei `reported` und Anzahl 0 wurde eine leere Liste gemeldet. Die bisherigen Fehlerwerte bleiben gespeichert. Nach einer Umsortierung kann an derselben Position ein anderer Fehler stehen.
+
+Ohne auswertbare Länge bleibt die letzte Anzahl erhalten. Auch der Anfangswert 0 allein ist keine Entwarnung. Bei der amina S bleibt `alarm_active` maßgeblich, wenn die Alarmdetails fehlen. HALO+ setzt die Wetterwarnliste aus Teilmeldungen zusammen. Ihr Status bleibt deshalb auch bei einer leeren Teilliste `incomplete`. Der Meldungsstatus beschreibt die MQTT-Daten. Für die direkte Bestätigung nativer FP400-Zonen gilt weiterhin `native_zones_valid`.
+
+Scheitert das Schreiben einer Listenposition, wartet das Modul auf eine neue Meldung. Bei einem blockierten oder fehlgeschlagenen Schreibzugriff auf die optionalen Statusvariablen versucht es die Aktualisierung nach zwei Sekunden lokal erneut. Solange Symcon den Status nicht schreiben kann, kann der vorherige Wert sichtbar bleiben.
+
 **Aqara FP400 – Status der nativen Sensorzonen**
 
 Unter **Erweiterte Geräteeinstellungen → Variablen** kannst du bei einem FP400 mit nativen Zonen bis zu zehn schreibgeschützte Variablen einzeln anlegen. Starte mit `native_zones_valid` und wähle danach die für deine Automation benötigten Angaben. Die Auswahl löst keine Sensorabfrage aus.
