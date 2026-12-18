@@ -1,0 +1,441 @@
+<?php
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/stubs/autoload.php';
+require_once __DIR__ . '/../Device/module.php';
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use Zigbee2MQTT\Maintenance\StaleVariableCleanupHelper;
+
+/** Auch wiederholte Schreibzugriffe mit gleichem Wert in derselben Sekunde erfassen. */
+class DynamicListRecordingDevice extends Zigbee2MQTTDevice
+{
+    public array $writes = [];
+
+    protected function SetValue(string $ident, mixed $value): bool
+    {
+        $this->writes[] = $ident;
+        return parent::SetValue($ident, $value);
+    }
+
+    protected function SetValueDirect(string $ident, mixed $value): void
+    {
+        $this->writes[] = $ident;
+        parent::SetValueDirect($ident, $value);
+    }
+}
+
+class DynamicListTest extends TestCase
+{
+    private const DEVICE_MODULE = '{E5BB36C6-A70B-EB23-3716-9151A09AC8A2}';
+    private const FAULTS = [
+        'name'      => 'faults',
+        'property'  => 'faults',
+        'type'      => 'list',
+        'access'    => 1,
+        'category'  => 'diagnostic',
+        'item_type' => ['name' => 'fault', 'type' => 'enum', 'access' => 1, 'values' => ['surge', 'overload', 'over_voltage', 'magnetism']]
+    ];
+    private const TARGET_A = ['id' => 1, 'x' => 12, 'y' => 20, 'z' => 30, 'dop' => -2];
+    private const TARGET_B = ['id' => 2, 'x' => 45, 'y' => 60, 'z' => 70, 'dop' => 0];
+
+    private int $id;
+    private DynamicListRecordingDevice $device;
+
+    protected function setUp(): void
+    {
+        IPS\Kernel::reset();
+        IPS\ModuleLoader::loadLibrary(__DIR__ . '/../library.json');
+        IPS\ModuleLoader::loadLibrary(__DIR__ . '/stubs/CoreStubs/library.json');
+        $this->id = IPS\ObjectManager::registerObject(1);
+        IPS\InstanceManager::createInstance($this->id, array_replace(
+            IPS\ModuleLoader::getModule(self::DEVICE_MODULE),
+            ['Class' => DynamicListRecordingDevice::class]
+        ));
+        $this->device = IPS\InstanceManager::getInstanceInterface($this->id);
+        IPS_SetProperty($this->id, 'MQTTBaseTopic', 'test');
+        IPS_SetProperty($this->id, 'MQTTTopic', 'device');
+        IPS_ApplyChanges($this->id);
+        $this->device->BUFFER_MQTT_SUSPENDED = false;
+    }
+
+    public function testTuyaFaultSlotsKeepIdentityAndUserSettingsAcrossShrinkEmptyAndReturn(): void
+    {
+        $this->configure('TS0601_din_1', self::FAULTS);
+        $this->report(['faults' => ['surge', 'overload']]);
+        $first = $this->variable('faults__0');
+        $second = $this->variable('faults__1');
+        $this->assertSame('surge', GetValue($first));
+        $this->assertSame('overload', GetValue($second));
+        IPS_SetName($second, 'Second fault');
+        IPS_CreateVariableProfile('Test.Fault', VARIABLETYPE_STRING);
+        IPS_SetVariableCustomProfile($second, 'Test.Fault');
+        $script = IPS_CreateScript(0);
+        IPS_SetVariableCustomAction($second, $script);
+
+        $this->report(['faults' => ['overload']]);
+        $this->assertSame(['overload'], $this->inputs()['LastPayload']['faults']);
+        $this->assertSame('overload', GetValue($first));
+        $this->assertSame(['faults__0'], $this->device->writes);
+        $this->report(['faults' => []]);
+        $this->assertSame([], $this->inputs()['LastPayload']['faults']);
+        $this->assertSame([], $this->device->writes);
+        $this->assertSame('overload', GetValue($first));
+        $this->assertSame('overload', GetValue($second));
+
+        $this->report(['faults' => ['surge', 'over_voltage']]);
+        $this->assertSame($first, $this->variable('faults__0'));
+        $this->assertSame($second, $this->variable('faults__1'));
+        $this->assertSame('over_voltage', GetValue($second));
+        $this->assertSame('Second fault', IPS_GetName($second));
+        $variable = IPS_GetVariable($second);
+        $this->assertSame(VARIABLETYPE_STRING, $variable['VariableType']);
+        $this->assertSame('Test.Fault', $variable['VariableCustomProfile']);
+        $this->assertSame($script, $variable['VariableCustomAction']);
+        $root = $this->variable('faults');
+        $this->assertSame('', GetValue($root));
+        $this->assertSame(0, IPS_GetVariable($root)['VariableUpdated']);
+        $idents = array_map(static fn (int $id): string => IPS_GetObject($id)['ObjectIdent'], IPS_GetChildrenIDs($this->id));
+        $this->assertSame([], array_intersect(['faults_count', 'faults_active', 'faults_valid', 'faults_overload'], $idents));
+    }
+
+    public function testAminaAlarmEndAndCachedDetailsRemainSeparate(): void
+    {
+        $this->configure('amina S', [
+            'name'      => 'alarms', 'property' => 'alarms', 'type' => 'list', 'access' => 5,
+            'item_type' => ['name' => 'alarm', 'type' => 'enum', 'access' => 5, 'values' => ['overvoltage']]
+        ], [
+            'name'   => 'alarm_active', 'property' => 'alarm_active', 'type' => 'binary',
+            'access' => 1, 'value_on' => true, 'value_off' => false
+        ]);
+        $this->report(['alarm_active' => true, 'alarms' => ['overvoltage']]);
+        $active = $this->variable('alarm_active');
+        $detail = $this->variable('alarms__0');
+        $this->assertTrue(GetValue($active));
+
+        $this->report(['alarm_active' => false]);
+        $this->assertFalse(GetValue($active));
+        $this->assertSame(['alarm_active'], $this->device->writes);
+        $this->assertArrayNotHasKey('alarms', $this->inputs()['LatestPayload']);
+        $this->assertSame(['overvoltage'], $this->inputs()['LastPayload']['alarms']);
+        $this->assertSame('overvoltage', GetValue($detail));
+
+        // Ein erneut mitgelieferter Detailwert darf den Alarmstatus nicht einschalten.
+        $this->report(['alarm_active' => false, 'alarms' => ['overvoltage']]);
+        $this->assertFalse(GetValue($active));
+        $this->assertSame($detail, $this->variable('alarms__0'));
+        $this->assertSame(['alarm_active', 'alarms__0'], $this->device->writes);
+    }
+
+    public function testInovelliTargetsFollowPositionsAndStopWritingOmittedCoordinates(): void
+    {
+        $this->configureComposite('VZM32-SN', 'mmwave_targets', ['id', 'x', 'y', 'z', 'dop']);
+        $this->report(['mmwave_targets' => [self::TARGET_A, self::TARGET_B]]);
+        $first = $this->variable('mmwave_targets__0__id');
+        $second = $this->variable('mmwave_targets__1__id');
+        $this->assertSame('1', GetValue($first));
+        $this->report(['mmwave_targets' => [self::TARGET_B, self::TARGET_A]]);
+        $this->assertSame('2', GetValue($first));
+        $this->assertSame('1', GetValue($second));
+        $this->assertSame('45', GetValue($this->variable('mmwave_targets__0__x')));
+
+        $this->report(['mmwave_targets' => [self::TARGET_B]]);
+        $this->assertSame([self::TARGET_B], $this->inputs()['LastPayload']['mmwave_targets']);
+        $this->assertCount(5, $this->device->writes);
+        foreach (self::TARGET_A as $field => $value) {
+            $ident = 'mmwave_targets__1__' . $field;
+            $this->assertNotContains($ident, $this->device->writes);
+            $this->assertSame((string) $value, GetValue($this->variable($ident)));
+        }
+        $this->report(['mmwave_targets' => []]);
+        $this->assertSame([], $this->device->writes);
+        $this->assertSame($second, $this->variable('mmwave_targets__1__id'));
+    }
+
+    public function testFP400TargetWithoutZoneDoesNotInheritThePreviousZoneInThePayload(): void
+    {
+        $this->configureComposite('FP400', 'targets', ['id', 'x', 'y', 'zone']);
+        $this->report(['targets' => [['id' => 1, 'x' => 20, 'y' => 35, 'zone' => 2]]]);
+        $slot = $this->variable('targets__0__zone');
+        $newTarget = ['id' => 3, 'x' => 10, 'y' => 40];
+        $this->report(['targets' => [$newTarget]]);
+        $this->assertSame([$newTarget], $this->inputs()['LastPayload']['targets']);
+        $this->assertSame('3', GetValue($this->variable('targets__0__id')));
+        $this->assertNotContains('targets__0__zone', $this->device->writes);
+        $this->assertSame('2', GetValue($slot));
+
+        $this->report(['targets' => [$newTarget + ['zone' => 0]]]);
+        $this->assertSame($slot, $this->variable('targets__0__zone'));
+        $this->assertSame('0', GetValue($slot));
+        $this->assertContains('targets__0__zone', $this->device->writes);
+    }
+
+    public function testFeederScheduleDistinguishesMissingNullAndRestoredFields(): void
+    {
+        $this->configureComposite('ZNCWWSQ01LM', 'schedule', ['days', 'hour', 'minute', 'size'], 3);
+        $morning = ['days' => 'everyday', 'hour' => 8, 'minute' => 0, 'size' => 2];
+        $evening = ['days' => 'mon', 'hour' => 18, 'minute' => 30, 'size' => 1];
+        $this->report(['schedule' => [$morning, $evening]]);
+        $size = $this->variable('schedule__0__size');
+        $later = $this->variable('schedule__1__hour');
+        $partial = ['days' => 'mon', 'hour' => 18, 'minute' => 30];
+        foreach ([$partial, $partial + ['size' => null]] as $entry) {
+            $this->report(['schedule' => [$entry]]);
+            $this->assertSame([$entry], $this->inputs()['LastPayload']['schedule']);
+            $this->assertSame(['schedule__0__days', 'schedule__0__hour', 'schedule__0__minute'], $this->device->writes);
+            $this->assertSame('2', GetValue($size));
+            $this->assertSame('18', GetValue($later));
+        }
+        $this->report(['schedule' => [$evening, $morning]]);
+        $this->assertSame('1', GetValue($size));
+        $this->assertSame('8', GetValue($later));
+    }
+
+    public function testHueGradientPreservesOrderDuplicatesAndRepeatedUpdates(): void
+    {
+        $this->configure('929004440102', [
+            'name'      => 'gradient', 'property' => 'gradient', 'type' => 'list', 'access' => 7,
+            'item_type' => ['type' => 'text', 'name' => 'hex', 'access' => 7]
+        ]);
+        $this->report(['gradient' => ['#FF0000', '#00FF00', '#00FF00']]);
+        $tail = $this->variable('gradient__2');
+        $this->assertSame('#00FF00', GetValue($this->variable('gradient__1')));
+        $this->assertSame('#00FF00', GetValue($tail));
+        $colors = ['#00FF00', '#FF0000'];
+        $this->report(['gradient' => $colors]);
+        $this->assertSame('#00FF00', GetValue($this->variable('gradient__0')));
+        $this->assertSame('#FF0000', GetValue($this->variable('gradient__1')));
+        $this->assertSame('#00FF00', GetValue($tail));
+        $this->report(['gradient' => $colors]);
+        $this->assertSame(['gradient__0', 'gradient__1'], $this->device->writes);
+        $this->report(['color_mode' => 'xy']);
+        $this->assertArrayNotHasKey('gradient', $this->inputs()['LatestPayload']);
+        $this->assertSame($colors, $this->inputs()['LastPayload']['gradient']);
+        $this->assertNotContains('gradient__0', $this->device->writes);
+    }
+
+    public static function incompleteFaultReports(): iterable
+    {
+        yield 'missing property' => [['linkquality' => 80], false];
+        yield 'explicit null' => [['faults' => null], false];
+        yield 'empty JSON object' => [['faults' => new stdClass()], false];
+        yield 'retained empty list' => [['faults' => []], true];
+    }
+
+    #[DataProvider('incompleteFaultReports')]
+    public function testIncompleteReportsNeverResetFaultVariables(array $payload, bool $retained): void
+    {
+        $this->configure('SPM01', self::FAULTS);
+        // Diese Modellvariante meldet für das Bit "magnetism" den Wert "negative_power".
+        $this->report(['faults' => ['negative_power']]);
+        $slot = $this->variable('faults__0');
+        $this->report($payload, $retained);
+        $this->assertSame($slot, $this->variable('faults__0'));
+        $this->assertSame('negative_power', GetValue($slot));
+        $this->assertNotContains('faults__0', $this->device->writes);
+        $this->assertNotContains('faults', $this->device->writes);
+        $this->assertSame(0, IPS_GetVariable($this->variable('faults'))['VariableUpdated']);
+        $this->report(['faults' => ['surge']]);
+        $this->assertSame('surge', GetValue($slot));
+    }
+
+    public function testTextFaultsOnTuyaWaterValveRemainScalar(): void
+    {
+        $this->configure('TS0601_water_valve', [
+            'name' => 'faults', 'property' => 'faults', 'type' => 'text', 'access' => 1
+        ]);
+        $this->report(['faults' => 'battery_alarm,cover_alarm']);
+        $id = $this->variable('faults');
+        $this->assertSame('battery_alarm,cover_alarm', GetValue($id));
+        $this->report(['faults' => 'no_alarm']);
+        $this->assertSame('no_alarm', GetValue($id));
+        $this->assertSame('no_alarm', $this->inputs()['LastPayload']['faults']);
+        $this->assertSame(['faults'], $this->device->writes);
+        $this->assertArrayNotHasKey('faults', $this->inputs()['DynamicLists'] ?? []);
+    }
+
+    public function testHaloWeatherWarningDoesNotReplaceConfiguredInterests(): void
+    {
+        $this->configure('HALO+', [
+            'name'      => 'weather_alerts_interest', 'property' => 'weather_alerts_interest',
+            'type'      => 'list', 'access' => 3, 'category' => 'config',
+            'item_type' => ['name' => 'alert', 'type' => 'enum', 'access' => 3, 'values' => ['SVR', 'TOR']]
+        ]);
+        $this->report(['weather_alerts_interest' => ['SVR', 'TOR']]);
+        $slot = $this->variable('weather_alerts_interest__1');
+        $this->report(['current_weather_alert' => 'SVR']);
+        $this->assertArrayNotHasKey('weather_alerts_interest', $this->inputs()['LatestPayload']);
+        $this->assertSame(['SVR', 'TOR'], $this->inputs()['LastPayload']['weather_alerts_interest']);
+        $this->report(['weather_alerts_interest' => ['TOR']]);
+        $this->assertSame(['weather_alerts_interest__0'], $this->device->writes);
+        $this->assertSame('TOR', GetValue($slot));
+        $this->assertSame('SVR', $this->inputs()['LastPayload']['current_weather_alert']);
+    }
+
+    public function testSberObjectWithListExposeKeepsNamedFields(): void
+    {
+        // Der Converter liefert ein Objekt mit dieser Schreibweise statt numerischer Positionen.
+        $this->configure('SBDV-00205', [
+            'name'      => 'rtc_status', 'property' => 'rtc_status', 'type' => 'list', 'access' => 5,
+            'item_type' => ['name' => 'rtc_status_list', 'type' => 'composite', 'access' => 5, 'features' => []]
+        ]);
+        $this->report(['rtc_status' => ['unavailable' => true, 'data_not_vaild' => false]]);
+        $id = $this->variable('rtc_status__unavailable');
+        $this->report(['rtc_status' => ['data_not_vaild' => true]]);
+        $this->assertSame(['unavailable' => true, 'data_not_vaild' => true], $this->inputs()['LastPayload']['rtc_status']);
+        $this->assertSame(['rtc_status__data_not_vaild'], $this->device->writes);
+        $this->assertSame($id, $this->variable('rtc_status__unavailable'));
+        $this->assertArrayNotHasKey('rtc_status', $this->inputs()['DynamicLists'] ?? []);
+    }
+
+    public function testGreenPowerBytesRemainEventDataEvenWhenRepeated(): void
+    {
+        $this->configure('GenericGreenPower', [
+            'name'      => 'payload', 'property' => 'payload', 'type' => 'list', 'access' => 1,
+            'item_type' => ['type' => 'numeric', 'name' => 'payload', 'access' => 1]
+        ]);
+        $this->report(['payload' => [0, 255]]);
+        $this->report(['payload' => [0, 255]]);
+        $this->assertSame(['payload__0', 'payload__1'], $this->device->writes);
+        $this->report(['payload' => []]);
+        $this->assertSame([], $this->device->writes);
+        $this->assertSame('255', GetValue($this->variable('payload__1')));
+        $this->assertArrayNotHasKey('payload', $this->inputs()['DynamicLists'] ?? []);
+    }
+
+    public function testUnrelatedListWithSameNameRetainsNormalMaintenanceRules(): void
+    {
+        $this->configure('UnrelatedModel', self::FAULTS);
+        $this->report(['faults' => ['surge', 'overload']]);
+        $id = $this->variable('faults__1');
+        $this->report(['faults' => ['surge']]);
+        $this->assertArrayNotHasKey('faults', $this->inputs()['DynamicLists'] ?? []);
+        $scan = StaleVariableCleanupHelper::ScanInstance($this->id);
+        $this->assertSame([], $scan['errors']);
+        $this->assertSame(['faults__0'], array_column($scan['reviewCandidates'], 'ident'));
+        $this->assertSame([$id], array_column($scan['clearCandidates'], 'variableID'));
+        $this->assertFalse($scan['clearCandidates'][0]['protected']);
+    }
+
+    public function testArchiveAndReferenceProtectionSurviveEmptyFaultListAndRepopulation(): void
+    {
+        $this->configure('TS0601_din_1', self::FAULTS);
+        $this->report(['faults' => ['surge', 'overload']]);
+        $logged = $this->variable('faults__0');
+        $referenced = $this->variable('faults__1');
+        $archive = IPS_CreateInstance('{43192F0B-135B-4CE7-A0A7-1475603F3060}');
+        AC_SetLoggingStatus($archive, $logged, true);
+        (new ReflectionMethod($this->device, 'RegisterReference'))->invoke($this->device, $referenced);
+
+        $this->report(['faults' => []]);
+        $scan = $this->scanBoth();
+        $rows = array_column(array_merge($scan['clearCandidates'], $scan['reviewCandidates']), null, 'variableID');
+        $this->assertTrue($rows[$logged]['archived']);
+        $this->assertSame([$this->id], $rows[$referenced]['references']);
+        $this->assertTrue($rows[$logged]['protected']);
+        $this->assertTrue($rows[$referenced]['protected']);
+        $result = StaleVariableCleanupHelper::DeleteSelected($scan, [$logged, $referenced]);
+        $this->assertSame([], $result['deleted']);
+        $this->assertEqualsCanonicalizing([$logged, $referenced], array_column($result['skipped'], 'variableID'));
+        $this->assertSame($result, StaleVariableCleanupHelper::DeleteSelectedForInstance($this->id, $scan, [$logged, $referenced]));
+        $this->assertSame([], $this->device->writes);
+
+        $this->report(['faults' => ['overload', 'over_voltage']]);
+        $this->assertSame($logged, $this->variable('faults__0'));
+        $this->assertSame($referenced, $this->variable('faults__1'));
+        $this->assertTrue(AC_GetLoggingStatus($archive, $logged));
+        $this->assertContains($referenced, IPS_GetReferenceList($this->id));
+        $this->assertSame('overload', GetValue($logged));
+        $this->assertSame('over_voltage', GetValue($referenced));
+        $this->assertSame([], $this->scanBoth()['clearCandidates']);
+    }
+
+    public function testMaintenanceTracksRemovedPositionsAndMissingFieldsUntilTheirReturn(): void
+    {
+        $this->configureComposite('VZM32-SN', 'mmwave_targets', ['id', 'x', 'y', 'z', 'dop']);
+        $this->report(['mmwave_targets' => [self::TARGET_A, self::TARGET_B]]);
+        $this->assertSame([], $this->missingFields());
+
+        $this->report(['mmwave_targets' => [array_diff_key(self::TARGET_B, ['dop' => true])]]);
+        $this->assertEqualsCanonicalizing([
+            'mmwave_targets__0__dop',
+            'mmwave_targets__1__id', 'mmwave_targets__1__x', 'mmwave_targets__1__y',
+            'mmwave_targets__1__z', 'mmwave_targets__1__dop'
+        ], $this->missingFields());
+        $this->assertSame('2', GetValue($this->variable('mmwave_targets__0__id')));
+        $this->assertSame('-2', GetValue($this->variable('mmwave_targets__0__dop')));
+
+        $this->report(['mmwave_targets' => []]);
+        $expected = [];
+        foreach ([0, 1] as $position) {
+            foreach (['id', 'x', 'y', 'z', 'dop'] as $field) {
+                $expected[] = 'mmwave_targets__' . $position . '__' . $field;
+            }
+        }
+        $this->assertEqualsCanonicalizing($expected, $this->missingFields());
+        $this->assertSame([], $this->device->writes);
+        $this->report(['mmwave_targets' => [self::TARGET_A, self::TARGET_B]]);
+        $this->assertSame([], $this->missingFields());
+    }
+
+    /** 7.2 prüft die betroffenen Felder unabhängig von der Umstufung in geschützte Prüfzeilen in 7.4. */
+    private function missingFields(): array
+    {
+        $scan = $this->scanBoth(['showPayloadOnlyReview' => false]);
+        return array_column(array_merge($scan['clearCandidates'], $scan['reviewCandidates']), 'ident');
+    }
+
+    private function scanBoth(array $options = []): array
+    {
+        $local = StaleVariableCleanupHelper::ScanInstance($this->id, $options);
+        $this->assertSame([], $local['errors']);
+        $this->assertSame(1, $local['instanceCount']);
+        $this->assertSame($local, StaleVariableCleanupHelper::Scan($options + [
+            'instanceIDs' => [$this->id],
+            'otaIndex'    => ['bridgeID' => $this->inputs()['BridgeID'], 'topic' => [], 'ieee' => [], 'ota' => []]
+        ]));
+        return $local;
+    }
+
+    private function configure(string $model, array ...$exposes): void
+    {
+        (new ReflectionMethod($this->device, 'WriteAttributeString'))->invoke($this->device, 'Model', $model);
+        $this->report(['exposes' => $exposes]);
+    }
+
+    private function configureComposite(string $model, string $property, array $fields, int $access = 1): void
+    {
+        $features = [];
+        foreach ($fields as $field) {
+            $features[] = ['name' => $field, 'property' => $field, 'access' => $access] + ($field === 'days'
+                ? ['type' => 'enum', 'values' => ['everyday', 'mon']]
+                : ['type' => 'numeric']);
+        }
+        $this->configure($model, [
+            'name'      => $property, 'property' => $property, 'type' => 'list', 'access' => $access,
+            'item_type' => ['type' => 'composite', 'name' => 'entry', 'features' => $features, 'access' => $access]
+        ]);
+    }
+
+    private function report(array $payload, bool $retained = false): void
+    {
+        $this->device->writes = [];
+        $this->device->ReceiveData(json_encode([
+            'Topic'   => 'test/device',
+            'Retain'  => $retained,
+            'Payload' => bin2hex(json_encode($payload, JSON_THROW_ON_ERROR))
+        ], JSON_THROW_ON_ERROR));
+    }
+
+    private function inputs(): array
+    {
+        return $this->device->GetVariableMaintenanceInputs();
+    }
+
+    private function variable(string $ident): int
+    {
+        return IPS_GetObjectIDByIdent($ident, $this->id);
+    }
+}
