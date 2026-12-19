@@ -778,7 +778,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
                 }
                 break;
             case 'devices':
-                if (\is_array($Payload)) {
+                if ($ReceiveTopic === $BaseTopic . '/bridge/devices' && \is_array($Payload) && array_is_list($Payload)) {
                     $this->TraceHelperCall(
                         'BridgeDiagnosticHelper',
                         'UpdateDeviceDiagnostics',
@@ -851,7 +851,9 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
                 if ($ReceiveTopic !== $BaseTopic . '/bridge/info' || !\is_array($Payload)) {
                     break;
                 }
-                $this->RememberCommandParser($Payload, $BaseTopic);
+                if (empty($Buffer['Retain'])) {
+                    $this->RememberCommandParser($Payload, $BaseTopic);
+                }
                 $this->RememberReportedMqttProtocol($Payload, $BaseTopic);
                 if (isset($Payload['log_level'])) {
                     $this->SetValue('log_level', $Payload['log_level']);

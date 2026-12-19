@@ -148,6 +148,8 @@ Beim Markieren einer Szene werden ID und Name übernommen. Speichern, Hinzufüge
 
 `InstanzId` bezeichnet die Geräte- bzw. Gruppeninstanz, `VariablenID` dagegen die Statusvariable. Leseanfragen werden asynchron gesendet: Der Rückgabewert ist kein synchron gelesener Messwert; Antworten werden später per MQTT verarbeitet. `Z2M_SendGetCommand` fragt ausschließlich laut Exposes lesbare, nicht gefilterte Eigenschaften ab und liefert `false`, wenn keine vorhanden sind. `Z2M_WriteValue*` ruft die Modulaktion unter Umgehung einer benutzerdefinierten Variablenaktion auf; der Rückgabewert bestätigt nicht den physischen Gerätezustand. `Z2M_Command` und `Z2M_CommandExt` erwarten JSON-Objekte oder JSON-Arrays, keine skalaren JSON-Werte.
 
+**Nach einer Umbenennung.** Prüfen Sie die Gruppen-ID und aktualisieren Sie das Topic der bestehenden Instanz. Zeigen die letzten Bridge-Listen eine fehlende oder abweichende Zuordnung, sendet die Instanz keine Schaltbefehle und ignoriert fremde Zustandsmeldungen. Ohne Gruppenliste oder Gruppen-ID kann ein Wechsel des Empfängers unbemerkt bleiben. Bei `Z2M_CommandExt` bleiben ausdrücklich gewählte andere Ziele möglich. Ein entfallener Unterpfad darf dabei keinen Befehl an die gesamte übergeordnete Gruppe auslösen.
+
 ### RequestAction <!-- omit in toc -->
 
    ```php

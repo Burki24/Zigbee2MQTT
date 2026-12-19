@@ -576,6 +576,11 @@ abstract class ModulBase extends \IPSModuleStrict
         foreach ($this->GetAdditionalMqttResponseTopics() as $suffix) {
             $filters[] = preg_quote('"Topic":"' . $BaseTopic . $suffix . '"');
         }
+        // IEEE-Anfragen werden unter dem aktuellen Friendly Name beantwortet.
+        // Die exakte Zuordnung erfolgt beim Empfang und erneut je Transaktion.
+        if ($this instanceof \Zigbee2MQTTDevice && self::IsMQTTIEEEAddress(trim($MQTTTopic, '/'))) {
+            $filters[] = preg_quote('"Topic":"' . $BaseTopic . '/') . '[^"]+/response/(get|set)"';
+        }
         $filter = '.*(' . implode('|', $filters) . ').*';
         $this->SendDebug('Filter', $filter, 0);
         $this->SetReceiveDataFilter($filter);
@@ -1026,6 +1031,10 @@ abstract class ModulBase extends \IPSModuleStrict
             $this->LogMessage($this->Translate('MQTTTopic not configured.'), KL_WARNING);
             return false;
         }
+        if (!$this->AcceptMQTTReport($mqttTopic, false)) {
+            $this->SendDebug(__FUNCTION__, 'MQTT-Ziel stimmt nicht mit der Instanz überein.', 0);
+            return false;
+        }
         $topic = self::SYMCON_EXTENSION_REQUEST . static::$ExtensionTopic . $mqttTopic;
         $Result = $this->TraceHelperCall(
             'MQTTHelper',
@@ -1175,7 +1184,8 @@ abstract class ModulBase extends \IPSModuleStrict
             return '';
         }
         $topic = '/' . implode('/', $topics);
-        if (\in_array($topic, $this->GetAdditionalMqttResponseTopics(), true)) {
+        $isState = $topic === '/' . $this->ReadPropertyString(self::MQTT_TOPIC);
+        if (!$isState && \in_array($topic, $this->GetAdditionalMqttResponseTopics(), true)) {
             $this->HandleAdditionalMqttResponse($topic, $payload, $retained);
             return '';
         }
@@ -1187,6 +1197,9 @@ abstract class ModulBase extends \IPSModuleStrict
             fn (): mixed => $this->handleSymconExtensionResponses($topics, $payload),
             'Topic=' . (string) ($topics[0] ?? '')
         )) {
+            return '';
+        }
+        if (!$isState) {
             return '';
         }
         if (array_key_exists('native_zones', $payload) && !$this->AcceptNativeZonesReport($rawPayload, $retained)) {

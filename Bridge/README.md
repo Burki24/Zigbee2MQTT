@@ -90,6 +90,8 @@ Verwenden Sie einen nicht leeren Namen ohne führenden oder abschließenden Schr
 
 Die Prüfung nutzt die zuletzt bekannten Geräte und Gruppen derselben MQTT-Verbindung und desselben Basistopics. Fehlt eine der Listen, berücksichtigt das Modul dafür lokal konfigurierte Instanzen. Unbekannte oder zwischenzeitlich geänderte Einträge können der Prüfung entgehen. Prüfen Sie vor dem Umbenennen die [Hinweise im Konfigurator](../Configurator/README.md) und die betroffenen Automationen.
 
+**Szenen und freie MQTT-Befehle.** Ist etwa `Raum/Lampe` entfallen und `Raum` eine bekannte Gruppe, blockiert die Bridge den Versand von `Raum/Lampe/set` an die Gruppe. Sie prüft dabei auch die lokal hinterlegten Zuordnungen für das angegebene Ziel. Nach einer Umbenennung müssen Sie die Namen in Szenenaufrufen und Skripten selbst anpassen.
+
 Bei einem verbundenen MQTT 5 Client können Sie in der Bridge **QoS für ausgehende MQTT-Befehle** auf 0, 1 oder 2 stellen und übernehmen. Die Einstellung gilt für die Bridge und alle zugehörigen Modulinstanzen mit demselben MQTT-Splitter und Basistopic. Der Standard ist QoS 0. Bei QoS 1 kann MQTT Nachrichten wiederholt zustellen. Die Broker-Bestätigung bei QoS 1 oder 2 betrifft die Veröffentlichung. Ob Zigbee2MQTT den Befehl ausgeführt hat, meldet Zigbee2MQTT über seine Antwort.
 
 Mit **Ablaufzeit für MQTT-Befehle (0 = aus)** können Sie für dieselben ausgehenden Befehle und Anfragen eine Gültigkeitsdauer in Sekunden einstellen. Der MQTT-5-Broker verwirft wartende Nachrichten, wenn er die Zustellung innerhalb der Frist noch nicht begonnen hat. Bereits zugestellte Befehle werden weiter ausgeführt. Die Voreinstellung `0` sendet ohne Ablaufzeit. Die Einstellung ist bei einem verbundenen MQTT 5 Client verfügbar.

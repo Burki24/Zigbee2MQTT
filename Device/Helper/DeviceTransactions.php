@@ -53,7 +53,7 @@ trait DeviceTransactions
         }
 
         $requestSuffix = str_ends_with($scope['device'], '/request');
-        $legacy = $requestSuffix && $this->HasLegacyCommandBridge();
+        $legacy = $scope['legacy'];
         // A converter may expose an actual property named "transaction" on the original topics.
         $property = array_key_exists('transaction', $payload);
         if ($requestSuffix && !$legacy && $property) {
@@ -66,15 +66,16 @@ trait DeviceTransactions
         $topic = '/' . $scope['device'];
         if (!$supported) {
             // A failed probe is never evidence that a classic command will reach this device.
-            if ($requestSuffix && (!$legacy || !$this->HasLegacyCommandBridge())) {
+            if (($requestSuffix && (!$legacy || !$this->HasLegacyCommandBridge()))
+                || !$this->ValidateMQTTRoute($scope['device'], $scope['device'])) {
                 return ['status' => 'unavailable', 'data' => []];
             }
             $sent = $this->SendData($topic . '/' . $operation, $payload, 0) === true;
             return ['status' => $sent ? 'sent' : 'unavailable', 'data' => []];
         }
 
-        $result = $this->SendConfirmedDeviceCommand($topic, $operation, $payload, $timeout);
-        if ($result !== false) {
+        $result = $this->SendConfirmedDeviceCommand($topic, $operation, $payload, $timeout, $scope['response']);
+        if ($result !== false && $this->ReadDeviceTransactionScope() === $scope) {
             return $result;
         }
 
@@ -93,7 +94,18 @@ trait DeviceTransactions
         if ($base === '' || $device === '') {
             return null;
         }
-        return ['base' => $base, 'device' => $device, 'gateway' => (int) IPS_GetInstance($this->InstanceID)['ConnectionID']];
+        $recipient = $this->ConfiguredMQTTRecipient($device, $this->ReadMQTTRoutes());
+        if ($recipient === null) {
+            return null;
+        }
+        return [
+            'base'     => $base,
+            'device'   => $device,
+            'gateway'  => (int) IPS_GetInstance($this->InstanceID)['ConnectionID'],
+            'identity' => $recipient['id'],
+            'response' => $recipient['name'],
+            'legacy'   => $this->HasLegacyCommandBridge()
+        ];
     }
 
     private function ProbeDeviceTransactions(array $scope): bool
@@ -104,7 +116,7 @@ trait DeviceTransactions
         }
 
         // With only the generated transaction ID, upstream has no Zigbee attributes to read.
-        $response = $this->SendConfirmedDeviceCommand('/' . $scope['device'], 'get', [], self::DEVICE_TRANSACTION_PROBE_TIMEOUT);
+        $response = $this->SendConfirmedDeviceCommand('/' . $scope['device'], 'get', [], self::DEVICE_TRANSACTION_PROBE_TIMEOUT, $scope['response']);
         $supported = ($response['status'] ?? '') === 'ok';
         if ($this->ReadDeviceTransactionScope() === $scope) {
             $this->SetBuffer(self::DEVICE_TRANSACTION_SUPPORT, json_encode([
@@ -119,6 +131,9 @@ trait DeviceTransactions
     private function GetDeviceTransactionResponseTopics(): array
     {
         $topic = trim($this->ReadPropertyString(self::MQTT_TOPIC), '/');
+        if (self::IsMQTTIEEEAddress($topic)) {
+            $topic = $this->ConfiguredMQTTRecipient($topic, $this->ReadMQTTRoutes())['name'] ?? '';
+        }
         return $topic === '' ? [] : ['/' . $topic . '/response/set', '/' . $topic . '/response/get'];
     }
 }

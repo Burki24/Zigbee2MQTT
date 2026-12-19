@@ -127,7 +127,8 @@ trait BridgeRequestHelper
             return false;
         }
 
-        return $this->ValidateClassicCommandTarget($FriendlyName) && $this->SendBridgeCommand('/' . $FriendlyName . '/set', $Payload);
+        return $this->ValidateClassicCommandTarget($FriendlyName) && $this->ValidateMQTTRoute($FriendlyName)
+            && $this->SendBridgeCommand('/' . $FriendlyName . '/set', $Payload);
     }
 
 }

@@ -280,8 +280,9 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
         }
         $this->SendDebug('IPS Devices Topic', json_encode($IPSDevicesByTopic), 0);
         $paths = [];
-        $primaryIndex = $this->BuildInstanceIndex($IPSDevicesByIEEE);
-        $topicIndex = $this->BuildInstanceIndex($IPSDevicesByTopic);
+        // Ein neuer Besitzer des alten Topics darf keine gebundene Instanz übernehmen.
+        $primaryIndex = $this->BuildInstanceIndex(array_map('strtolower', $IPSDevicesByIEEE));
+        $topicIndex = $this->BuildInstanceIndex(array_diff_key($IPSDevicesByTopic, $IPSDevicesByIEEE));
         $valuesDevices = [];
         $valueId = 1;
 
@@ -293,7 +294,7 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
             $value = self::$DeviceValues; // Array leeren
             $Location = explode('/', $device['friendly_name']);
             $Name = array_pop($Location);
-            $instanceID = $this->TakeInstance($primaryIndex, $device['ieeeAddr'], $IPSDevicesByIEEE)
+            $instanceID = $this->TakeInstance($primaryIndex, strtolower($device['ieeeAddr']), $IPSDevicesByIEEE)
                 ?: $this->TakeInstance($topicIndex, $device['friendly_name'], $IPSDevicesByTopic);
             if ($instanceID) {
                 unset($IPSDevicesByIEEE[$instanceID], $IPSDevicesByTopic[$instanceID]);
@@ -388,7 +389,7 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
 
         $paths = [];
         $primaryIndex = $this->BuildInstanceIndex($IPSGroupById);
-        $topicIndex = $this->BuildInstanceIndex($IPSGroupByTopic);
+        $topicIndex = $this->BuildInstanceIndex(array_diff_key($IPSGroupByTopic, $IPSGroupById));
         $valuesGroups = [];
         $valueId = 1;
         foreach ($Groups as $group) {
@@ -848,6 +849,6 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
      */
     private function FilterInstancesByBaseTopic(int $InstanceID): bool
     {
-        return IPS_GetProperty($InstanceID, self::MQTT_BASE_TOPIC) == IPS_GetProperty($this->InstanceID, self::MQTT_BASE_TOPIC);
+        return IPS_GetProperty($InstanceID, self::MQTT_BASE_TOPIC) === IPS_GetProperty($this->InstanceID, self::MQTT_BASE_TOPIC);
     }
 }

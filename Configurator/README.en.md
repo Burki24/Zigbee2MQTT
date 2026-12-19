@@ -19,6 +19,8 @@ Create the configurator through [Discovery](../Discovery/README.en.md), then app
 
 The configurator shows both names in a collision. For example, `Room/request`, `Room/response` and `Room/availability` overlap with topics used by `Room`. The [Bridge](../Bridge/README.en.md) checks both directions, including device and group pairs. The suffixes `/response` and `/availability` are valid if there is no corresponding conflict.
 
+Matching prioritizes IEEE addresses and group IDs. A replacement using the previous name cannot take over an instance bound to a different identity. Instances without a configured identifier can still match by topic. After a rename, check the existing instance before creating another one.
+
 For existing names ending in `/request`, classic commands and scenes remain available while the matching Bridge is online and reports a stable Zigbee2MQTT version up to and including 2.14.4. The module blocks classic commands to these names on `2.14.4-dev`, 2.15.0 or an unknown version. [Confirmed device commands](../Device/README.en.md) remain available after a successful transaction probe. Embedded `/get` or `/set` segments remain blocked.
 
 The module never renames anything automatically. If needed, rename affected devices or groups manually in Zigbee2MQTT, refresh the lists and check the topic of the existing Symcon instance, scripts and external MQTT subscriptions.

@@ -470,6 +470,116 @@ final class MQTTCommandRoutingTest extends TestCase
         $this->assertSame('TOGGLE', $this->payload(1)['state']);
     }
 
+    public function testOwnerChangeInsideProbeCannotAuthorizeThePendingWriteOrFallback(): void
+    {
+        $this->inventory([self::A => 'Desk']);
+        $id = $this->target('Desk');
+        $device = IPS\InstanceManager::getInstanceInterface($id);
+        $this->client->publications = [];
+        $this->client->onTrackedPublish = function (string $reference, array $request) use ($id): void
+        {
+            $this->inventory([self::B => 'Desk']);
+            $this->receive($id, 'home/Desk/response/get', $request + ['status' => 'ok', 'data' => []]);
+        };
+        $this->assertSame('unavailable', @$device->RequestSet(['state' => 'TOGGLE'], 250)['status']);
+        $this->assertSame(['home/Desk/request/get'], $this->topics());
+    }
+
+    public function testEmptyListAndDuplicateOwnersBlockBothCommandsAndStateUntilRecovery(): void
+    {
+        $id = $this->target('Desk');
+        $device = IPS\InstanceManager::getInstanceInterface($id);
+        $this->receive($id, 'home/Desk', ['exposes' => [self::STATE], 'state' => 'OFF']);
+        $variable = IPS_GetObjectIDByIdent('state', $id);
+        $before = $this->backdate($variable);
+        $this->client->publications = [];
+        foreach ([[], [self::A => 'Desk', self::B => 'Desk'], [self::B => 'Desk', self::A => 'Desk'], [self::A => 'NewDesk']] as $list) {
+            $this->inventory($list);
+            $this->assertFalse(@$device->CommandExt('Desk/set', '{"state":"ON"}'));
+            $this->assertFalse(@$device->ReadValue('state'));
+            $this->receive($id, 'home/Desk', ['state' => 'ON']);
+            $this->assertSame($before, IPS_GetVariable($variable));
+        }
+        $this->assertSame([], $this->topics());
+        $this->inventory([self::A => 'Desk']);
+        $this->assertTrue($device->ReadValue('state'));
+        $this->assertSame(['home/Desk/get'], $this->topics());
+    }
+
+    public function testFreeEndpointDoesNotInheritRemovedChildOrReassignedParent(): void
+    {
+        $this->target('Desk/right');
+        $this->instance(self::DEVICE, ['MQTTTopic' => 'Desk', 'IEEE' => self::B]);
+        $bridge = IPS\InstanceManager::getInstanceInterface($this->bridge);
+        $this->inventory([self::B => 'Desk']);
+        $this->client->publications = [];
+        $this->assertFalse(@$bridge->CommandExt('Desk/right/set', '{"state":"ON"}'));
+        $this->assertTrue($bridge->CommandExt('Desk/left/set', '{"state":"ON"}'));
+        $this->inventory([self::A => 'Desk']);
+        $this->assertFalse(@$bridge->CommandExt('Desk/left/set', '{"state":"OFF"}'));
+        $this->assertFalse(@$bridge->RecallScene('Desk', 1));
+        $this->assertSame(['home/Desk/left/set'], $this->topics());
+    }
+
+    public function testIeeeFilterFollowsFreshNameAndIgnoresUnrelatedReplies(): void
+    {
+        $this->inventory([self::A => 'Old']);
+        $id = $this->target(self::A);
+        $device = IPS\InstanceManager::getInstanceInterface($id);
+        $this->inventory([self::A => 'Floor/New', self::B => 'Old']);
+        $this->client->publications = [];
+        $this->client->onTrackedPublish = function (string $reference, array $request) use ($id, $device): void
+        {
+            $op = array_keys($request) === ['transaction'] ? 'get' : 'set';
+            $topic = 'home/Floor/New/response/' . $op;
+            $this->assertMatchesRegularExpression('~' . $device->GetReceiveDataFilter() . '~', json_encode(['Topic' => $topic], JSON_UNESCAPED_SLASHES));
+            $this->receive($id, 'home/Old/response/' . $op, $request + ['status' => 'error']);
+            $this->receive($id, $topic, $request + ['status' => 'ok', 'data' => []]);
+        };
+        $this->assertSame('ok', $device->RequestSet(['state' => 'OFF'], 250)['status']);
+        $this->assertSame(['home/' . self::A . '/request/get', 'home/' . self::A . '/request/set'], $this->topics());
+        $this->assertSame(self::A, IPS_GetProperty($id, 'MQTTTopic'));
+    }
+
+    public function testAnIeeeTopicAloneCannotFollowItsRetiredAddressToAnotherDevice(): void
+    {
+        $id = $this->instance(self::DEVICE, ['MQTTTopic' => self::A]);
+        $device = IPS\InstanceManager::getInstanceInterface($id);
+        $this->inventory([self::B => self::A]);
+        $this->client->publications = [];
+        $this->assertFalse(@$device->SendSetCommand(['state' => 'ON']));
+        $this->assertFalse(@$device->CommandExt(self::A . '/2/set', '{"state":"ON"}'));
+        $this->receive($id, 'home/' . self::A, ['state' => 'ON', 'exposes' => [self::STATE]]);
+        $this->assertFalse(@IPS_GetObjectIDByIdent('state', $id));
+        $this->assertSame([], $this->topics());
+    }
+
+    public function testCollidingAvailabilityDoesNotBecomeAChildStateOrCachedParentStatus(): void
+    {
+        $this->inventory([self::A => 'Desk', self::B => 'Desk/availability']);
+        $child = $this->instance(self::DEVICE, ['MQTTTopic' => 'Desk/availability', 'IEEE' => self::B]);
+        $this->receive($child, 'home/Desk/availability', ['state' => 'ON', 'exposes' => [self::STATE]]);
+        $state = IPS_GetObjectIDByIdent('state', $child);
+        $before = $this->backdate($state);
+        $this->receive($child, 'home/Desk/availability', ['state' => 'offline']);
+        $this->assertSame($before, IPS_GetVariable($state));
+        $this->receive($this->bridge, 'home/Desk/availability', ['state' => 'offline']);
+        $parent = $this->target('Desk');
+        $instance = IPS\InstanceManager::getInstanceInterface($parent);
+        (new ReflectionMethod($instance, 'SynchronizeDeviceAvailability'))->invoke($instance);
+        $this->assertFalse(@IPS_GetObjectIDByIdent('device_status', $parent));
+    }
+
+    public function testRelativeCustomSuffixDoesNotFollowAReassignedOwner(): void
+    {
+        $device = IPS\InstanceManager::getInstanceInterface($this->target('Desk'));
+        $this->inventory([self::B => 'Desk']);
+        $this->client->publications = [];
+        $this->assertFalse(@$device->Command('custom', '{"action":"go"}'));
+        $this->assertTrue($device->CommandExt('Other/custom', '{"action":"go"}'));
+        $this->assertSame(['home/Other/custom'], $this->topics());
+    }
+
     public static function unsafeNames(): iterable
     {
         foreach ([

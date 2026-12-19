@@ -41,6 +41,8 @@ Choose a nonblank name without leading or trailing slashes, control characters, 
 
 The check uses the last known devices and groups on the same MQTT connection and base topic. If a list is missing, the module checks locally configured instances of that type. Unknown or recently changed entries may escape detection. Before renaming, check the [configurator warnings](../Configurator/README.en.md) and affected automations.
 
+**Scenes and free MQTT commands.** If `Room/Lamp` disappears and `Room` is a known group, the Bridge blocks delivery of `Room/Lamp/set` to that group. It also checks local assignments for the specified target. After a rename, update names in scene calls and scripts manually.
+
 With an MQTT 5 Client connected, choose **QoS for outgoing MQTT commands** in the Bridge and apply the configuration. The setting is shared by the Bridge and module instances connected to the same MQTT splitter with the same base topic. The default is QoS 0. QoS 1 can deliver a message more than once. QoS 1 and 2 give a broker confirmation for the MQTT publication. Zigbee2MQTT reports the outcome of the command in its response.
 
 Use **MQTT command expiry (0 = off)** to set a lifetime in seconds for those outgoing commands and requests. The MQTT 5 broker drops queued messages whose delivery has yet to start when the interval expires. Commands already delivered continue to run. The default `0` sends messages without an expiry interval. This setting is available with a connected MQTT 5 Client.

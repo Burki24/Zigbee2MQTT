@@ -40,6 +40,8 @@ Mit dieser Instanz werden die Geräte und Gruppen aus Zigbee2MQTT ausgelesen und
 
 Bei Kollisionen zeigt der Konfigurator beide Namen an. Ist beispielsweise `Raum` vergeben, überschneiden sich die Topics von `Raum/request`, `Raum/response` oder `Raum/availability` mit denen von `Raum`. Die [Bridge](../Bridge/README.md) prüft beide Richtungen, auch zwischen einer Gruppe und einem Gerät. Ohne passenden Gegenpart sind die Endungen `/response` und `/availability` allein kein Konflikt.
 
+Bei der Zuordnung haben IEEE-Adresse und Gruppen-ID Vorrang. Ein neuer Teilnehmer mit dem alten Namen übernimmt keine bereits an eine andere Identität gebundene Instanz. Der Abgleich über das Topic bleibt für Instanzen ohne hinterlegte Kennung verfügbar. Prüfen Sie bei einem Namenswechsel die bestehende Instanz, bevor Sie eine weitere anlegen.
+
 Bei bestehenden Namen mit der Endung `/request` bleiben klassische Befehle und Szenen möglich, solange die passende Bridge online ist und eine stabile Zigbee2MQTT-Version bis einschließlich 2.14.4 meldet. Bei `2.14.4-dev`, 2.15.0 oder unbekannter Version verhindert das Modul den klassischen Versand an solche Namen. [Bestätigte Gerätebefehle](../Device/README.md#bestätigte-gerätebefehle) können nach erfolgreicher Prüfung der Transaktionsunterstützung weiterhin verwendet werden. Eingebettete `/get`- oder `/set`-Segmente bleiben gesperrt.
 
 Das Modul benennt nichts automatisch um. Ändere betroffene Namen bei Bedarf manuell in Zigbee2MQTT, aktualisiere die Listen und prüfe das Topic der vorhandenen Symcon-Instanz sowie Skripte und externe MQTT-Abonnements.

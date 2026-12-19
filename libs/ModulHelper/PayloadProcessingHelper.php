@@ -42,7 +42,7 @@ trait PayloadProcessingHelper
         }
         $bridge = $this->FindMatchingBridgeInstanceID();
         $state = '';
-        if ($bridge !== false && \function_exists('Z2M_GetCachedAvailability')) {
+        if ($bridge !== false && \function_exists('Z2M_GetCachedAvailability') && $this->AcceptMQTTReport($topic, true)) {
             try {
                 $state = \Z2M_GetCachedAvailability($bridge, $gateway, $base, $topic, $ieee);
             } catch (\Throwable) {
@@ -106,8 +106,12 @@ trait PayloadProcessingHelper
         }
 
         $topic = substr($receivedTopic, \strlen($baseTopic) + 1);
+        $availability = $topic === $mqttTopic . '/' . self::AVAILABILITY_TOPIC;
         $rawPayload = self::DecodePayload($messageData['Payload']);
-        if ($receivedTopic === $baseTopic . '/' . $mqttTopic . '/' . self::AVAILABILITY_TOPIC) {
+        if ($availability) {
+            if (!$this->AcceptMQTTReport($mqttTopic, true)) {
+                return [false, false];
+            }
             if ($rawPayload === '') {
                 return [explode('/', $topic), null];
             }
@@ -125,6 +129,10 @@ trait PayloadProcessingHelper
             $this->SendDebug(__FUNCTION__, 'Ignored invalid MQTT payload: expected a JSON object or array', 0);
             return [false, false];
         }
+        if (($topic === $mqttTopic || '/' . $topic === self::SYMCON_EXTENSION_RESPONSE . static::$ExtensionTopic . $mqttTopic)
+            && !$this->AcceptMQTTReport($mqttTopic, false, $payloadData)) {
+            return [false, false];
+        }
         return [explode('/', $topic), $payloadData];
     }
 
@@ -134,20 +142,13 @@ trait PayloadProcessingHelper
     private function IsExpectedReceiveTopic(string $receivedTopic, string $baseTopic, string $mqttTopic): bool
     {
         $deviceTopic = $baseTopic . '/' . $mqttTopic;
-        if (\in_array(
-            $receivedTopic,
-            [
-                $deviceTopic,
-                $deviceTopic . '/' . self::AVAILABILITY_TOPIC,
-                $baseTopic . self::SYMCON_EXTENSION_RESPONSE . static::$ExtensionTopic . $mqttTopic,
-                ...array_map(static fn (string $suffix): string => $baseTopic . $suffix, $this->GetAdditionalMqttResponseTopics())
-            ],
-            true
-        )) {
+        if ($receivedTopic === $deviceTopic || $receivedTopic === $deviceTopic . '/' . self::AVAILABILITY_TOPIC
+            || $receivedTopic === $baseTopic . self::SYMCON_EXTENSION_RESPONSE . static::$ExtensionTopic . $mqttTopic) {
             return true;
         }
-
-        return str_starts_with($receivedTopic, $baseTopic . self::SYMCON_EXTENSION_LIST_RESPONSE);
+        return str_starts_with($receivedTopic, $baseTopic . self::SYMCON_EXTENSION_LIST_RESPONSE)
+            || (str_starts_with($receivedTopic, $baseTopic . '/')
+                && \in_array(substr($receivedTopic, \strlen($baseTopic)), $this->GetAdditionalMqttResponseTopics(), true));
     }
 
     /**
@@ -160,8 +161,11 @@ trait PayloadProcessingHelper
      */
     private function handleAvailability(array $topics, ?array $payload): bool
     {
-        if (end($topics) !== self::AVAILABILITY_TOPIC) {
+        if (implode('/', $topics) !== $this->ReadPropertyString(self::MQTT_TOPIC) . '/' . self::AVAILABILITY_TOPIC) {
             return false;
+        }
+        if ($payload !== null && !\in_array($payload['state'] ?? null, ['online', 'offline'], true)) {
+            return true;
         }
         $scope = $this->AvailabilityScope();
         if ($scope !== []) {

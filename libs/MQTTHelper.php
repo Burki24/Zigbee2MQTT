@@ -8,6 +8,7 @@ require_once __DIR__ . '/ModuleUpdateGuard.php';
 
 require_once __DIR__ . '/ModuleConstants.php';
 require_once __DIR__ . '/MQTTNameHelper.php';
+require_once __DIR__ . '/MQTTRoutingHelper.php';
 
 /**
  * Sendet MQTT-Nachrichten und verwaltet die zugehörigen Request-/Response-Transaktionen.
@@ -19,6 +20,7 @@ trait SendData
 {
     use Constants;
     use MQTTNameHelper;
+    use MQTTRoutingHelper;
 
     private const TRANSACTION_ID_MIN = 1;
     // JSON integers must round-trip exactly through Zigbee2MQTT's JavaScript runtime.
@@ -63,7 +65,7 @@ trait SendData
         }
         // A raw topic has no separate target. Use RequestGet/RequestSet for confirmed device requests.
         if (preg_match('~^(?!bridge/)(.+)/(?:get|set)(?:/|\z)~', trim($topic, '/'), $match)
-            && !$this->ValidateClassicCommandTarget($match[1])) {
+            && (!$this->ValidateClassicCommandTarget($match[1]) || !$this->ValidateMQTTRoute($match[1]))) {
             return false;
         }
 
@@ -148,14 +150,14 @@ trait SendData
         return $this->SendWithoutRequestNotice(fn (): array|bool => $this->SendData($Topic, $Payload, $Timeout));
     }
 
-    protected function SendConfirmedDeviceCommand(string $DeviceTopic, string $Operation, array $Payload, int $Timeout): array|false
+    protected function SendConfirmedDeviceCommand(string $DeviceTopic, string $Operation, array $Payload, int $Timeout, string $ResponseName): array|false
     {
         $result = $this->SendWithoutRequestNotice(fn (): array|bool => $this->SendDataInternal(
             $DeviceTopic . '/request/' . $Operation,
             $Payload,
             $Timeout,
             false,
-            DeviceResponseTopic: $DeviceTopic . '/response/' . $Operation
+            DeviceResponseTopic: '/' . $ResponseName . '/response/' . $Operation
         ));
         return \is_array($result) ? $result : false;
     }
@@ -363,7 +365,14 @@ trait SendData
             $topicParts[] = trim($Suffix, '/');
         }
 
-        return '/' . implode('/', $topicParts);
+        $relative = implode('/', $topicParts);
+        if ($Property === self::MQTT_TOPIC) {
+            preg_match('~^(.+?)/(?:get|set)(?:/|\z)~', $relative, $match);
+            if (!$this->ValidateMQTTRoute($match[1] ?? $topicParts[0], $topicParts[0])) {
+                return null;
+            }
+        }
+        return '/' . $relative;
     }
 
     /**
