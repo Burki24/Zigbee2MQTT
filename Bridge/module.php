@@ -798,11 +798,13 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
                 }
                 break;
             case 'health':
-                if (\is_array($Payload)) {
+                if ($Topics === [] && \is_array($Payload)) {
+                    // Eine gespeicherte Meldung hat Vorrang nur vor einem unbekannten Stand.
+                    $received = empty($Buffer['Retain']) ? hrtime(true) : 0;
                     $this->TraceHelperCall(
                         'BridgeDiagnosticHelper',
-                        'StoreHealthCheckResult',
-                        fn (): mixed => $this->StoreHealthCheckResult($Payload),
+                        'StoreDiagnosticResult',
+                        fn (): mixed => $this->StoreDiagnosticResult(self::ATTRIBUTE_DIAGNOSTIC_HEALTH, $Payload, $received),
                         'Topic=health'
                     );
                 }

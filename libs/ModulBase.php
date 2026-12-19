@@ -48,6 +48,7 @@ require_once __DIR__ . '/ModulHelper/ExposeVariableRegistrationHelper.php';
  * @property bool  $BUFFER_PROCESSING_MIGRATION    Kennzeichnet eine aktuell laufende Bestandsmigration.
  * @property array $lastPayload                    Enthält den über mehrere Nachrichten zusammengeführten Gerätezustand.
  * @property array $latestPayload                  Enthält ausschließlich das zuletzt empfangene Geräte-Payload.
+ * @property array $Multi_PendingMQTTReports       Überlappende Zustandsmeldungen dieser Instanz in Empfangsreihenfolge.
  * @property array $missingTranslations            Sammelt während der Laufzeit erkannte, noch fehlende Übersetzungen.
  *
  * @see \Zigbee2MQTT\DeviceActionHelper Aktionsverarbeitung in `libs/ModulHelper/DeviceActionHelper.php`.
@@ -1115,7 +1116,7 @@ abstract class ModulBase extends \IPSModuleStrict
     }
 
     /** Bei Ablehnung nur native_zones aus der weiteren Variablenverarbeitung entfernen. */
-    protected function AcceptNativeZonesReport(string $rawPayload, bool $retained): bool
+    protected function AcceptNativeZonesReport(string $rawPayload, bool $retained, int $received): bool
     {
         return true;
     }
@@ -1148,6 +1149,7 @@ abstract class ModulBase extends \IPSModuleStrict
      */
     private function ReceiveDataWithAvailableInstanceInterface(string $JSONString): string
     {
+        $received = hrtime(true);
         // Während Migration keine MQTT Nachrichten verarbeiten
         if ($this->BUFFER_MQTT_SUSPENDED) {
             return '';
@@ -1156,15 +1158,31 @@ abstract class ModulBase extends \IPSModuleStrict
         if ($this->GetStatus() == IS_CREATING) {
             return '';
         }
-        // JSON-Nachricht dekodieren
+        $frame = json_decode($JSONString, true);
+        if (!\is_array($frame) || !\is_string($frame['Topic'] ?? null) || !\is_string($frame['Payload'] ?? null)) {
+            $this->SendDebug(__FUNCTION__, 'Ungueltiger MQTT-Datenrahmen', 0);
+            return '';
+        }
+        // Vor der potenziell langsamen Empfängerprüfung einreihen. Antworten auf
+        // Folgeanfragen aus einer Automation müssen sofort verarbeitet werden.
+        $state = $this->ReadPropertyString(self::MQTT_BASE_TOPIC) . '/' . $this->ReadPropertyString(self::MQTT_TOPIC);
+        if ($frame['Topic'] === $state || $frame['Topic'] === $state . '/' . self::AVAILABILITY_TOPIC) {
+            $this->RunOrderedMQTTReport($frame, $received);
+            return '';
+        }
+        return $this->DispatchMQTTMessage($frame, $received);
+    }
+
+    private function DispatchMQTTMessage(array $frame, int $received): string
+    {
         $retained = false;
         $rawPayload = null;
         [$topics, $payload] = $this->TraceHelperCall(
             'PayloadProcessingHelper',
             'validateAndParseMessage',
-            function () use ($JSONString, &$retained, &$rawPayload): array
+            function () use ($frame, &$retained, &$rawPayload): array
             {
-                return $this->validateAndParseMessage($JSONString, $retained, $rawPayload);
+                return $this->validateAndParseMessage($frame, $retained, $rawPayload);
             }
         );
         if (!$topics) {
@@ -1202,7 +1220,7 @@ abstract class ModulBase extends \IPSModuleStrict
         if (!$isState) {
             return '';
         }
-        if (array_key_exists('native_zones', $payload) && !$this->AcceptNativeZonesReport($rawPayload, $retained)) {
+        if (array_key_exists('native_zones', $payload) && !$this->AcceptNativeZonesReport($rawPayload, $retained, $received)) {
             unset($payload['native_zones']);
         }
 

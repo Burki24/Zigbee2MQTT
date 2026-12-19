@@ -15,6 +15,15 @@ trait PayloadProcessingHelper
     /** Nur fehlgeschlagene Schreibversuche des aktuellen Reports, keine bewusst ausgelassenen Variablen. */
     private array $failedListWrites = [];
 
+    protected function ReportScope(): array
+    {
+        return [
+            IPS_GetInstance($this->InstanceID)['ConnectionID'],
+            $this->ReadPropertyString(self::MQTT_BASE_TOPIC),
+            $this->ReadPropertyString(self::MQTT_TOPIC)
+        ];
+    }
+
     /** Nur Einzelgeräte besitzen eine eindeutige IEEE-Zuordnung. */
     protected function AvailabilityScope(): array
     {
@@ -65,6 +74,65 @@ trait PayloadProcessingHelper
             $this->unlock('Availability');
         }
     }
+
+    /** Nur überlappende Meldungen puffern. Auch getrennte PHP-Ausführungen teilen den Instanzpuffer. */
+    private function RunOrderedMQTTReport(array $frame, int $received): void
+    {
+        $queue = 'Z2M_ReportQueue_' . $this->InstanceID;
+        $worker = 'Z2M_ReportWorker_' . $this->InstanceID;
+        $owner = false;
+        try {
+            while (true) {
+                if (!IPS_SemaphoreEnter($queue, 5000)) {
+                    throw new \RuntimeException('MQTT report queue locked');
+                }
+                try {
+                    if (!$owner) {
+                        $owner = IPS_SemaphoreEnter($worker, 0);
+                        if (!$owner) {
+                            $pending = $this->Multi_PendingMQTTReports ?: [];
+                            $pending[] = [$this->ReportScope(), $frame, $received];
+                            $this->Multi_PendingMQTTReports = $pending;
+                            return;
+                        }
+                    }
+                    $batch = $this->Multi_PendingMQTTReports ?: [];
+                    if ($batch !== []) {
+                        $this->Multi_PendingMQTTReports = [];
+                    }
+                    if ($frame !== []) {
+                        $batch[] = [null, $frame, $received];
+                        $frame = [];
+                    }
+                    if ($batch === []) {
+                        // Leere Warteschlange und Freigabe müssen für den nächsten Empfänger atomar sein.
+                        IPS_SemaphoreLeave($worker);
+                        $owner = false;
+                        break;
+                    }
+                } finally {
+                    IPS_SemaphoreLeave($queue);
+                }
+                foreach ($batch as [$scope, $message, $arrival]) {
+                    try {
+                        if ($scope === null || (!$this->BUFFER_MQTT_SUSPENDED && $scope === $this->ReportScope())) {
+                            $this->DispatchMQTTMessage($message, $arrival);
+                        }
+                    } catch (\Throwable $error) {
+                        // Folgemeldungen weiterhin zustellen und danach den ersten Fehler weitergeben.
+                        $failure ??= $error;
+                    }
+                }
+            }
+        } finally {
+            if ($owner) {
+                IPS_SemaphoreLeave($worker);
+            }
+        }
+        if (isset($failure)) {
+            throw $failure;
+        }
+    }
     /**
      * Validiert eine von Symcon empfangene MQTT-Nachricht und dekodiert deren Payload.
      *
@@ -73,7 +141,7 @@ trait PayloadProcessingHelper
      * @return array{0:array<int,string>|false,1:array|null|false} Topic-Bestandteile und Payload
      *         oder zweimal `false`, wenn die Nachricht nicht verarbeitet werden darf.
      */
-    private function validateAndParseMessage(string $JSONString, bool &$retained = false, ?string &$rawPayload = null): array
+    private function validateAndParseMessage(string|array $messageData, bool &$retained = false, ?string &$rawPayload = null): array
     {
         $baseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
         $mqttTopic = $this->ReadPropertyString(self::MQTT_TOPIC);
@@ -83,10 +151,12 @@ trait PayloadProcessingHelper
             return [false, false];
         }
 
-        $messageData = json_decode($JSONString, true);
-        if (json_last_error() !== JSON_ERROR_NONE) {
-            $this->SendDebug(__FUNCTION__, 'JSON Decodierung fehlgeschlagen: ' . json_last_error_msg(), 0);
-            return [false, false];
+        if (\is_string($messageData)) {
+            $messageData = json_decode($messageData, true);
+            if (json_last_error() !== JSON_ERROR_NONE) {
+                $this->SendDebug(__FUNCTION__, 'JSON Decodierung fehlgeschlagen: ' . json_last_error_msg(), 0);
+                return [false, false];
+            }
         }
 
         if (!\is_array($messageData)

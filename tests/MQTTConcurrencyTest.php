@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/stubs/autoload.php';
 require_once __DIR__ . '/../Device/module.php';
+require_once __DIR__ . '/../Group/module.php';
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -15,6 +16,15 @@ final class MQTTRecordingDevice extends Zigbee2MQTTDevice
     public array $writes = [];
     public ?Closure $afterWrite = null;
     public ?Closure $beforeAllocation = null;
+    public ?Closure $beforeRouting = null;
+
+    protected function AcceptMQTTReport(string $topic, bool $availability, ?array $payload = null): bool
+    {
+        if ($this->beforeRouting !== null) {
+            ($this->beforeRouting)();
+        }
+        return parent::AcceptMQTTReport($topic, $availability, $payload);
+    }
 
     protected function SetValue(string $ident, mixed $value): bool
     {
@@ -28,12 +38,38 @@ final class MQTTRecordingDevice extends Zigbee2MQTTDevice
         return $written;
     }
 
+    protected function SetValueDirect(string $ident, mixed $value): void
+    {
+        parent::SetValueDirect($ident, $value);
+        if ($ident === 'device_status') {
+            $this->writes[] = [$ident, $this->GetValue($ident)];
+        }
+    }
+
     protected function WriteAttributeInteger(string $Name, int $Value): bool
     {
         if ($Name === 'TransactionIdHighWaterMark' && $this->beforeAllocation !== null) {
             ($this->beforeAllocation)();
         }
         return parent::WriteAttributeInteger($Name, $Value);
+    }
+}
+
+final class MQTTRecordingGroup extends Zigbee2MQTTGroup
+{
+    public array $writes = [];
+    public ?Closure $afterWrite = null;
+
+    protected function SetValue(string $ident, mixed $value): bool
+    {
+        $written = parent::SetValue($ident, $value);
+        if ($written) {
+            $this->writes[] = [$ident, $this->GetValue($ident)];
+            if ($this->afterWrite !== null) {
+                ($this->afterWrite)();
+            }
+        }
+        return $written;
     }
 }
 
@@ -380,6 +416,80 @@ final class MQTTConcurrencyTest extends TestCase
         $this->assertFalse($state['healthy']);
     }
 
+    public function testFormAndScriptPreserveTheNewerSuccessfulHealthCheck(): void
+    {
+        [$older, $idA] = $this->start(fn () => $this->bridge->HealthCheck());
+        [$form, $idB] = $this->start(fn () => $this->bridge->RequestAction('RunHealthCheck', true));
+        $this->receive($this->bridge, self::HEALTH, [
+            'transaction' => $idB, 'status' => 'ok', 'data' => ['healthy' => true]
+        ]);
+        $this->finish($form);
+        $this->receive($this->bridge, self::HEALTH, [
+            'transaction' => $idA, 'status' => 'ok', 'data' => ['healthy' => false]
+        ]);
+        $this->assertFalse($this->finish($older));
+        $this->assertTrue($this->diagnostic('DiagnosticHealth')['healthy']);
+    }
+
+    public function testFreshHealthReportSurvivesDelayedRequestAndKeepsItsOwnFields(): void
+    {
+        [$check, $id] = $this->start(fn () => $this->bridge->HealthCheck());
+        $this->receive($this->bridge, self::HEALTH, [
+            'transaction' => $id, 'status' => 'ok', 'data' => ['healthy' => false]
+        ]);
+        $this->receive($this->bridge, 'home/bridge/health', ['healthy' => true, 'uptime' => 80]);
+        $this->assertFalse($this->finish($check));
+        $state = $this->diagnostic('DiagnosticHealth');
+        $this->assertTrue($state['healthy']);
+        $this->assertSame(80, $state['uptime']);
+    }
+
+    public function testDelayedCoordinatorCheckReturnsItsOwnResultWithoutReplacingNewerRouters(): void
+    {
+        [$older, $idA] = $this->start(fn () => $this->bridge->CoordinatorCheck());
+        [$newer, $idB] = $this->start(fn () => $this->bridge->CoordinatorCheck());
+        $topic = 'home/bridge/response/coordinator_check';
+        $routers = [['friendly_name' => 'Remote']];
+        $this->receive($this->bridge, $topic, [
+            'transaction' => $idA, 'status' => 'ok', 'data' => ['missing_routers' => []]
+        ]);
+        $this->receive($this->bridge, $topic, [
+            'transaction' => $idB, 'status' => 'ok', 'data' => ['missingRouters' => $routers]
+        ]);
+        $this->assertFalse($this->finish($newer));
+        $this->assertTrue($this->finish($older));
+        $this->assertSame($routers, $this->diagnostic('DiagnosticCoordinator')['missingRouters'] ?? []);
+    }
+
+    public function testRetainedHealthDoesNotReplaceALiveCheck(): void
+    {
+        [$check, $id] = $this->start(fn () => $this->bridge->HealthCheck());
+        $this->receive($this->bridge, self::HEALTH, [
+            'transaction' => $id, 'status' => 'ok', 'data' => ['healthy' => true]
+        ]);
+        $this->assertTrue($this->finish($check));
+        $this->bridge->ReceiveData(json_encode([
+            'Topic'   => 'home/bridge/health',
+            'Retain'  => true,
+            'Payload' => bin2hex('{"healthy":false}')
+        ], JSON_THROW_ON_ERROR));
+        $this->assertTrue($this->diagnostic('DiagnosticHealth')['healthy']);
+    }
+
+    public function testHealthTelemetryWithoutHealthyDoesNotSuppressAnOutstandingCheck(): void
+    {
+        $this->receive($this->bridge, 'home/bridge/health', ['healthy' => false]);
+        [$check, $id] = $this->start(fn () => $this->bridge->HealthCheck());
+        $this->receive($this->bridge, 'home/bridge/health', ['uptime' => 80]);
+        $this->receive($this->bridge, self::HEALTH, [
+            'transaction' => $id, 'status' => 'ok', 'data' => ['healthy' => true]
+        ]);
+        $this->assertTrue($this->finish($check));
+        $state = $this->diagnostic('DiagnosticHealth');
+        $this->assertTrue($state['healthy']);
+        $this->assertSame(80, $state['uptime']);
+    }
+
     public static function reportOrders(): iterable
     {
         yield 'state before response' => ['before'];
@@ -564,6 +674,145 @@ final class MQTTConcurrencyTest extends TestCase
         $this->assertSame($later['state_right'], $last['state_right']);
         $this->assertSame($last['state_right'] === 'ON', GetValue(IPS_GetObjectIDByIdent('state_right', $this->deviceID)));
         $this->assertSame($expected, $this->device->writes);
+    }
+
+    public function testGroupReportsFinishBeforeTheNextReportStarts(): void
+    {
+        $id = IPS\ObjectManager::registerObject(1);
+        IPS\InstanceManager::createInstance($id, array_replace(
+            IPS\ModuleLoader::getModule('{11BF3773-E940-469B-9DD7-FB9ACD7199A2}'),
+            ['Class' => MQTTRecordingGroup::class]
+        ));
+        $group = $this->connect($id, ['MQTTTopic' => 'Lights', 'GroupId' => 12]);
+        $group->BUFFER_MQTT_SUSPENDED = false;
+        $this->receive($group, 'home/Lights', ['exposes' => [
+            ['type' => 'switch', 'features' => [[
+                'property' => 'state', 'name' => 'state', 'type' => 'binary',
+                'value_on' => 'ON', 'value_off' => 'OFF', 'access' => 7
+            ]]],
+            ['type' => 'switch', 'features' => [[
+                'property' => 'state_right', 'name' => 'state', 'type' => 'binary',
+                'value_on' => 'ON', 'value_off' => 'OFF', 'access' => 7
+            ]]]
+        ]]);
+        $group->writes = [];
+        $group->afterWrite = function () use ($group): void
+        {
+            $group->afterWrite = null;
+            $this->receive($group, 'home/Lights', ['state' => 'OFF', 'state_right' => 'OFF']);
+        };
+        $this->receive($group, 'home/Lights', ['state' => 'ON', 'state_right' => 'ON']);
+        $this->assertSame([['state', true], ['state_right', true], ['state', false], ['state_right', false]], $group->writes);
+    }
+
+    public function testQueuedReportsKeepPartialUpdatesAndAvailabilityInArrivalOrder(): void
+    {
+        $this->switches();
+        $this->device->afterWrite = function (): void
+        {
+            $this->device->afterWrite = null;
+            $this->report(['state_right' => 'OFF']);
+            $this->receive($this->device, 'home/Desk/availability', ['state' => 'online']);
+            $this->report(['state' => 'OFF']);
+            $this->report(['state' => 'OFF']);
+        };
+        $this->report(['state' => 'ON', 'state_right' => 'ON']);
+        $this->assertSame([
+            ['state', true], ['state_right', true], ['state_right', false],
+            ['device_status', true], ['state', false], ['state', false]
+        ], $this->device->writes);
+        $inputs = $this->device->GetVariableMaintenanceInputs();
+        $this->assertSame(['state' => 'OFF'], $inputs['LatestPayload']);
+        $this->assertSame('OFF', $inputs['LastPayload']['state_right']);
+    }
+
+    public function testFailedWriteDrainsQueuedReportsBeforeRethrowingAndReleasesTheInstance(): void
+    {
+        $this->switches();
+        $this->device->afterWrite = function (): void
+        {
+            $this->device->afterWrite = null;
+            $this->report(['state_right' => 'ON']);
+            throw new RuntimeException('Interrupted report');
+        };
+        try {
+            $this->report(['state' => 'ON']);
+            $this->fail('Missing write error');
+        } catch (RuntimeException $error) {
+            $this->assertSame('Interrupted report', $error->getMessage());
+        }
+        $this->report(['state' => 'OFF']);
+        $this->assertSame([['state', true], ['state_right', true], ['state', false]], $this->device->writes);
+    }
+
+    public function testLargeQueuedReportAndNestedUpdateRemainInOrderAcrossBatches(): void
+    {
+        $this->switches();
+        $text = bin2hex(random_bytes(10000));
+        $this->device->afterWrite = function () use ($text): void
+        {
+            $this->device->afterWrite = function (): void
+            {
+                $this->device->afterWrite = null;
+                $this->report(['state' => 'OFF']);
+            };
+            $this->report(['state_right' => 'ON', 'description' => $text]);
+            $this->report(['state_right' => 'OFF']);
+        };
+        $this->report(['state' => 'ON']);
+        $this->assertSame([['state', true], ['state_right', true], ['state_right', false], ['state', false]], $this->device->writes);
+        $inputs = $this->device->GetVariableMaintenanceInputs();
+        $this->assertSame(['state' => 'OFF'], $inputs['LatestPayload']);
+        $this->assertSame($text, $inputs['LastPayload']['description']);
+    }
+
+    public function testSlowRoutingLookupCannotReverseTwoStateReports(): void
+    {
+        $this->switches();
+        $this->device->beforeRouting = function (): void
+        {
+            $this->device->beforeRouting = null;
+            $this->report(['state' => 'OFF']);
+        };
+        $this->report(['state' => 'ON']);
+        $this->assertSame([['state', true], ['state', false]], $this->device->writes);
+    }
+
+    public function testQueuedReportsDoNotCrossAReconnectToTheSameGateway(): void
+    {
+        $this->switches();
+        $this->device->afterWrite = function (): void
+        {
+            $this->device->afterWrite = null;
+            $this->report(['state' => 'OFF']);
+            $this->device->MessageSink(time(), $this->deviceID, FM_DISCONNECT, []);
+            $this->device->MessageSink(time(), $this->deviceID, FM_CONNECT, []);
+            $this->report(['state_right' => 'ON']);
+        };
+        $this->report(['state' => 'ON']);
+        $this->assertSame([['state', true], ['state_right', true]], $this->device->writes);
+    }
+
+    public function testQueuedReportCannotFollowTheInstanceToAnotherGateway(): void
+    {
+        $this->switches();
+        $this->device->afterWrite = function (): void
+        {
+            $this->device->afterWrite = null;
+            $this->report(['state' => 'OFF']);
+            $other = IPS_CreateInstance('{7B0A22DD-3D1D-4812-A178-64F11B37A17D}');
+            IPS_ApplyChanges($other);
+            IPS_DisconnectInstance($this->deviceID);
+            IPS_ConnectInstance($this->deviceID, $other);
+        };
+        $this->report(['state' => 'ON']);
+        $this->assertSame([['state', true]], $this->device->writes);
+        $this->assertSame('ON', $this->device->GetVariableMaintenanceInputs()['LastPayload']['state']);
+    }
+
+    private function diagnostic(string $attribute): array
+    {
+        return (new ReflectionMethod($this->bridge, 'ReadAttributeArray'))->invoke($this->bridge, $attribute);
     }
 
     private function switches(int $rightAccess = 7): int

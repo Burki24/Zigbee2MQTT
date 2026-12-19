@@ -85,6 +85,7 @@ class Zigbee2MQTTGroup extends \Zigbee2MQTT\ModulBase
      */
     public function ApplyChanges(): void
     {
+        $this->SetBuffer('GroupReportSession', bin2hex(random_bytes(12)));
         $GroupId = $this->ReadPropertyInteger('GroupId');
         $this->SetSummary($GroupId ? 'Group Id: ' . $GroupId : '');
         if ($GroupId == 0) {
@@ -112,6 +113,9 @@ class Zigbee2MQTTGroup extends \Zigbee2MQTT\ModulBase
      */
     public function MessageSink(int $Time, int $SenderID, int $Message, array $Data): void
     {
+        if ($SenderID === $this->InstanceID && $Message === FM_CONNECT) {
+            $this->SetBuffer('GroupReportSession', bin2hex(random_bytes(12)));
+        }
         parent::MessageSink($Time, $SenderID, $Message, $Data);
         if ($SenderID != $this->InstanceID) {
             return;
@@ -220,6 +224,11 @@ class Zigbee2MQTTGroup extends \Zigbee2MQTT\ModulBase
             return;
         }
         parent::RequestAction($ident, $value);
+    }
+
+    protected function ReportScope(): array
+    {
+        return [...parent::ReportScope(), $this->ReadPropertyInteger('GroupId'), $this->GetBuffer('GroupReportSession')];
     }
 
     /**

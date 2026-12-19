@@ -540,6 +540,8 @@ Nach einer Wiederverbindung oder einer neu gemeldeten Zigbee2MQTT-Version prüft
 
 Gespeicherte Zustandsmeldungen können weiterhin vorhandene Variablen aktualisieren und Ereignisse vom Typ „Bei Aktualisierung“ auslösen. Sie bestätigen keinen Auftrag. Für den klassischen Versand an Namen mit der Endung `/request` gelten die [Bedingungen der Bridge](../Bridge/README.md).
 
+Treffen mehrere Meldungen gleichzeitig ein, verarbeitet die Instanz zuerst alle Werte einer Meldung und dann die nächste Meldung. Bei einem Zweikanalschalter kann eine Automation am ersten Kanal weiterhin den bisherigen Wert des zweiten Kanals sehen, bis auch dieser geschrieben wurde. Wiederholte Werte bleiben für „Bei Aktualisierung“ erhalten. Antworten auf Folgeanfragen können bereits während einer Aktualisierung eintreffen.
+
 ### FP400-Gerätezonen direkt lesen <!-- omit in toc -->
 
 Mit der Symcon Extension **6.14** für Zigbee2MQTT 2.x kann ein Skript die nativen Zonen direkt am FP400 abfragen. Die Geräteinstanz benötigt die IEEE-Adresse und die Exposes für native Zonen. Das Update der Extension wird in der Bridge manuell bestätigt. **Zonen einlesen** im [Zoneneditor](../FP400ZoneEditor/README.md) verwendet weiterhin den bisherigen Leseweg.
@@ -549,6 +551,8 @@ Mit der Symcon Extension **6.14** für Zigbee2MQTT 2.x kann ein Skript die nativ
 3. Bei `unavailable`, `read_failed`, `invalid_zones` oder nach 15 Sekunden ohne Bestätigung (`unconfirmed`) liegt kein gesicherter Lesestand vor. Ältere Extensions beantworten den Auftrag nicht. Es gibt keinen automatischen Rückgriff auf den MQTT-Cache.
 
 Die [manuelle Sicherung im Zoneneditor](../FP400ZoneEditor/README.md#gerätezonen-manuell-sichern) verwendet diesen Direktabruf. Das zusätzliche Feld `firmware` in `Z2M_GetFP400ZoneState` enthält die zuletzt gemeldete installierte Version oder `null`.
+
+Eine bereits vor dem Auftrag empfangene Zonenliste kann diesen Auftrag auch bei verzögerter Verarbeitung nicht bestätigen. Eine wartende MQTT-Meldung kann die später direkt eingelesenen Zonen nicht ersetzen. Andere Werte derselben Meldung, etwa die Belegung, werden weiterhin verarbeitet.
 
 Verwende in Skripten die gelieferte Revision. Symcon kann die Felder jeder Zone beim Aufruf zwischen Instanzen anders anordnen. Ein SHA-256-Hash über die unverändert erneut kodierte Antwort kann deshalb abweichen. Die Geräteinstanz berechnet die Revision über die nach Zonennummer aufsteigend geordnete Liste mit der Feldfolge `zone_id`, `mask_hex`, `enabled`.
 

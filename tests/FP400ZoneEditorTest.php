@@ -1039,6 +1039,42 @@ class FP400ZoneEditorTest extends TestCase
         $this->assertDirectoryDoesNotExist($this->editor->backupRoot . '/IPSZigbee2MQTT');
     }
 
+    public function testQueuedMqttZonesCannotCompleteALaterRead(): void
+    {
+        $this->report([]);
+        (new ReflectionMethod($this->device, 'RegisterVariableBoolean'))->invoke($this->device, 'occupancy', 'Occupancy');
+        $scope = $this->device->GetFP400ZoneState()['scope'];
+        $this->device->afterStatusWrite = function () use ($scope): void
+        {
+            $this->device->afterStatusWrite = null;
+            $this->publishReport(['native_zones' => [], 'occupancy' => false]);
+            $this->device->RequestFP400ZoneCommand('read', ['scope' => $scope]);
+        };
+        $this->publishReport(['occupancy' => true]);
+        $this->assertSame('read', $this->device->GetFP400ZoneState()['pending']['action'] ?? null);
+        $this->assertFalse(GetValue(IPS_GetObjectIDByIdent('occupancy', $this->deviceID)));
+        $this->report([]);
+        $this->assertNull($this->device->GetFP400ZoneState()['pending']);
+    }
+
+    public function testQueuedMqttZonesCannotReplaceANewerDirectResult(): void
+    {
+        $this->report([]);
+        (new ReflectionMethod($this->device, 'RegisterVariableBoolean'))->invoke($this->device, 'occupancy', 'Occupancy');
+        $zone = ['zone_id' => 3, 'mask_hex' => str_repeat('ab', 40), 'enabled' => false];
+        $id = $this->requestDirectRead();
+        $this->device->afterStatusWrite = function () use ($id, $zone): void
+        {
+            $this->device->afterStatusWrite = null;
+            $this->publishReport(['native_zones' => [], 'occupancy' => false]);
+            $this->publishReport(['transaction' => $id, 'ieee_address' => self::IEEE, 'status' => 'ok', 'native_zones' => [$zone]], self::DIRECT_RESPONSE);
+        };
+        $this->publishReport(['occupancy' => true]);
+        $this->assertSame([$zone], $this->device->GetFP400ZoneState()['zones']);
+        $this->assertTrue($this->device->listState()['valid']);
+        $this->assertFalse(GetValue(IPS_GetObjectIDByIdent('occupancy', $this->deviceID)));
+    }
+
     public function testDirectReadOnlyAcceptsItsExtensionReplyAndKeepsTheVerifiedListSeparate(): void
     {
         $zone = ['zone_id' => 3, 'mask_hex' => str_repeat('ab', 40), 'enabled' => false];

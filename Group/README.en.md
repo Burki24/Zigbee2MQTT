@@ -95,6 +95,8 @@ If the group exposes an identify command, the same [identify migration warning](
 
 **After a rename.** Check the group ID and update the topic on the existing instance. If the last Bridge lists show a missing or conflicting assignment, the instance blocks switch commands and ignores state reports from a different owner. Without a group list or group ID, a change of recipient may go undetected. You can still use `Z2M_CommandExt` to address another target explicitly. A removed subpath cannot redirect a command to its entire parent group.
 
+The group instance processes overlapping state reports in order. A partial report updates only the values it contains. Repeated values can still trigger update events.
+
 ```php
 RequestAction(12345, true); // Group's state VARIABLE ID
 Z2M_SendSetCommand(23456, ['brightness_step_onoff' => 10]); // Group INSTANCE ID

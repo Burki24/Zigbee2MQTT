@@ -14,12 +14,13 @@ trait BridgeDiagnosticHelper
      */
     public function HealthCheck(): bool
     {
+        $started = hrtime(true);
         $data = $this->SendCheckedBridgeRequest('/bridge/request/health_check', [], 10000);
         if ($data === false) {
             return false;
         }
 
-        $this->StoreHealthCheckResult($data);
+        $this->StoreDiagnosticResult(self::ATTRIBUTE_DIAGNOSTIC_HEALTH, $data, $started);
         return (bool) ($data['healthy'] ?? false);
     }
 
@@ -30,13 +31,14 @@ trait BridgeDiagnosticHelper
      */
     public function CoordinatorCheck(): bool
     {
+        $started = hrtime(true);
         $data = $this->SendCheckedBridgeRequest('/bridge/request/coordinator_check', [], 10000);
         if ($data === false) {
             return false;
         }
 
-        $this->StoreCoordinatorCheckResult($data);
-        return \count($this->ReadDiagnosticMissingRouters()) === 0;
+        $this->StoreDiagnosticResult(self::ATTRIBUTE_DIAGNOSTIC_COORDINATOR, $data, $started);
+        return $this->ReadDiagnosticMissingRouters($data) === [];
     }
 
     /**
@@ -179,6 +181,7 @@ trait BridgeDiagnosticHelper
      */
     private function RunHealthCheckFromForm(): bool
     {
+        $started = hrtime(true);
         $data = $this->SendQuietCheckedBridgeRequest('/bridge/request/health_check', [], 10000);
         if ($data === false) {
             $this->ShowDiagnosticMessage(
@@ -188,7 +191,7 @@ trait BridgeDiagnosticHelper
             return false;
         }
 
-        $this->StoreHealthCheckResult($data);
+        $this->StoreDiagnosticResult(self::ATTRIBUTE_DIAGNOSTIC_HEALTH, $data, $started);
         $this->UpdateDiagnosticFormFields();
         return (bool) ($data['healthy'] ?? false);
     }
@@ -198,6 +201,7 @@ trait BridgeDiagnosticHelper
      */
     private function RunCoordinatorCheckFromForm(): bool
     {
+        $started = hrtime(true);
         $data = $this->SendQuietCheckedBridgeRequest('/bridge/request/coordinator_check', [], 10000);
         if ($data === false) {
             $this->ShowDiagnosticMessage(
@@ -207,31 +211,49 @@ trait BridgeDiagnosticHelper
             return false;
         }
 
-        $this->StoreCoordinatorCheckResult($data);
+        $this->StoreDiagnosticResult(self::ATTRIBUTE_DIAGNOSTIC_COORDINATOR, $data, $started);
         $this->UpdateDiagnosticFormFields();
-        return \count($this->ReadDiagnosticMissingRouters()) === 0;
+        return $this->ReadDiagnosticMissingRouters($data) === [];
     }
 
     /**
-     * Speichert das Ergebnis eines Health-Checks oder des bridge/health Topics.
+     * Die zuletzt gestartete erfolgreiche Prüfung bestimmt die Anzeige. Eine fehlgeschlagene
+     * Anfrage verdrängt kein Ergebnis. Während der MQTT-Anfrage bleibt die Sperre frei.
      */
-    private function StoreHealthCheckResult(array $data): void
+    private function StoreDiagnosticResult(string $attribute, array $data, int $started): void
     {
-        $previous = $this->ReadAttributeArray(self::ATTRIBUTE_DIAGNOSTIC_HEALTH);
-        if (!\array_key_exists('healthy', $data) && \array_key_exists('healthy', $previous)) {
-            $data['healthy'] = $previous['healthy'];
+        $order = $attribute . 'Order';
+        if (!$this->lock($order)) {
+            $this->SendDebug(__FUNCTION__, 'Diagnostic result locked: ' . $attribute, 0);
+            return;
         }
-        $data['checked_at'] = time();
-        $this->WriteAttributeArray(self::ATTRIBUTE_DIAGNOSTIC_HEALTH, $data);
-    }
-
-    /**
-     * Speichert das Ergebnis des Coordinator-Checks.
-     */
-    private function StoreCoordinatorCheckResult(array $data): void
-    {
-        $data['checked_at'] = time();
-        $this->WriteAttributeArray(self::ATTRIBUTE_DIAGNOSTIC_COORDINATOR, $data);
+        try {
+            $latest = (int) $this->GetBuffer($order);
+            if ($started === 0 && $latest > 0) {
+                return;
+            }
+            if ($attribute === self::ATTRIBUTE_DIAGNOSTIC_HEALTH) {
+                // bridge/health kann Telemetrie ohne Prüfergebnis liefern. Beide haben eine eigene Reihenfolge.
+                $previous = $this->ReadAttributeArray($attribute);
+                if (\array_key_exists('healthy', $data) && $started >= (int) $this->GetBuffer('HealthyOrder')) {
+                    if ($started < $latest) {
+                        $data = ['healthy' => $data['healthy']] + $previous;
+                    }
+                    $this->SetBuffer('HealthyOrder', (string) $started);
+                } elseif ($started < $latest) {
+                    return;
+                } elseif (\array_key_exists('healthy', $previous)) {
+                    $data['healthy'] = $previous['healthy'];
+                }
+            } elseif ($started < $latest) {
+                return;
+            }
+            $data['checked_at'] = time();
+            $this->WriteAttributeArray($attribute, $data);
+            $this->SetBuffer($order, (string) max($started, $latest));
+        } finally {
+            $this->unlock($order);
+        }
     }
 
     /**
@@ -404,7 +426,7 @@ trait BridgeDiagnosticHelper
             return $this->Translate('Coordinator status: not checked');
         }
 
-        $missingRouters = $this->ReadDiagnosticMissingRouters();
+        $missingRouters = $this->ReadDiagnosticMissingRouters($coordinator);
         $status = \count($missingRouters) === 0
             ? $this->Translate('no missing routers')
             : \sprintf($this->Translate('%d missing routers'), \count($missingRouters));
@@ -415,9 +437,9 @@ trait BridgeDiagnosticHelper
     /**
      * Gibt die fehlenden Router aus dem letzten Coordinator-Check zurueck.
      */
-    private function ReadDiagnosticMissingRouters(): array
+    private function ReadDiagnosticMissingRouters(?array $coordinator = null): array
     {
-        $coordinator = $this->ReadAttributeArray(self::ATTRIBUTE_DIAGNOSTIC_COORDINATOR);
+        $coordinator ??= $this->ReadAttributeArray(self::ATTRIBUTE_DIAGNOSTIC_COORDINATOR);
         $missingRouters = $coordinator['missing_routers'] ?? $coordinator['missingRouters'] ?? [];
         return \is_array($missingRouters) ? $missingRouters : [];
     }

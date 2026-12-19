@@ -152,6 +152,8 @@ Beim Markieren einer Szene werden ID und Name übernommen. Speichern, Hinzufüge
 
 **Nach einer Umbenennung.** Prüfen Sie die Gruppen-ID und aktualisieren Sie das Topic der bestehenden Instanz. Zeigen die letzten Bridge-Listen eine fehlende oder abweichende Zuordnung, sendet die Instanz keine Schaltbefehle und ignoriert fremde Zustandsmeldungen. Ohne Gruppenliste oder Gruppen-ID kann ein Wechsel des Empfängers unbemerkt bleiben. Bei `Z2M_CommandExt` bleiben ausdrücklich gewählte andere Ziele möglich. Ein entfallener Unterpfad darf dabei keinen Befehl an die gesamte übergeordnete Gruppe auslösen.
 
+Bei überlappenden Zustandsmeldungen verarbeitet die Gruppeninstanz jede Meldung der Reihe nach. Eine Teilmeldung aktualisiert nur die enthaltenen Werte. Gleiche Werte können weiterhin „Bei Aktualisierung“ auslösen.
+
 ### RequestAction <!-- omit in toc -->
 
    ```php

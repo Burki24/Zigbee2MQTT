@@ -421,6 +421,11 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
         return $result;
     }
 
+    protected function ReportScope(): array
+    {
+        return [...$this->AvailabilityScope(), $this->GetBuffer(self::DEVICE_TRANSACTION_SESSION), $this->ReadAttributeString('Model')];
+    }
+
     protected function AvailabilityScope(): array
     {
         return [

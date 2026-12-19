@@ -478,6 +478,8 @@ bool Z2M_HealthCheck(int $InstanceID);
 
 Runs `bridge/request/health_check`. Returns true only when Zigbee2MQTT reports `healthy: true`; stores the diagnostic result.
 
+For health and coordinator checks, each display uses the most recently started check that received a successful reply. Each script call returns its own result, even if an earlier call finishes later. A live `bridge/health` report without `healthy` adds diagnostic data while preserving the last health result.
+
 ### Z2M_CoordinatorCheck
 
 ```php

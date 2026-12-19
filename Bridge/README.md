@@ -684,6 +684,8 @@ bool Z2M_HealthCheck(int $InstanzID);
 
 Führt `bridge/request/health_check` aus und speichert das Ergebnis im Diagnosebereich der Bridge. `true` bedeutet, dass Zigbee2MQTT `healthy: true` gemeldet hat.
 
+Für Health- und Koordinatorprüfungen gilt jeweils die zuletzt gestartete Prüfung, die eine erfolgreiche Antwort erhalten hat. Jeder Skriptaufruf gibt sein eigenes Ergebnis zurück. Ein älterer Aufruf kann die neuere Anzeige auch dann nicht überschreiben, wenn er später endet. Eine aktuelle Meldung auf `bridge/health` ohne `healthy` ergänzt die Diagnose und lässt das letzte Prüfergebnis bestehen.
+
 ---
 
 ### Z2M_CoordinatorCheck <!-- omit in toc -->

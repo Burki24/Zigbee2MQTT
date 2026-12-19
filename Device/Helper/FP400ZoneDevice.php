@@ -12,6 +12,7 @@ require_once dirname(__DIR__, 2) . '/libs/FP400Zone.php';
 trait FP400ZoneDevice
 {
     private const FP400_ZONE_BUFFER = 'FP400ZoneState';
+    private const FP400_ZONE_BOUNDARY = 'FP400ZoneReportBoundary';
     private const FP400_CONTEXT_RECHECK = 'FP400ContextRecheck';
     private const FP400_ZONE_TIMEOUT = 15;
     private const FP400_ZONE_READ_BACK_DELAY = 5;
@@ -97,6 +98,7 @@ trait FP400ZoneDevice
                 'deadline' => microtime(true) + self::FP400_ZONE_TIMEOUT
             ];
             $state['pending'] = $pending;
+            $this->SetBuffer(self::FP400_ZONE_BOUNDARY, (string) hrtime(true));
             $this->StoreFP400ZoneState($state);
             return $pending;
         });
@@ -197,7 +199,7 @@ trait FP400ZoneDevice
         return ['native_zones' => $status + ['count' => \count($list['ids']), 'fields' => $fields]];
     }
 
-    protected function AcceptNativeZonesReport(string $rawPayload, bool $retained): bool
+    protected function AcceptNativeZonesReport(string $rawPayload, bool $retained, int $received): bool
     {
         if ($this->ReadAttributeString('Model') !== 'FP400') {
             return true;
@@ -208,8 +210,13 @@ trait FP400ZoneDevice
         if ($zones === null) {
             return false;
         }
-        return $this->WithFP400ZoneLock(function () use ($zones, $entries): bool
+        return $this->WithFP400ZoneLock(function () use ($zones, $entries, $received): bool
         {
+            // Ein bereits eingetroffener Report darf weder einen späteren Auftrag bestätigen
+            // noch das zwischenzeitlich direkt gelesene Ergebnis ersetzen.
+            if ($received < (int) $this->GetBuffer(self::FP400_ZONE_BOUNDARY)) {
+                return false;
+            }
             $state = $this->ReadFP400ZoneState();
             if ($state === [] || !$state['native']) {
                 return true;
@@ -348,6 +355,7 @@ trait FP400ZoneDevice
                 // Later ordinary MQTT reports may update the display, never the correlated snapshot.
                 $state['result'] = ['id' => $pending['id'], 'status' => 'direct', 'zones' => $zones, 'revision' => $state['revision']];
             }
+            $this->SetBuffer(self::FP400_ZONE_BOUNDARY, (string) hrtime(true));
             $this->StoreFP400ZoneState($state, $zones !== null);
         });
     }

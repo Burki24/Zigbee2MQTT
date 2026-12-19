@@ -313,6 +313,8 @@ After a reconnect or a change in the reported Zigbee2MQTT version, the next conf
 
 Retained state reports can still update existing variables and trigger update events. They cannot confirm a command. See the [Bridge requirements](../Bridge/README.en.md) for classic commands to names ending in `/request`.
 
+When reports overlap, the instance finishes writing the values of one report before processing the next. On a two-channel switch, an automation triggered by the first channel can still see the previous value of the second channel until it is written. Repeated values still trigger update events. Replies to follow-up requests can arrive during an update.
+
 ```php
 RequestAction(12345, true);              // Switch variable ID
 RequestAction(12346, 'OPEN');            // Cover state variable ID
@@ -333,6 +335,8 @@ With Symcon Extension **6.14** for Zigbee2MQTT 2.x, scripts can request native z
 3. Treat `unavailable`, `read_failed`, `invalid_zones` and a missing confirmation after 15 seconds (`unconfirmed`) as failed reads. Older extensions do not answer the request. The module never falls back to the MQTT cache.
 
 [Manual backups in the zone editor](../FP400ZoneEditor/README.en.md#back-up-device-zones-manually) use this direct read. The additional `firmware` field in `Z2M_GetFP400ZoneState` contains the last reported installed version or `null`.
+
+A zone list received before a command cannot confirm that command, even if processing was delayed. A queued MQTT report cannot replace zones read directly in the meantime. Other values in that report, such as occupancy, are still processed.
 
 Use the supplied revision in scripts. Symcon may reorder each zone’s fields when passing data between instances. Computing a SHA-256 hash directly from the re-encoded response can therefore give a different result. The device instance calculates the revision from the list in ascending zone ID order with fields in the order `zone_id`, `mask_hex`, `enabled`.
 
