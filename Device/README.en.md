@@ -200,6 +200,10 @@ For example, on a Tuya meter read `faults__1` only when `faults_report_status` i
 
 The count keeps its previous value when no usable length is available. The initial 0 alone cannot establish that all faults have cleared. On the amina S, use `alarm_active` when alarm details are missing. HALO+ combines partial weather alert reports, so even an empty partial list remains `incomplete`. Report status describes MQTT data. Direct confirmation of native FP400 zones still uses `native_zones_valid`.
 
+**Aqara FP400 radar targets.** Zigbee2MQTT publishes new `targets` only when the [`tracking` device option](https://www.zigbee2mqtt.io/devices/FP400.html#options) is enabled. It defaults to off. Creating the two status variables leaves this setting unchanged. Previously published positions may remain cached after tracking is turned off.
+
+A status of `unknown` with the initial count of `0` means that no reliable list is available yet. Only `targets_report_status = reported` together with `targets_count = 0` indicates that the device reported an empty list. Existing positional variables retain their last values. For example, read `targets__0__x` only when the status is `reported` and the count is at least 1.
+
 The module processes overlapping list reports one at a time for each device. If processing stays blocked for more than five seconds, the module discards the waiting list data and sets the status to `unknown`. It still processes unrelated readings from the same message. A device or MQTT topic change invalidates the previous report. A script that starts later may already see values from the next report.
 
 If a positional write or an `alarm_active` write on the amina S fails, the module sets the report status to `unknown` and waits for a new report. The previous count stays in place. If an optional status write is blocked or fails, the module retries locally after two seconds without rewriting the positions. If the timer cannot start, the module checks the status the next time it synchronizes the device settings. The previous status may remain visible while Symcon cannot write the variable.
