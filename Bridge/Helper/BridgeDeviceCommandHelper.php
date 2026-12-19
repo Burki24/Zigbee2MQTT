@@ -222,6 +222,114 @@ trait BridgeDeviceCommandHelper
         return true;
     }
 
+    /** Erst den ganzen Bestand prüfen, bevor Diagnose, Verfügbarkeit oder Empfänger geändert werden. */
+    private function IsValidNetworkInventory(string $kind, string $json, mixed $rows): bool
+    {
+        // json_decode(..., true) macht auch aus {} und {"0": ...} PHP-Listen.
+        // Das erste JSON-Zeichen unterscheidet sie ohne zweite Dekodierung großer Gerätelisten.
+        if (!\is_array($rows) || !str_starts_with(ltrim($json, " \t\r\n"), '[')) {
+            return false;
+        }
+
+        $addressed = null;
+        foreach ($rows as $row) {
+            if (!\is_array($row)) {
+                return false;
+            }
+            $name = $row['friendly_name'] ?? ($kind === 'devices' ? $row['friendlyName'] ?? null : null);
+            if (!\is_string($name) || trim($name) === '' || ($row['friendlyName'] ?? $name) !== $name) {
+                return false;
+            }
+            if ($kind === 'groups') {
+                if (!$this->IsValidNetworkGroup($row)) {
+                    return false;
+                }
+                continue;
+            }
+
+            $hasAddress = \array_key_exists('ieee_address', $row) || \array_key_exists('ieeeAddr', $row);
+            if (($addressed !== null && $addressed !== $hasAddress) || !$this->IsValidNetworkDevice($row, $hasAddress)) {
+                return false;
+            }
+            $addressed = $hasAddress;
+        }
+
+        // Verkürzte OTA-Listen ohne Adressen dürfen bekannte IEEE-Zuordnungen nicht verdrängen.
+        if ($addressed === false) {
+            foreach ($this->CurrentNetworkDevices() as $device) {
+                if (($device['ieee_address'] ?? $device['ieeeAddr'] ?? '') !== '') {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private function IsValidNetworkDevice(array $device, bool $hasAddress): bool
+    {
+        if ($hasAddress) {
+            $ieee = $device['ieee_address'] ?? $device['ieeeAddr'] ?? null;
+            if (!\is_string($ieee) || !preg_match('/^0x[0-9a-f]{1,16}\z/i', $ieee)
+                || !\is_string($device['ieeeAddr'] ?? $ieee) || strcasecmp($device['ieeeAddr'] ?? $ieee, $ieee) !== 0) {
+                return false;
+            }
+        } elseif (!\is_bool($device['supports_ota'] ?? null)) {
+            return false;
+        }
+
+        $definition = $device['definition'] ?? [];
+        if (!\is_array($definition) || !\is_array($device['endpoints'] ?? [])) {
+            return false;
+        }
+        foreach ($device['endpoints'] ?? [] as $endpoint) {
+            if (!\is_array($endpoint)) {
+                return false;
+            }
+        }
+        foreach ([
+            'type', 'model', 'vendor', 'description', 'modelID', 'model_id', 'manufacturerName', 'manufacturer_name',
+            'powerSource', 'power_source', 'networkAddress', 'network_address'
+        ] as $key) {
+            if (isset($device[$key]) && !\is_scalar($device[$key])) {
+                return false;
+            }
+        }
+        foreach (['model', 'vendor', 'description'] as $key) {
+            if (isset($definition[$key]) && !\is_scalar($definition[$key])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private function IsValidNetworkGroup(array $group): bool
+    {
+        $id = $group['id'] ?? $group['ID'] ?? null;
+        if (!\is_int($id) && !(\is_string($id) && ctype_digit($id))) {
+            return false;
+        }
+        // Zigbee Herdsman verwendet für Gruppen die Adressen 0x0001 bis 0xfff7.
+        if ((int) $id < 1 || (int) $id > 0xfff7) {
+            return false;
+        }
+        if (isset($group['ID']) && $group['ID'] !== (string) $id && $group['ID'] !== (int) $id) {
+            return false;
+        }
+        foreach (['members', 'devices'] as $key) {
+            $members = $group[$key] ?? [];
+            if (!\is_array($members) || !array_is_list($members)) {
+                return false;
+            }
+            foreach ($members as $member) {
+                // Ältere Listen enthalten anstelle von Objekten auch Gerätenamen oder IDs.
+                if (!\is_array($member) && !\is_string($member) && !\is_int($member)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     private function CurrentNetworkDevices(bool $offlineDisplay = false): array
     {
         $current = $this->NetworkSource();

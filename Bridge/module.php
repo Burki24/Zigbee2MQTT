@@ -788,7 +788,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
                 }
                 break;
             case 'devices':
-                if ($ReceiveTopic === $BaseTopic . '/bridge/devices' && \is_array($Payload) && array_is_list($Payload)) {
+                if ($ReceiveTopic === $BaseTopic . '/bridge/devices' && $this->IsValidNetworkInventory('devices', $payloadJson, $Payload)) {
                     $this->TraceHelperCall(
                         'BridgeDiagnosticHelper',
                         'UpdateDeviceDiagnostics',
@@ -810,7 +810,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
                 }
                 break;
             case 'groups':
-                if ($ReceiveTopic === $BaseTopic . '/bridge/groups' && \is_array($Payload) && array_is_list($Payload)) {
+                if ($ReceiveTopic === $BaseTopic . '/bridge/groups' && $this->IsValidNetworkInventory('groups', $payloadJson, $Payload)) {
                     $this->WriteAttributeArray(self::ATTRIBUTE_NETWORK_GROUPS, $this->NetworkSource() + ['groups' => $Payload]);
                 }
                 break;

@@ -1169,6 +1169,33 @@ class BridgeTest extends TestCase
         $this->assertSame('[]', $bridge->GetConfiguratorSnapshot());
     }
 
+    public function testInvalidInventoryLeavesDiagnosticsSubscriptionsAndTimestampsUntouched(): void
+    {
+        $bridge = $this->createBridgeTestDouble(true);
+        $bridge->setBaseTopicForTest('zigbee2mqtt');
+        $this->createConfiguredOTACapableDevice($bridge);
+        $source = $bridge->readDiagnosticAttribute('NetworkDeviceSource');
+        $source['received'] = 100;
+        $attributes = [
+            'NetworkDeviceSource'          => $source,
+            'DiagnosticUnsupportedDevices' => [['friendly_name' => 'Unsupported']],
+            'DiagnosticInterviewDevices'   => [['friendly_name' => 'Interview']],
+            'OTAMonitoredVariables'        => [IPS_CreateVariable(VARIABLETYPE_STRING)]
+        ];
+        foreach ($attributes as $name => $value) {
+            $bridge->writeDiagnosticAttribute($name, $value);
+        }
+        $before = $bridge->GetConfiguratorSnapshot();
+        $bridge->ReceiveData(json_encode([
+            'Topic'   => 'zigbee2mqtt/bridge/devices',
+            'Payload' => bin2hex('[{"friendly_name":"Other","ieee_address":"0xbb"},{}]')
+        ], JSON_THROW_ON_ERROR));
+        $this->assertSame($before, $bridge->GetConfiguratorSnapshot());
+        foreach ($attributes as $name => $value) {
+            $this->assertSame($value, $bridge->readDiagnosticAttribute($name));
+        }
+    }
+
     public function testBindingGroupNamesComeFromTheCurrentNetworkCache(): void
     {
         $bridge = $this->createBridgeTestDouble(true);

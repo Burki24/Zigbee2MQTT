@@ -529,6 +529,180 @@ final class MQTTReconnectTest extends TestCase
         $this->assertSame('online', $this->availability());
     }
 
+    public static function malformedInventories(): iterable
+    {
+        foreach (['devices' => '{"friendly_name":"Other","ieee_address":"0xbb"}', 'groups' => '{"friendly_name":"Other","id":13}'] as $kind => $row) {
+            foreach ([
+                'empty object'      => '{}',
+                'numeric object'    => ' {"0":' . $row . '}',
+                'broken JSON'       => '[' . $row,
+                'empty payload'     => '',
+                'scalar'            => 'false',
+                'empty entry'       => '[{}]',
+                'nested list'       => '[[]]',
+                'invalid last row'  => '[' . $row . ',null]',
+                'invalid first row' => '[1,' . $row . ']',
+                'partial list'      => '[' . $row . ',{"friendly_name":"Partial"}]'
+            ] as $case => $json) {
+                yield $kind . ' ' . $case => [$kind, $json];
+            }
+        }
+        foreach ([
+            'missing name'       => '{"ieee_address":"0xbb"}',
+            'blank name'         => '{"friendly_name":"  ","ieee_address":"0xbb"}',
+            'invalid name'       => '{"friendly_name":[],"ieee_address":"0xbb"}',
+            'invalid address'    => '{"friendly_name":"Desk","ieee_address":false}',
+            'empty address'      => '{"friendly_name":"Desk","ieee_address":""}',
+            'conflicting IEEE'   => '{"friendly_name":"Desk","ieee_address":"0xaa","ieeeAddr":"0xbb"}',
+            'conflicting names'  => '{"friendly_name":"Desk","friendlyName":"Lamp","ieee_address":"0xaa"}',
+            'bad endpoints'      => '{"friendly_name":"Desk","ieee_address":"0xaa","endpoints":"error"}',
+            'bad endpoint row'   => '{"friendly_name":"Desk","ieee_address":"0xaa","endpoints":{"11":false}}',
+            'bad address format' => '{"friendly_name":"Desk","ieee_address":"bad-address"}',
+            'bad definition'     => '{"friendly_name":"Desk","ieee_address":"0xaa","definition":{"model":[]}}'
+        ] as $case => $row) {
+            yield 'devices ' . $case => ['devices', '[' . $row . ']'];
+        }
+        foreach ([
+            'missing name'     => '{"id":12}',
+            'invalid name'     => '{"id":12,"friendly_name":false}',
+            'blank name'       => '{"id":12,"friendly_name":""}',
+            'missing ID'       => '{"friendly_name":"Lights"}',
+            'boolean ID'       => '{"friendly_name":"Lights","id":true}',
+            'fractional ID'    => '{"friendly_name":"Lights","id":12.5}',
+            'invalid ID'       => '{"friendly_name":"Lights","id":"12x"}',
+            'negative ID'      => '{"friendly_name":"Lights","id":-1}',
+            'zero ID'          => '{"friendly_name":"Lights","id":0}',
+            'reserved ID'      => '{"friendly_name":"Lights","id":65528}',
+            'conflicting IDs'  => '{"friendly_name":"Lights","id":12,"ID":13}',
+            'member map'       => '{"friendly_name":"Lights","id":12,"members":{"wrong":1}}',
+            'invalid member'   => '{"friendly_name":"Lights","id":12,"members":[null]}',
+            'invalid members'  => '{"friendly_name":"Lights","id":12,"members":"error"}'
+        ] as $case => $row) {
+            yield 'groups ' . $case => ['groups', '[' . $row . ']'];
+        }
+    }
+
+    #[DataProvider('malformedInventories')]
+    public function testMalformedInventoryPreservesTheEntireSnapshot(string $kind, string $json): void
+    {
+        $this->inventory();
+        $this->receive($this->bridge, 'home/Desk/availability', ['state' => 'online']);
+        $before = $this->bridge->GetConfiguratorSnapshot();
+        foreach ([false, true] as $retained) {
+            $this->rawInventory($kind, $json, $retained);
+            $this->assertSame($before, $this->bridge->GetConfiguratorSnapshot());
+            $this->assertSame([11 => ['id' => 11]], $this->cached('endpoints'));
+            $this->assertSame('online', $this->availability());
+            $this->assertSame('Lights', $this->cached('groups'));
+            $this->assertSame([], $this->topics());
+        }
+    }
+
+    public function testMalformedInventoryCannotReleaseOrDisableExistingAutomations(): void
+    {
+        $this->inventory();
+        $group = IPS\InstanceManager::getInstanceInterface($this->instance(self::GROUP, ['MQTTTopic' => 'Lights', 'GroupId' => 12]));
+        $id = IPS_GetObjectIDByIdent('state', $this->deviceID);
+        IPS_SetVariableCustomAction($id, IPS_CreateScript(0));
+        $before = IPS_GetVariable($id);
+        $this->client->publications = [];
+        $this->rawInventory('devices', '{}');
+        $this->rawInventory('groups', '{}', true);
+        $this->assertTrue($this->device->SendSetCommand(['state' => 'ON']));
+        $this->assertTrue($group->SendSetCommand(['state' => 'OFF']));
+        $this->assertSame(['home/Desk/set', 'home/Lights/set'], $this->topics());
+        $this->assertSame($before, IPS_GetVariable($id));
+        $this->assertFalse(GetValue($id));
+
+        $this->report('devices', [['ieee_address' => self::B, 'friendly_name' => 'Desk']]);
+        $this->report('groups', [['id' => 13, 'friendly_name' => 'Lights']]);
+        $this->rawInventory('devices', '{"0":{"friendly_name":"Desk","ieee_address":"' . self::A . '"}}');
+        $this->rawInventory('groups', '[{"id":12,"friendly_name":"Lights"},false]');
+        $this->client->publications = [];
+        $this->assertFalse(@$this->device->SendSetCommand(['state' => 'ON']));
+        $this->assertFalse(@$group->SendSetCommand(['state' => 'ON']));
+        $this->receive($this->device, 'home/Desk', ['state' => 'ON']);
+        $this->assertSame([], $this->topics());
+        $this->assertSame($before, IPS_GetVariable($id));
+        $this->assertFalse(GetValue($id));
+
+        $this->inventory();
+        $this->receive($this->device, 'home/Desk', ['state' => 'ON']);
+        $this->assertTrue(GetValue($id));
+        $this->assertSame($before['VariableCustomAction'], IPS_GetVariable($id)['VariableCustomAction']);
+    }
+
+    public function testInventoryDistinguishesMissingFromExplicitlyEmptyLists(): void
+    {
+        $this->rawInventory('devices', '{}', true);
+        $this->rawInventory('groups', '{}');
+        $this->assertSame('[]', $this->bridge->GetConfiguratorSnapshot());
+        $this->inventory();
+        $this->receive($this->bridge, 'home/Desk/availability', ['state' => 'online']);
+        $this->rawInventory('groups', " \r\n[ ]\t", true);
+        $this->assertSame('', $this->cached('groups'));
+        $this->assertSame('online', $this->availability());
+        $this->assertSame([11 => ['id' => 11]], $this->cached('endpoints'));
+        $this->rawInventory('devices', ' [] ', true);
+        $snapshot = json_decode($this->bridge->GetConfiguratorSnapshot(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame([], $snapshot['devices']['list']);
+        $this->assertSame([], $snapshot['groups']['list']);
+        $this->assertSame('', $this->availability());
+        $this->assertFalse(@$this->device->SendSetCommand(['state' => 'ON']));
+        $this->assertSame([], $this->topics());
+    }
+
+    public function testInventoryPreservesCompactOTACacheWithoutOverwritingKnownOwners(): void
+    {
+        $ota = ['friendly_name' => 'Desk', 'supports_ota' => true];
+        $this->report('devices', [$ota]);
+        $this->assertTrue($this->cached('devices')[0]['supports_ota']);
+        $this->assertSame('', $this->cached('devices')[0]['ieee_address']);
+        $this->assertFalse(@$this->device->SendSetCommand(['state' => 'ON']));
+
+        $this->inventory();
+        $before = $this->bridge->GetConfiguratorSnapshot();
+        $this->report('devices', [$ota]);
+        $this->assertSame($before, $this->bridge->GetConfiguratorSnapshot());
+        $this->report('devices', [$ota, ['friendly_name' => 'Other', 'ieee_address' => self::B]]);
+        $this->assertSame($before, $this->bridge->GetConfiguratorSnapshot());
+        $this->assertSame([], $this->topics());
+    }
+
+    public function testInventoryKeepsAmbiguousGroupOwnersBlockedUntilAValidReplacement(): void
+    {
+        $group = IPS\InstanceManager::getInstanceInterface($this->instance(self::GROUP, ['MQTTTopic' => 'Lights', 'GroupId' => 12]));
+        $this->inventory();
+        $this->client->publications = [];
+        $this->report('groups', [['id' => 12, 'friendly_name' => 'Lights'], ['id' => 13, 'friendly_name' => 'Lights']]);
+        $this->rawInventory('groups', '{"0":{"id":12,"friendly_name":"Lights"}}', true);
+        $this->assertFalse(@$group->SendSetCommand(['state' => 'ON']));
+        $this->assertSame([], $this->topics());
+        $this->report('groups', [['id' => '12', 'friendly_name' => 'Lights'], ['id' => 65527, 'friendly_name' => 'Other']]);
+        $this->assertSame('Other', $this->bridge->GetCachedBindingGroupName(65527));
+        $this->assertTrue($group->SendSetCommand(['state' => 'ON']));
+        $this->assertSame(['home/Lights/set'], $this->topics());
+    }
+
+    public function testInventoryAcceptsLegacyFieldsAndOptionalDeviceData(): void
+    {
+        $this->report('devices', [
+            ['friendly_name' => 'Coordinator', 'ieee_address' => '0x1', 'type' => 'Coordinator'],
+            ['friendlyName' => '0', 'ieeeAddr' => '0xABC', 'definition' => null, 'supported' => false],
+            ['friendly_name' => 'Desk', 'ieee_address' => self::A, 'endpoints' => [11 => ['id' => 11]], 'unknown' => [1]]
+        ], true);
+        $this->report('groups', [
+            ['ID' => '12', 'friendly_name' => 'Lights', 'devices' => [1, 2]],
+            ['id' => 14, 'friendly_name' => '0', 'members' => [['ieee_address' => self::A, 'endpoint' => 11]]]
+        ]);
+        $this->assertSame(['0', 'Desk'], array_column($this->cached('devices'), 'friendly_name'));
+        $this->assertSame('0xABC', $this->cached('devices')[0]['ieee_address']);
+        $this->assertSame([11 => ['id' => 11]], $this->cached('endpoints'));
+        $this->assertSame('Lights', $this->cached('groups'));
+        $this->assertSame('0', $this->bridge->GetCachedBindingGroupName(14));
+        $this->assertSame([], $this->topics());
+    }
+
     public function testEmptyListsRemoveBothCachesAndInvalidateTheOldAvailability(): void
     {
         $this->inventory();
@@ -585,6 +759,16 @@ final class MQTTReconnectTest extends TestCase
         $this->assertSame($action, $variable['VariableCustomAction']);
         $this->assertGreaterThan(100, $variable['VariableUpdated']);
         $this->assertSame(90, $variable['VariableChanged']);
+    }
+
+    // Direkt aus JSON, damit {} und Objekte mit numerischen Schlüsseln erhalten bleiben.
+    private function rawInventory(string $kind, string $json, bool $retained = false): void
+    {
+        $this->bridge->ReceiveData(json_encode([
+            'Topic'   => 'home/bridge/' . $kind,
+            'Payload' => bin2hex($json),
+            'Retain'  => $retained
+        ], JSON_THROW_ON_ERROR));
     }
 
     private function inventory(): void

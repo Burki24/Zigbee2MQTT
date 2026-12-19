@@ -33,6 +33,10 @@ The Bridge recognizes the MQTT 5 Client from MQTT5Klient and the original Mosqui
 
 If several Bridges match the same network, the module blocks device and group switching commands, scenes and name changes. Devices and groups ignore new state reports until the assignment is unique. Check each Bridge’s MQTT connection and base topic. Installations without a Bridge remain usable. Without inventory lists, protection against reassigned names is limited.
 
+**Device and group lists.** The Bridge checks each report on `bridge/devices` and `bridge/groups` before updating its cache. If the JSON is malformed, the payload is an object such as `{}` or an entry is unusable, the Bridge keeps the last valid list and its original reception time. This also applies to retained MQTT messages. An empty list `[]` clears only the corresponding inventory.
+
+Until the next valid report, commands from automations still use the previous inventory to verify recipients. A recent rename or reassignment may go undetected. Check the assignment in the configurator after such changes. Compact OTA lists without IEEE addresses cannot replace known device assignments.
+
 The Bridge keeps up to 512 device mappings and their availability in memory using messages already received through the gateway. This also works with native MQTT gateways. No additional subscription is required. After a disconnect, a base topic change or a restart, incoming messages repopulate the cache.
 
 `Z2M_GetCachedAvailability($bridgeID, $gatewayID, $baseTopic, $deviceTopic, $ieee)` returns `online` or `offline` for a matching device. Missing or conflicting data returns an empty string.

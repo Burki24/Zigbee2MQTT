@@ -288,7 +288,8 @@ trait BridgeGroupSceneCommandHelper
     {
         $cache = $this->ReadCurrentNetworkSource(self::ATTRIBUTE_NETWORK_GROUPS, $this->NetworkSource());
         foreach (($cache['groups'] ?? []) as $group) {
-            if (\is_array($group) && isset($group['id']) && (int) $group['id'] === $GroupID) {
+            $id = $group['id'] ?? $group['ID'] ?? null;
+            if ($id !== null && (int) $id === $GroupID) {
                 return trim((string) ($group['friendly_name'] ?? ''));
             }
         }

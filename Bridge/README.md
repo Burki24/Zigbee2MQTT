@@ -82,6 +82,10 @@ Die Bridge erkennt den MQTT 5 Client aus MQTT5Klient und aus dem früheren Mosqu
 
 Passen mehrere Bridges zum selben Netz, sperrt das Modul Geräte- und Gruppenschaltbefehle, Szenen und Namensänderungen. Geräte und Gruppen übernehmen in diesem Fall keine neuen Zustandsmeldungen. Prüfen Sie die MQTT-Verbindung und das Basistopic jeder Bridge. Installationen ohne Bridge bleiben nutzbar. Ohne Bestandslisten ist der Schutz vor einer Neubelegung von Namen eingeschränkt.
 
+**Geräte- und Gruppenlisten.** Die Bridge prüft jede Meldung auf `bridge/devices` und `bridge/groups` vor der Übernahme. Bei fehlerhaftem JSON, einem Objekt wie `{}` oder einem unbrauchbaren Eintrag behält sie die letzte gültige Liste samt Empfangszeitpunkt. Das gilt auch für gespeicherte MQTT-Meldungen mit Retain-Flag. Eine leere Liste `[]` leert gezielt den jeweiligen Bestand.
+
+Bis zur nächsten gültigen Meldung prüft das Modul die Empfänger von Automationsbefehlen weiterhin anhand des bisherigen Bestands. Eine inzwischen erfolgte Umbenennung oder Neubelegung kann dabei unerkannt bleiben. Prüfen Sie nach einer solchen Änderung die Zuordnung im Konfigurator. Verkürzte OTA-Listen ohne IEEE-Adressen können bekannte Gerätezuordnungen nicht ersetzen.
+
 Die Bridge merkt sich im Arbeitsspeicher bis zu 512 Gerätezuordnungen und deren Verfügbarkeit aus den bereits empfangenen MQTT-Meldungen. Die Funktion arbeitet auch über die nativen MQTT-Gateways. Sie benötigt kein zusätzliches Abonnement. Nach einer Trennung, einem Wechsel des Basistopics oder einem Neustart füllen neue Meldungen den Speicher wieder.
 
 `Z2M_GetCachedAvailability($bridgeID, $gatewayID, $baseTopic, $deviceTopic, $ieee)` liefert bei passender Zuordnung `online` oder `offline`. Bei fehlenden oder widersprüchlichen Daten liefert die Funktion eine leere Zeichenfolge.
