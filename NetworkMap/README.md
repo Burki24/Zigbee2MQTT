@@ -149,16 +149,20 @@ Die erzeugten Dateien enthalten einen Zeitstempel im Dateinamen. JSON eignet sic
 
 ## Skriptfunktionen
 
-| Funktion | Beschreibung |
+| Signatur | Beschreibung |
 |---|---|
-| `Z2M_StartNetworkScan(InstanceID, IncludeRoutes)` | Startet eine asynchrone RAW-Netzwerkanalyse. Mit `IncludeRoutes = true` werden zusätzlich Routing-Tabellen abgefragt. |
-| `Z2M_ResetNetworkScanStatus(InstanceID)` | Setzt ausschließlich den lokalen Status einer vermeintlich hängen gebliebenen Analyse zurück. |
-| `Z2M_ExportNetworkMapRaw(InstanceID)` | Gibt die zuletzt gespeicherte RAW-Topologie als JSON zurück. |
-| `Z2M_ExportNetworkMapGraphviz(InstanceID)` | Erzeugt aus der gespeicherten Topologie eine Graphviz-DOT-Darstellung. |
-| `Z2M_ExportNetworkMapPlantUML(InstanceID)` | Erzeugt aus der gespeicherten Topologie eine PlantUML-Darstellung. |
-| `Z2M_CreateNetworkMapExportFiles(InstanceID)` | Speichert RAW-, Graphviz- und PlantUML-Dateien unter `user/IPSZigbee2MQTT/networkmaps`; Rückgabewert ist der Verzeichnispfad, bei einem Fehler eine leere Zeichenkette. |
+| `bool Z2M_StartNetworkScan(int $InstanceID, bool $IncludeRoutes)` | Startet eine asynchrone RAW-Netzwerkanalyse. Mit `IncludeRoutes = true` werden zusätzlich Routing-Tabellen abgefragt. |
+| `bool Z2M_ResetNetworkScanStatus(int $InstanceID)` | Setzt ausschließlich den lokalen Status einer vermeintlich hängen gebliebenen Analyse zurück. |
+| `string Z2M_ExportNetworkMapRaw(int $InstanceID)` | Gibt die zuletzt gespeicherte RAW-Topologie als JSON zurück. |
+| `string Z2M_ExportNetworkMapGraphviz(int $InstanceID)` | Erzeugt aus der gespeicherten Topologie eine Graphviz-DOT-Darstellung. |
+| `string Z2M_ExportNetworkMapPlantUML(int $InstanceID)` | Erzeugt aus der gespeicherten Topologie eine PlantUML-Darstellung. |
+| `string Z2M_CreateNetworkMapExportFiles(int $InstanceID)` | Speichert RAW-, Graphviz- und PlantUML-Dateien unter `user/IPSZigbee2MQTT/networkmaps`; Rückgabewert ist der Verzeichnispfad, bei einem Fehler eine leere Zeichenkette. |
 
-Nur `Z2M_StartNetworkScan()` fordert neue Daten von Zigbee2MQTT an. Alle Exportfunktionen arbeiten lokal mit der zuletzt vollständig empfangenen Analyse.
+Verwenden Sie die Instanz-ID der Netzwerkkarte. `Z2M_StartNetworkScan` meldet mit `true` die Übergabe an MQTT auf `bridge/request/networkmap`. Ein laufender Scan, eine laufende Routenabfrage, eine belegte Sperre oder ein erkannter Sendefehler ergeben `false`. `Z2M_ResetNetworkScanStatus` meldet mit `true` das lokale Zurücksetzen und mit `false` eine nicht erhaltene Sperre. Ein bereits gestarteter Scan kann in Zigbee2MQTT weiterlaufen. Die Exporte verwenden die gespeicherte Topologie.
+
+**Antworten auf den RAW-Scan.** Während des Scans prüft die Instanz auf `bridge/response/networkmap` unter dem aktuellen Basistopic die Scan-ID als Ganzzahl oder gleichlautende Ziffernfolge. Das Retain-Flag wird hier nicht ausgewertet. Nur `status = ok` mit `data.type = raw` und auswertbarem `data.value` ersetzt die Topologie. Ein anderer Status beendet den Scan mit einem Fehler. Bleibt die Antwort aus, können Sie den lokalen Status zurücksetzen.
+
+**Routen einer einzelnen Verbindung.** Die gezielte Aktualisierung im Formular verwendet `bridge/request/action` mit `action = raw`. Jede Seite benötigt ihre eigene Zeichenfolge als Transaktions-ID auf `bridge/response/action`. Für alle Seiten zusammen gelten 60 Sekunden.
 
 ## Weitere Informationen
 

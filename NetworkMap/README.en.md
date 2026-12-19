@@ -110,6 +110,10 @@ The stored RAW analysis can be exported locally as JSON, Graphviz DOT or PlantUM
 | `string Z2M_ExportNetworkMapPlantUML(int $InstanceID)` | Generates PlantUML from the stored topology. |
 | `string Z2M_CreateNetworkMapExportFiles(int $InstanceID)` | Writes the three export files; returns the directory path, or an empty string on failure. |
 
-Only `Z2M_StartNetworkScan` requests fresh data. All exports operate on the last fully received result.
+Use the Network Map instance ID. `Z2M_StartNetworkScan` returns `true` on local handoff to MQTT at `bridge/request/networkmap`. A scan or route refresh already in progress, lock acquisition failure or a detected send failure returns `false`. `Z2M_ResetNetworkScanStatus` returns `true` on local reset or `false` if it cannot acquire the lock. A scan already started in Zigbee2MQTT can continue. Exports use the stored topology.
+
+**RAW scan replies.** During a scan, the instance checks the scan ID on `bridge/response/networkmap` under the current base topic as an integer or the same sequence of digits. This path does not check the retain flag. Only `status = ok` with `data.type = raw` and usable `data.value` replaces the topology. Any other status ends the scan with an error. If no reply arrives, you can reset the local status.
+
+**Refreshing routes for one link.** The form requests individual routing tables through `bridge/request/action` with `action = raw`. Each page requires its own matching string transaction ID on `bridge/response/action`. All pages share a 60-second deadline.
 
 [Library documentation](../README.en.md) · [Changelog](../CHANGELOG.en.md) · [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)

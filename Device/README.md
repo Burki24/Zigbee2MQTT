@@ -513,34 +513,64 @@ Auch wenn ein Gerät denselben Wert erneut meldet, aktualisiert das Modul die zu
 
 ## 6. PHP-Funktionsreferenz
 
-`InstanzId` bezeichnet die Geräte- bzw. Gruppeninstanz, `VariablenID` dagegen die Statusvariable. Herkömmliche Leseanfragen werden asynchron gesendet: Der Rückgabewert ist kein synchron gelesener Messwert; Antworten werden später per MQTT verarbeitet. `Z2M_SendGetCommand` fragt ausschließlich laut Exposes lesbare, nicht gefilterte Eigenschaften ab und liefert `false`, wenn keine vorhanden sind. `Z2M_WriteValue*` ruft die Modulaktion unter Umgehung einer benutzerdefinierten Variablenaktion auf; der Rückgabewert bestätigt nicht den physischen Gerätezustand. `Z2M_Command` und `Z2M_CommandExt` erwarten JSON-Objekte oder JSON-Arrays, keine skalaren JSON-Werte.
+`InstanzId` ist die Geräteinstanz. `RequestAction` erhält dagegen die ID der Variablen und führt deren hinterlegte Aktion aus.
+
+| Befehlsweg | Bedeutung der Rückgabe |
+| --- | --- |
+| `Z2M_WriteValue*` | Ruft die Modulaktion direkt auf und umgeht eine eigene Variablenaktion. Nach Rückkehr der Modulaktion liefert die Funktion auch dann `true`, wenn kein MQTT-Befehl gesendet wurde. |
+| `Z2M_ReadValue`, `Z2M_SendGetCommand`, `Z2M_SendSetCommand` | `true` meldet die lokale Übergabe an MQTT. `false` meldet eine Sperre oder einen erkannten Sendefehler. `Z2M_SendGetCommand` liefert auch dann `false`, wenn keine ungefilterte Eigenschaft mit GET-Zugriff vorhanden ist. Messwerte kommen später über das Zustandstopic. |
+| `Z2M_Command` | Das Topic ist relativ zum Gerät. Für `set`, `get` und andere klassische Pfade gilt die lokale Versandmeldung. Nur `request/set` und `request/get` nutzen die [Geräteanfrage mit Antwort](#bestätigte-gerätebefehle). |
+| `Z2M_CommandExt` | Das Topic ist relativ zum Basistopic und enthält den Empfänger. Die Funktion wartet auf keine Antwort und startet keine Transaktionsprobe. `true` meldet nur die lokale Übergabe. |
+
+Beide freien Befehle erwarten ein JSON-Objekt oder JSON-Array als Zeichenfolge. Ungültiges JSON, skalare Werte und gesperrte Ziele ergeben `false`. Für die beiden Geräteanfragen über `Z2M_Command` ist ein nicht leeres Objekt mit Eigenschaftsnamen erforderlich.
 
 **Bei mehreren Bridges.** Prüfen Sie die [Zuordnung zum MQTT-Netz](../Bridge/README.md). Auf demselben Splitter zählen `home` und `home/` als dasselbe Basistopic. Passen mehrere Bridges, bleiben Schaltbefehle und die Übernahme neuer Zustandsmeldungen gesperrt.
 
 **Nach einer Umbenennung.** Das Modul prüft das konfigurierte Topic mit der IEEE-Adresse anhand der zuletzt bekannten Bridge-Listen. Fehlt das Gerät in der vorliegenden Geräteliste oder gehört das Topic inzwischen einem anderen Ziel, stoppt der Versand. Fremde Zustandsmeldungen lösen keine Aktualisierung der bisherigen Variablen aus. Prüfen Sie die IEEE-Adresse und passen Sie das Topic in der bestehenden Instanz an. Ohne Geräteliste oder hinterlegte IEEE-Adresse lassen sich Besitzerwechsel nur eingeschränkt erkennen.
 
-Ein relativer Befehl wie `right/set` darf den Endpunkt des konfigurierten Geräts ansprechen. Gibt es unter dem vollständigen Pfad ein anderes Gerät oder eine Gruppe, wird der Befehl abgelehnt. Mit `Z2M_CommandExt` können Sie weiterhin gezielt andere Empfänger ansprechen. Bei bestätigten Anfragen über ein IEEE-Topic ordnet das Modul die Antwort dem aktuell zugehörigen Gerätenamen zu. Das ausgehende Topic bleibt unverändert.
+Ein relativer Befehl wie `right/set` darf den Endpunkt des konfigurierten Geräts ansprechen. Gibt es unter dem vollständigen Pfad ein anderes Gerät oder eine Gruppe, wird der Befehl abgelehnt. Mit `Z2M_CommandExt` können Sie weiterhin gezielt andere Empfänger ansprechen. Bei Anfragen über ein IEEE-Topic erwartet das Modul die Antwort unter dem aktuell zugeordneten Gerätenamen, sofern dieser bekannt ist. Sonst verwendet es dafür das konfigurierte Topic. Das ausgehende Topic bleibt unverändert.
 
 ### Bestätigte Gerätebefehle <!-- omit in toc -->
 
-Für ein Gerät namens `Raum/request` verwenden die folgenden Funktionen und `Z2M_Command` mit `request/set` oder `request/get` nach erfolgreicher Testanfrage die eindeutigen Topics `Raum/request/request/set` und `Raum/request/request/get`. Bleibt die Testanfrage unbeantwortet, erhältst du `unavailable`. Das Modul sendet keinen Ersatzbefehl. Die Geräteeigenschaft `transaction` benötigt den klassischen Versand und liefert bei gesperrtem Versand `invalid`.
-
-Nur wenn die passende Bridge online ist und eine stabile Version bis einschließlich 2.14.4 meldet, verwendet das Modul für diese Endung direkt den klassischen Versand. Das gilt auch für ein frei angegebenes Topic wie `Raum/request/set` in `Z2M_CommandExt`. Bei [Namen mit eingebettetem /get oder /set](../Configurator/README.md#3-verwendung-der-instanzen) liefern beide Anfragefunktionen bereits vor der Testanfrage `invalid`.
-
 ```php
-$result = Z2M_RequestSet(12345, ['brightness' => 80]);
-$result = Z2M_RequestGet(12345, ['state' => ''], 5000);
+array Z2M_RequestSet(int $InstanzId, array $Payload, int $Timeout = 10000);
+array Z2M_RequestGet(int $InstanzId, array $Payload, int $Timeout = 10000);
 ```
 
-Die Gerätefunktionen warten standardmäßig bis zu 10 Sekunden auf die Antwort zu `request/set` bzw. `request/get`. Das dritte Argument setzt die Wartezeit in Millisekunden. `status` ist `ok` bei bestätigter Verarbeitung und `error` bei einem von Zigbee2MQTT gemeldeten Fehler. `error_details` kann die Fehler je Eigenschaft enthalten. Die tatsächlichen Gerätewerte kommen weiterhin über das Zustandstopic. `Z2M_Command` akzeptiert auch die beiden Request-Topics und liefert `true` für `ok` oder `sent`.
+Verwenden Sie diese Funktionen nur an einer Geräteinstanz. Übergeben Sie ein nicht leeres assoziatives PHP-Array mit den gewünschten Eigenschaften. Eine Liste, ein leeres Array oder ein Zeitlimit kleiner als 1 ms ergibt `invalid`. Die Vorgabe von 10.000 ms gilt für den eigentlichen Transaktionsbefehl. Eine erforderliche Probe hat ein eigenes Zeitlimit von 1.500 ms.
 
-Eine leere Leseanfrage prüft vorab, ob das Gerätetopic Transaktionen unterstützt. Bleibt diese Probe ohne Antwort, kann das Modul bei einem eindeutigen Ziel einmal über `/set` oder `/get` senden. Auch die tatsächliche Geräteeigenschaft `transaction` verwendet diese Topics. Bei erfolgreicher Übergabe auf diesem Weg lautet der Status `sent`.
+```php
+$result = Z2M_RequestGet(12345, ['state' => ''], 5000);
+if ($result['status'] === 'error') {
+    $details = $result['error_details'] ?? [];
+}
+```
 
-Bei einer abgelehnten Probe, einer zugehörigen Antwort mit ungültigem Status oder einem Abbruch vor dem Versand lautet der Status `unavailable`. Eine ungültige Anfrage ergibt `invalid`. Fehlt nach dem Versand eines Transaktionsbefehls die gültige Antwort, lautet der Status `unconfirmed`. Prüfen Sie vor einem erneuten Schaltbefehl den Gerätezustand. Bei Teilfehlern bleiben alle gemeldeten `error_details` erhalten. Das Modul wiederholt weder den gesamten Befehl noch einzelne Eigenschaften automatisch.
+**Was das Ergebnis bedeutet**
 
-Nach einer Wiederverbindung oder einer neu gemeldeten Zigbee2MQTT-Version prüft die nächste bestätigte Anfrage die Transaktionsunterstützung bei Bedarf neu. Meldet die passende Bridge `offline`, liefern `Z2M_RequestSet` und `Z2M_RequestGet` bis zur erneuten Online-Meldung `unavailable`. Wechselt die Sitzung während der Prüfung, entfällt der geplante Befehl. Bei einem Wechsel nach dem Versand bleibt das Ergebnis `unconfirmed`. Die Wiederverbindung selbst löst keinen Schaltbefehl aus.
+| `status` | Bedeutung für Automationen |
+| --- | --- |
+| `ok` | Zigbee2MQTT hat die Verarbeitung bestätigt. Den tatsächlichen Gerätewert liefert weiterhin die Zustandsmeldung. |
+| `error` | Zigbee2MQTT hat einen Fehler gemeldet. `error` und `error_details` können den Grund und Fehler je Eigenschaft enthalten. Andere Eigenschaften können bereits angewendet worden sein. |
+| `sent` | Das Modul hat einen klassischen Befehl an MQTT übergeben und wartet auf keine Bestätigung. |
+| `invalid` | Die Eingabe oder der angeforderte Befehlsweg ist unzulässig. |
+| `unavailable` | Der eigentliche Befehl konnte nicht übergeben werden. Mögliche Ursachen sind ein unklarer Empfänger, eine getrennte Verbindung, eine Offline-Meldung der Bridge oder eine fehlgeschlagene Probe. |
+| `unconfirmed` | Der Transaktionsbefehl wurde übergeben, aber es fehlt eine gültige Bestätigung aus derselben Sitzung. Prüfen Sie vor einem erneuten Versuch den Gerätezustand. |
 
-Gespeicherte Zustandsmeldungen können weiterhin vorhandene Variablen aktualisieren und Ereignisse vom Typ „Bei Aktualisierung“ auslösen. Sie bestätigen keinen Auftrag. Für den klassischen Versand an Namen mit der Endung `/request` gelten die [Bedingungen der Bridge](../Bridge/README.md).
+Die Antwort enthält `status`. Bei `ok` enthält sie auch `data`. Bei `error` kann `data` fehlen. Bei den vier lokal erzeugten Statuswerten ist `data` ein leeres Array. Die interne Transaktions-ID wird entfernt. Bei Teilfehlern bleiben die gemeldeten Fehlerdetails erhalten. Das Modul wiederholt weder den Befehl noch einzelne Eigenschaften automatisch.
+
+`Z2M_Command(12345, 'request/set', '{"brightness":80}')` verwendet dieselbe Logik wie `Z2M_RequestSet(12345, ['brightness' => 80], 10000)`. Entsprechendes gilt für `request/get`. Die boolesche Rückgabe ist nur bei `ok` oder `sent` wahr. Verwenden Sie für die Unterscheidung und für Fehlerdetails die Array-Funktionen.
+
+**Auswahl des Befehlswegs**
+
+1. Das Modul prüft Verbindung und Empfänger. Meldet die zugehörige Bridge `offline`, wird die Anfrage gesperrt. Eine fehlende Bridge oder eine unbekannte Version allein verhindert eine Probe nicht.
+2. Bei [bestätigter stabiler Version bis einschließlich 2.14.4](../Bridge/README.md#befehlssitzung) verwendet das Modul **für alle Gerätenamen** direkt `<Gerät>/set` oder `<Gerät>/get`. Auch ein eigener Schlüssel `transaction` im Payload steht für eine echte Geräteeigenschaft und erfordert den klassischen Weg. Das Modul führt in diesen Fällen keine Probe aus.
+3. Sonst prüft das Modul über `<Gerät>/request/get` mit einer automatisch vergebenen Transaktions-ID und ohne Geräteattribute, ob Zigbee2MQTT Transaktionen unterstützt. Es merkt sich sowohl eine bestätigte Unterstützung als auch eine stille Zeitüberschreitung für bis zu 60 Sekunden je Instanz, Sitzung und Ziel. Bei unveränderter Zuordnung entfällt in dieser Zeit die erneute Probe.
+4. Bei erfolgreicher Probe sendet das Modul an `<Gerät>/request/set` oder `<Gerät>/request/get`. Es akzeptiert nur die erste gültige Antwort mit passender ID auf dem zugehörigen `response/set` oder `response/get`. Nur eine stille Zeitüberschreitung der **Probe** erlaubt nach erneuter Empfängerprüfung einen einmaligen klassischen Versand. Eine abgelehnte Probe, ein passender fehlerhafter Antwortversuch ohne spätere gültige Antwort oder ein Sitzungswechsel erlauben keinen Ersatzversand.
+
+**Besondere Namen.** Für `Raum/request` lauten die Transaktionstopics `Raum/request/request/set` und `Raum/request/request/get`. Ohne Freigabe für den klassischen Versand ergibt eine stille Probe hier `unavailable`, die echte Eigenschaft `transaction` ergibt `invalid`. Auch `Z2M_CommandExt` behandelt `Raum/request/set` als klassischen Pfad zum Ziel `Raum/request`. Für eine bestätigte Anfrage an `Raum` verwenden Sie die Geräteinstanz von `Raum`. [Eingebettete Segmente `/get` oder `/set`](../Configurator/README.md#3-verwendung-der-instanzen) führen bei der Namensprüfung vor der Probe zu `invalid`.
+
+Nach einer Wiederverbindung, einem Versionswechsel oder einem unbestätigten Auftrag prüft das Modul die Unterstützung bei Bedarf erneut. Ein Sitzungswechsel vor dem eigentlichen Versand ergibt `unavailable`, danach `unconfirmed`. Eine Wiederverbindung löst keinen Schaltbefehl aus. Gespeicherte Zustandsmeldungen können weiterhin „Bei Aktualisierung“ auslösen. Antworten mit Retain-Flag bestätigen keinen Auftrag.
 
 Treffen mehrere Meldungen gleichzeitig ein, verarbeitet die Instanz zuerst alle Werte einer Meldung und dann die nächste Meldung. Bei einem Zweikanalschalter kann eine Automation am ersten Kanal weiterhin den bisherigen Wert des zweiten Kanals sehen, bis auch dieser geschrieben wurde. Wiederholte Werte bleiben für „Bei Aktualisierung“ erhalten. Antworten auf Folgeanfragen können bereits während einer Aktualisierung eintreffen.
 
@@ -548,7 +578,7 @@ Treffen mehrere Meldungen gleichzeitig ein, verarbeitet die Instanz zuerst alle 
 
 Mit der Symcon Extension **6.14** für Zigbee2MQTT 2.x kann ein Skript die nativen Zonen direkt am FP400 abfragen. Die Geräteinstanz benötigt die IEEE-Adresse und die Exposes für native Zonen. Das Update der Extension wird in der Bridge manuell bestätigt. **Zonen einlesen** im [Zoneneditor](../FP400ZoneEditor/README.md) verwendet weiterhin den bisherigen Leseweg.
 
-1. Lies mit `Z2M_GetFP400ZoneState($id)` den Gerätekontext. Prüfe `native` und übergib den aktuellen `scope` an `Z2M_RequestFP400ZoneCommand($id, 'read_direct', ['scope' => $state['scope']])`. Eine 24-stellige hexadezimale Auftrags-ID bestätigt den Versand. Andere Rückgabewerte wie `busy` oder `offline` bezeichnen einen Fehler.
+1. Lies mit `$state = Z2M_GetFP400ZoneState($id)` den Gerätekontext. Brich bei `[]` ab. Prüfe `native` und übergib den aktuellen `scope` an `Z2M_RequestFP400ZoneCommand($id, 'read_direct', ['scope' => $state['scope']])`. Eine 24-stellige hexadezimale Auftrags-ID bestätigt den Versand. Bei `busy`, `offline`, `unavailable` oder `send_failed` liegt keine Auftrags-ID vor. Für `read_direct` muss die Extension die ID als `transaction` zurückliefern.
 2. Lies den Zustand später erneut. Verwende ausschließlich `result.zones` und `result.revision`, wenn `scope` unverändert ist, `result.id` zur Auftrags-ID passt und `result.status` den Wert `direct` hat. Die Liste kann leer sein. Das Feld `zones` auf der obersten Ebene kann sich durch gewöhnliche MQTT-Meldungen ändern.
 3. Bei `unavailable`, `read_failed`, `invalid_zones` oder nach 15 Sekunden ohne Bestätigung (`unconfirmed`) liegt kein gesicherter Lesestand vor. Ältere Extensions beantworten den Auftrag nicht. Es gibt keinen automatischen Rückgriff auf den MQTT-Cache.
 
@@ -668,7 +698,7 @@ Bei der [Wiederherstellung](../FP400ZoneEditor/README.md#ausgewählte-gerätezon
    mixed Z2M_ReadValue(int $InstanzId, string $Property);
    ```
 
-   Mit dieser Funktion wird eine Leseanfrage für eine bestimmte Eigenschaft an das Gerät gesendet.
+   Die Funktion sendet die angegebene Eigenschaft mit einer leeren Zeichenfolge an `/get`. Sie prüft weder die Exposes noch die Filterliste. Wählen Sie eine Eigenschaft, die das Ziel lesen kann.
 
    **Beispiel:**
 
@@ -723,7 +753,7 @@ Bei der [Wiederherstellung](../FP400ZoneEditor/README.md#ausgewählte-gerätezon
    bool Z2M_Command(int $InstanzId, string $Topic, string $Value);
    ```
 
-   Mit dieser Funktion kann ein beliebiger Payload (Datensatz) an das Gerät (Geräte-Topic) gesendet werden.
+   Geben Sie einen Pfad relativ zum Gerätetopic und den JSON-Text an. Für `request/get` und `request/set` gelten die [Regeln für bestätigte Gerätebefehle](#bestätigte-gerätebefehle).
 
    **Beispiel:**
 
@@ -739,10 +769,10 @@ Bei der [Wiederherstellung](../FP400ZoneEditor/README.md#ausgewählte-gerätezon
 ### Z2M_CommandExt <!-- omit in toc -->
 
    ```php
-   bool Z2M_CommandExt(int $InstanzId, string $FullTopic, string $Value);
+   bool Z2M_CommandExt(int $InstanzId, string $Topic, string $Value);
    ```
 
-   Mit dieser Funktion kann ein beliebiger Payload (Datensatz) an Z2M gesendet werden.
+   Geben Sie das Topic einschließlich Ziel, aber ohne Basistopic an. Der Aufruf wartet auf keine Antwort.
 
    **Beispiel:**
 
@@ -751,7 +781,7 @@ Bei der [Wiederherstellung](../FP400ZoneEditor/README.md#ausgewählte-gerätezon
    Z2M_CommandExt(12345, 'Keller/Lampe1/get', json_encode($Payload));
    ```
 
-   Dieses Beispiel ruft `state` von `{BaseTopic}/Keller/Lampe1/get` ab.
+   Das Beispiel sendet die Abfrage für `state` an `{BaseTopic}/Keller/Lampe1/get`. Den Wert meldet das Gerät anschließend über sein Zustandstopic.
 
 ---
 
@@ -761,7 +791,7 @@ Bei der [Wiederherstellung](../FP400ZoneEditor/README.md#ausgewählte-gerätezon
    bool Z2M_SetColorExt(int $InstanzId, int $Color, int $TransitionTime);
    ```
 
-   Setzt eine Farbe mit Übergangszeit. `Color` ist ein Symcon-Farbwert als Integer, `TransitionTime` die Übergangszeit in Sekunden.
+   Setzt eine Farbe mit Übergangszeit. Ohne natives Farb-Expose liefert die Funktion `false`. `Color` ist ein Symcon-Farbwert als Integer, `TransitionTime` die Übergangszeit in Sekunden.
 
    In den Modi XY, HS und HSV bleibt eine separat unterstützte Helligkeit unverändert. Schwarz (`0x000000`) hat keinen Farbton und wird in diesem Fall ohne MQTT-Befehl mit `true` beantwortet; Farbe und Helligkeit bleiben erhalten. Zum Ausschalten den Schaltzustand oder die Helligkeit verwenden. Dasselbe Farbverhalten gilt für Aktionen auf die Farbvariable. Ohne separate Helligkeitssteuerung wird die Helligkeit weiterhin aus dem Farbwert abgeleitet.
 
@@ -773,7 +803,7 @@ Bei der [Wiederherstellung](../FP400ZoneEditor/README.md#ausgewählte-gerätezon
    array Z2M_GetVariableMaintenanceInputs(int $InstanzId);
    ```
 
-   Liefert für die Sammelprüfung der Bridge die Exposes, das zusammengeführte und das letzte Payload, die zugeordnete Bridge-ID, das Topic und die IEEE-Adresse, sofern vorhanden. `DeviceSupportsOTA` enthält nur die lokale Angabe. Für die Einzelprüfung einschließlich der OTA-Auskunft der Bridge steht `Z2M_GetVariableMaintenanceData(int $InstanzId)` zur Verfügung. Beide Funktionen lesen gespeicherte Daten.
+   Liefert für die Sammelprüfung der Bridge die Exposes, das zusammengeführte und das letzte Payload, die zugeordnete Bridge-ID, das Topic und die IEEE-Adresse, sofern vorhanden. `DeviceSupportsOTA` enthält nur die lokale Angabe. Für die Einzelprüfung einschließlich der OTA-Auskunft der Bridge steht `array Z2M_GetVariableMaintenanceData(int $InstanzId)` zur Verfügung. Beide Funktionen lesen gespeicherte Daten.
 
 ---
 

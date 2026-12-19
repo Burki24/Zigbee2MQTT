@@ -21,9 +21,9 @@ The configurator shows both names in a collision. For example, `Room/request`, `
 
 Matching prioritizes IEEE addresses and group IDs. A replacement using the previous name cannot take over an instance bound to a different identity. Instances without a configured identifier can still match by topic. After a rename, check the existing instance before creating another one.
 
-When refreshing a list, the configurator accepts only replies for that list. Retained replies and replies with a different transaction ID cannot complete the request.
+On refresh the configurator first checks `bridge/request/options`. After a successful reply it requests `getDevicesLight` and `getGroups` separately from the Symcon Extension as needed. Each request has its own 5-second timeout. Only replies on the expected topic count. Retained replies and replies with a different ID cannot complete a request. Legacy replies without an ID follow the [Bridge matching rules](../Bridge/README.en.md#mqtt-confirmations-and-timeouts).
 
-For existing names ending in `/request`, classic commands and scenes remain available while the matching Bridge is online and reports a stable Zigbee2MQTT version up to and including 2.14.4. The module blocks classic commands to these names on `2.14.4-dev`, 2.15.0 or an unknown version. [Confirmed device commands](../Device/README.en.md) remain available after a successful transaction probe. Embedded `/get` or `/set` segments remain blocked.
+Classic commands and scenes for existing names ending in `/request` require the matching Bridge to have received both `online` and a stable Zigbee2MQTT version through 2.14.4 without the retain flag in the [current connection](../Bridge/README.en.md#command-session). After a disconnect, both reports are required again. On `2.14.4-dev`, 2.15.0 or an unknown version, these classic paths remain blocked. [Device requests](../Device/README.en.md#confirmed-device-commands) remain available after a successful probe. Groups have no such path. Embedded `/get` or `/set` segments remain blocked.
 
 The module never renames anything automatically. If needed, rename affected devices or groups manually in Zigbee2MQTT, refresh the lists and check the topic of the existing Symcon instance, scripts and external MQTT subscriptions.
 

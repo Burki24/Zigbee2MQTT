@@ -281,39 +281,64 @@ Maintenance blocks deletion of protected variables even through older scan resul
 | `bool Z2M_WriteValueInteger(int $InstanceID, string $Ident, int $Value)` | Calls the module action for an integer ident. |
 | `bool Z2M_WriteValueFloat(int $InstanceID, string $Ident, float $Value)` | Calls the module action for a float ident. |
 | `bool Z2M_WriteValueString(int $InstanceID, string $Ident, string $Value)` | Calls the module action for a string ident, e.g. `identify`. |
-| `mixed Z2M_ReadValue(int $InstanceID, string $Property)` | Sends a single-property `/get` request; does not synchronously return the measured value. The property must support GET. |
+| `mixed Z2M_ReadValue(int $InstanceID, string $Property)` | Sends the named property with an empty string to `/get` without checking exposes or filters. Choose a property the target can read. |
 | `bool Z2M_SendGetCommand(int $InstanceID)` | Requests only properties marked readable in exposes and not filtered; returns false when none exist. |
 | `bool Z2M_SendSetCommand(int $InstanceID, array $Payload)` | Sends a generic JSON `/set` payload. |
 | `array Z2M_RequestSet(int $InstanceID, array $Payload, int $Timeout = 10000)` | Sends a device write and waits for a correlated Zigbee2MQTT response when supported. |
 | `array Z2M_RequestGet(int $InstanceID, array $Payload, int $Timeout = 10000)` | Requests properties and waits for a correlated Zigbee2MQTT response when supported. |
-| `bool Z2M_Command(int $InstanceID, string $Topic, string $Value)` | Sends an object/array JSON payload below this device's topic, e.g. `set`. |
+| `bool Z2M_Command(int $InstanceID, string $Topic, string $Value)` | Uses a path relative to the device. `request/set` and `request/get` use the transaction rules below. |
 | `bool Z2M_CommandExt(int $InstanceID, string $Topic, string $Value)` | Sends an object/array JSON payload below the configured base topic, without the device topic. |
 | `bool Z2M_SetColorExt(int $InstanceID, int $Color, int $TransitionTime)` | Sets a native RGB/HS/XY color with an integer transition duration in seconds. Returns false without a native color expose. |
 | `array Z2M_GetVariableMaintenanceInputs(int $InstanceID)` | Returns exposes, merged and latest payloads, the matching Bridge ID, topic and IEEE address if available. `DeviceSupportsOTA` reflects only the local flag used in the Bridge scan. |
 | `array Z2M_GetVariableMaintenanceData(int $InstanceID)` | Returns exposes, merged and latest payloads and the combined `SupportsOTA` result for an individual check, including the Bridge lookup when needed. Both functions read stored data. |
 | `string Z2M_UIExportDebugData(int $InstanceID)` | Returns a `data:application/json;base64,...` URI containing the support export, not raw JSON. |
 
-`Z2M_WriteValue*` addresses the module action, bypassing a variable's custom action; its Boolean return is not a device acknowledgement. `Command`/`CommandExt` require valid JSON objects or arrays, not scalar values. For `CommandExt(12345, 'Room/Lamp/get', '{"state":""}')`, the final topic is `{BaseTopic}/Room/Lamp/get`.
+`Z2M_WriteValue*` calls the module action directly, bypassing a custom variable action. It returns `true` when the action returns, even if the module blocked the MQTT command. For `Z2M_ReadValue`, `Z2M_SendGetCommand` and `Z2M_SendSetCommand`, `true` indicates local handoff to MQTT. A blocked request or a detected send failure returns `false`. Read values arrive later on the state topic.
+
+`Z2M_Command` uses a path relative to the device. Only `request/set` and `request/get` use the [device request with a reply](#confirmed-device-commands). Other paths report local handoff. `Z2M_CommandExt` takes the recipient and path relative to the base topic. It never probes for transaction support or waits for a reply. For example, `Z2M_CommandExt(12345, 'Room/Lamp/get', '{"state":""}')` uses `{BaseTopic}/Room/Lamp/get`.
+
+Both functions take a JSON object or array encoded as a string. Invalid JSON, scalar values and blocked targets return `false`. The two device requests via `Z2M_Command` require a nonempty object with property names.
 
 **Multiple Bridges.** Check the [MQTT network assignment](../Bridge/README.en.md). On the same gateway, `home` and `home/` count as the same base topic. If several Bridges match, the module blocks switching commands and ignores new state reports.
 
 **After a rename.** The module checks the configured topic and IEEE address against the last known Bridge lists. It stops sending if the device is missing from an available device list or the topic now belongs to a different target. Reports from a replacement leave existing variables untouched. Verify the IEEE address and update the topic on the existing instance. Without a device list or configured IEEE address, ownership changes may go undetected.
 
-A relative command such as `right/set` can address an endpoint on the configured device. The module rejects it if the full path names a different device or group. You can still use `Z2M_CommandExt` to explicitly address another recipient. For confirmed requests using an IEEE topic, the module matches the reply to the current friendly name while preserving the outgoing topic.
+A relative command such as `right/set` can address an endpoint on the configured device. The module rejects it if the full path names a different device or group. You can still use `Z2M_CommandExt` to explicitly address another recipient. For requests using an IEEE topic, the module expects the reply under the current friendly name if known. Otherwise it uses the configured topic. The outgoing topic stays unchanged.
 
-For a device called `Room/request`, the request functions and `Z2M_Command` with `request/set` or `request/get` use `Room/request/request/set` and `Room/request/request/get` after a successful probe. An unanswered probe returns `unavailable` without a fallback command. A device property called `transaction` requires classic delivery and returns `invalid` when that route is blocked.
+### Confirmed device commands
 
-Only when the matching Bridge is online and reports a stable version up to and including 2.14.4 does the module use classic delivery directly for this suffix. This also applies to raw topics such as `Room/request/set` in `Z2M_CommandExt`. Both request functions return `invalid` before probing [names containing /get or /set segments](../Configurator/README.en.md#configuration-and-everyday-use).
+Use `Z2M_RequestSet` and `Z2M_RequestGet` on a device instance only. Pass a nonempty associative PHP array keyed by property name. A list, an empty array or a timeout below 1 ms returns `invalid`. The default 10,000 ms applies to the actual transaction. A probe, when needed, has a separate 1,500 ms timeout.
 
-`Z2M_RequestSet` and `Z2M_RequestGet` use `request/set` and `request/get` after probing the device topic with an empty read. The result has status `ok` for confirmed processing or `error` for an upstream error. Partial failures preserve all reported `error_details` per property. Device values arrive on the state topic. `Z2M_Command` also accepts `request/set` and `request/get`, returning `true` for `ok` or `sent`.
+```php
+$result = Z2M_RequestGet(12345, ['state' => ''], 5000);
+if ($result['status'] === 'error') {
+    $details = $result['error_details'] ?? [];
+}
+```
 
-If the probe receives no reply and the destination is unambiguous, the module can send one classic command via `/set` or `/get`. Commands using the actual converter property `transaction` also use these topics. A successful handoff returns `sent`.
+| `status` | Meaning for automations |
+| --- | --- |
+| `ok` | Zigbee2MQTT confirmed processing. The actual device value still comes from the state report. |
+| `error` | Zigbee2MQTT reported a failure. `error` and `error_details` may give the reason and errors per property. Other properties may already have taken effect. |
+| `sent` | The module handed a classic command to MQTT without waiting for confirmation. |
+| `invalid` | The input or requested command path is invalid. |
+| `unavailable` | The actual command could not be handed off. Possible causes include an ambiguous recipient, a disconnected gateway, an offline Bridge report or a failed probe. |
+| `unconfirmed` | The transaction was handed off, but a valid confirmation from the same session is missing. Check the device state before trying again. |
 
-A rejected probe, a matching probe reply with an invalid status or a failure before handoff returns `unavailable`. An invalid request returns `invalid`. A missing valid response after a transaction command was sent returns `unconfirmed`. Check the device state before repeating a command. The module never retries a command or individual properties automatically.
+The result includes `status`. An `ok` result includes `data`. An `error` result may omit it. The four locally generated statuses have an empty `data` array. The module removes its transaction ID, preserves reported error details and never retries the command or individual properties automatically.
 
-After a reconnect or a change in the reported Zigbee2MQTT version, the next confirmed request checks transaction support again when needed. If the matching Bridge reports `offline`, `Z2M_RequestSet` and `Z2M_RequestGet` return `unavailable` until it reports online again. A session change during the probe cancels the planned command. A change after publication leaves the result `unconfirmed`. Reconnecting never triggers a switch command.
+`Z2M_Command(12345, 'request/set', '{"brightness":80}')` follows the same path as `Z2M_RequestSet(12345, ['brightness' => 80], 10000)`. The same applies to `request/get`. Its Boolean result is true only for `ok` or `sent`. Use the array-returning functions to distinguish these outcomes and inspect errors.
 
-Retained state reports can still update existing variables and trigger update events. They cannot confirm a command. See the [Bridge requirements](../Bridge/README.en.md) for classic commands to names ending in `/request`.
+**How the module selects a command path**
+
+1. The module checks the connection and recipient. An explicit `offline` report from the matching Bridge blocks the request. A missing Bridge or unknown version alone does not prevent a probe.
+2. With a [confirmed stable version through 2.14.4](../Bridge/README.en.md#command-session), the module goes straight to `<device>/set` or `<device>/get` **for all device names**. A top-level `transaction` key in the payload represents an actual device property and also requires classic delivery. Both cases skip the probe.
+3. Otherwise the module probes `<device>/request/get` with an automatically assigned transaction ID and no device attributes. It caches both confirmed support and a silent probe timeout for up to 60 seconds per instance, session and target. An unchanged assignment can reuse that result.
+4. After a successful probe, the module sends to `<device>/request/set` or `<device>/request/get`. Only the first valid reply with a matching ID on the corresponding `response/set` or `response/get` counts. Only a silent **probe** timeout allows one classic command after the recipient is checked again. A rejected probe, a matching malformed response with no subsequent valid reply or a session change prevents fallback.
+
+**Special names.** For `Room/request`, the transaction topics are `Room/request/request/set` and `Room/request/request/get`. Without permission for classic delivery, a silent probe returns `unavailable` and the actual property `transaction` returns `invalid`. `Z2M_CommandExt` also treats `Room/request/set` as a classic path to `Room/request`. For a confirmed request to `Room`, use the device instance for `Room`. The name check rejects [embedded `/get` or `/set` segments](../Configurator/README.en.md#configuration-and-everyday-use) with `invalid` before probing.
+
+After a reconnect, a version change or an unconfirmed transaction, the module checks support again when needed. A session change before the actual command returns `unavailable`. A change after handoff returns `unconfirmed`. Reconnecting never triggers a switch command. Retained state reports can still trigger update events. Retained replies cannot confirm a request.
 
 When reports overlap, the instance finishes writing the values of one report before processing the next. On a two-channel switch, an automation triggered by the first channel can still see the previous value of the second channel until it is written. Repeated values still trigger update events. Replies to follow-up requests can arrive during an update.
 
@@ -332,7 +357,7 @@ In XY/HS/HSV modes with a separate brightness feature, changing color preserves 
 
 With Symcon Extension **6.14** for Zigbee2MQTT 2.x, scripts can request native zones directly from the FP400. The device instance needs its IEEE address and native zone exposes. Confirm the extension update manually in the Bridge. **Read zones** in the [zone editor](../FP400ZoneEditor/README.en.md) continues to use the existing read path.
 
-1. Get the device context with `Z2M_GetFP400ZoneState($id)`. Check `native` and pass the current `scope` to `Z2M_RequestFP400ZoneCommand($id, 'read_direct', ['scope' => $state['scope']])`. A 24-digit hexadecimal command ID indicates dispatch. Other return values such as `busy` or `offline` indicate failure.
+1. Get the device context with `$state = Z2M_GetFP400ZoneState($id)`. Stop if it returns `[]`. Check `native` and pass the current `scope` to `Z2M_RequestFP400ZoneCommand($id, 'read_direct', ['scope' => $state['scope']])`. A 24-digit hexadecimal command ID indicates dispatch. The results `busy`, `offline`, `unavailable` and `send_failed` provide no command ID. For `read_direct`, the extension must echo the ID as `transaction`.
 2. Check the state again later. Use only `result.zones` and `result.revision` when `scope` is unchanged, `result.id` matches the command ID and `result.status` is `direct`. An empty list is valid. Ordinary MQTT updates can change the top-level `zones` field.
 3. Treat `unavailable`, `read_failed`, `invalid_zones` and a missing confirmation after 15 seconds (`unconfirmed`) as failed reads. Older extensions do not answer the request. The module never falls back to the MQTT cache.
 

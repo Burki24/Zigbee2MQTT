@@ -90,29 +90,61 @@ Die Bridge merkt sich im Arbeitsspeicher bis zu 512 Gerätezuordnungen und deren
 
 `Z2M_GetCachedAvailability($bridgeID, $gatewayID, $baseTopic, $deviceTopic, $ieee)` liefert bei passender Zuordnung `online` oder `offline`. Bei fehlenden oder widersprüchlichen Daten liefert die Funktion eine leere Zeichenfolge.
 
-`Z2M_UsesLegacyCommandTopics($bridgeID, $gatewayID, $baseTopic)` liefert für bestehende Namen mit der Endung `/request` nur dann `true`, wenn die Bridge in der aktuellen Verbindung über `bridge/state` den Status `online` und über `bridge/info` eine stabile Zigbee2MQTT-Version bis einschließlich 2.14.4 empfangen hat. Beide Meldungen müssen ohne Retain-Flag eintreffen. Die Reihenfolge ist beliebig. Nach einer Trennung sind beide Meldungen erneut erforderlich. Ein leerer Eintrag auf einem dieser Topics hebt die Freigabe auf. Die angezeigten Werte bleiben dabei erhalten.
+Weitere Skriptfunktionen lesen den lokalen Bestand der Bridge ohne MQTT-Anfrage.
 
-`Z2M_GetMQTTCommandSession($bridgeID, $gatewayID, $baseTopic)` liefert für eine passende aktive Verbindung ein Array mit Sitzungskennung (`id`), gemeldetem Offline-Status (`offline`) und Freigabe für klassische Befehle an Namen mit der Endung `/request` (`legacy`). Andernfalls ist das Array leer. Ein Wert von `false` für `offline` kann auch bedeuten, dass der Status noch unbekannt ist. Die Kennung dient nur zum Vergleich innerhalb eines laufenden Vorgangs.
+| Aufruf | Rückgabe |
+| --- | --- |
+| `Z2M_GetConfiguratorSnapshot($bridgeID)` | JSON-Text mit `devices` und/oder `groups`, jeweils mit `received` und `list`, ohne Endpunktdaten. Eine fehlende Liste hat keinen Eintrag. Eine bestätigt leere Liste enthält `list: []`. Ohne Daten erhalten Sie `[]`. |
+| `Z2M_GetCachedBindingGroupName($bridgeID, $groupID)` | Gespeicherter Gruppenname zur ID oder eine leere Zeichenfolge. |
+| `Z2M_GetReportedMQTTProtocol($bridgeID)` | Zuletzt von Zigbee2MQTT gemeldete Protokollstufe (`3`, `4` oder `5`), sonst `0`. Dies ist keine Online-Prüfung. |
 
-**Namen für Geräte und Gruppen.** `Z2M_CreateGroup`, `Z2M_RenameGroup` und `Z2M_RenameDevice` prüfen den neuen Namen vor dem Versand. Das gilt auch für entsprechende Bridge-Anfragen über `Z2M_Command` und `Z2M_CommandExt`. Bei einem ungültigen, reservierten oder bereits belegten Namen liefern die Funktionen `false` und senden keine MQTT-Nachricht. Ein problematischer bisheriger Name darf zur Korrektur als Quelle angegeben werden.
+### Befehlssitzung <!-- omit in toc -->
 
-Verwenden Sie einen nicht leeren Namen ohne führenden oder abschließenden Schrägstrich, Steuerzeichen, `+`, `#` oder rein numerisches Endsegment wie `/01`. Reserviert sind `bridge` und seine Unterpfade, `coordinator` in jeder Schreibweise sowie die Anfrage- und Antwortpfade der Symcon-Erweiterung. Vermeiden Sie die Pfadsegmente `/get` und `/set` und die Endung `/request`. Namen wie `Küche/1/Lampe` und `0` sind zulässig, sofern sie frei sind.
+`Z2M_GetMQTTCommandSession($bridgeID, $gatewayID, $baseTopic)` liefert bei aktiver, passender MQTT-Verbindung ein Array mit `id`, `offline` und `legacy`. Sonst erhalten Sie `[]`. Die Sitzungskennung `id` kann anfangs leer sein und dient nur zum Vergleich innerhalb eines laufenden Vorgangs. `offline = false` kann auch „noch unbekannt“ bedeuten.
+
+`Z2M_UsesLegacyCommandTopics($bridgeID, $gatewayID, $baseTopic)` liefert den Wert von `legacy`, sonst `false`. Für `true` muss die Bridge in der aktuellen Verbindung zwei Meldungen **ohne Retain-Flag** erhalten, in beliebiger Reihenfolge.
+
+- `bridge/state` meldet `online`.
+- `bridge/info` enthält eine stabile Zigbee2MQTT-Version bis einschließlich `2.14.4`. Ein vorangestelltes `v` ist zulässig. `2.14.4-dev` und Vorabversionen erfüllen die Bedingung nicht.
+
+Eine Trennung, ein Wechsel des MQTT-Netzes, eine Offline-Meldung (auch mit Retain-Flag) oder ein leerer Payload auf einem dieser Topics hebt die Freigabe auf. Die gespeicherte Versionsanzeige genügt nicht. Bei einer neuen Versionsmeldung gilt die Versionsprüfung erneut.
+
+Mit dieser Freigabe verwenden [Geräteanfragen](../Device/README.md#bestätigte-gerätebefehle) direkt klassische Topics. Für Namen mit der Endung `/request` ist sie auch bei klassischen Schaltbefehlen und Szenen erforderlich. Die Empfängerprüfung gilt weiterhin.
+
+### MQTT-Namen und Befehlswege <!-- omit in toc -->
+
+**Namen für Geräte und Gruppen.** `Z2M_CreateGroup`, `Z2M_RenameGroup` und `Z2M_RenameDevice` prüfen den neuen Namen vor dem Versand. Die Prüfung gilt auch für freie Befehle, deren Pfad auf `bridge/request/group/add`, `bridge/request/group/rename` oder `bridge/request/device/rename` führt. Bei einem ungültigen, reservierten oder belegten Namen liefern die Funktionen `false` und senden keine MQTT-Nachricht. Ein problematischer bisheriger Name darf zur Korrektur als Quelle angegeben werden.
+
+Verwenden Sie einen nicht leeren Namen ohne führenden oder abschließenden Schrägstrich, Steuerzeichen, `+`, `#` oder rein numerisches Endsegment wie `/01`. Reserviert sind `bridge` und seine Unterpfade, `coordinator` in jeder Schreibweise sowie die Anfrage- und Antwortpfade der Symcon-Erweiterung. Die Pfadsegmente `/get` und `/set` und die Endung `/request` sind gesperrt. Die Prüfung berücksichtigt auch die Schreibweise ohne äußere Leerzeichen. Namen wie `Küche/1/Lampe` und `0` sind zulässig, sofern sie frei sind.
 
 Die Prüfung nutzt die zuletzt bekannten Geräte und Gruppen derselben MQTT-Verbindung und desselben Basistopics. Fehlt eine der Listen, berücksichtigt das Modul dafür lokal konfigurierte Instanzen. Unbekannte oder zwischenzeitlich geänderte Einträge können der Prüfung entgehen. Prüfen Sie vor dem Umbenennen die [Hinweise im Konfigurator](../Configurator/README.md) und die betroffenen Automationen.
 
+**Bestehende Kollisionen.** Sind sowohl `Raum` als auch `Raum/response` bekannt, erfordern klassische Schaltbefehle an `Raum/response` die [Freigabe für ältere Versionen](#befehlssitzung). Bei `Raum` und `Raum/availability` übernimmt das Modul auf dem gemeinsamen Topic weder die Verfügbarkeit für `Raum` noch `state`-Meldungen mit `online` oder `offline` als Schaltzustand von `Raum/availability`.
+
 **Szenen und freie MQTT-Befehle.** Ist etwa `Raum/Lampe` entfallen und `Raum` eine bekannte Gruppe, blockiert die Bridge den Versand von `Raum/Lampe/set` an die Gruppe. Sie prüft dabei auch die lokal hinterlegten Zuordnungen für das angegebene Ziel. Nach einer Umbenennung müssen Sie die Namen in Szenenaufrufen und Skripten selbst anpassen.
 
-Bei einem verbundenen MQTT 5 Client können Sie in der Bridge **QoS für ausgehende MQTT-Befehle** auf 0, 1 oder 2 stellen und übernehmen. Die Einstellung gilt für die Bridge und alle zugehörigen Modulinstanzen mit demselben MQTT-Splitter und Basistopic. Der Standard ist QoS 0. Bei QoS 1 kann MQTT Nachrichten wiederholt zustellen. Die Broker-Bestätigung bei QoS 1 oder 2 betrifft die Veröffentlichung. Ob Zigbee2MQTT den Befehl ausgeführt hat, meldet Zigbee2MQTT über seine Antwort.
+**Skriptaufrufe.** Verwenden Sie für die Bridge die [Fachfunktionen](#7-php-funktionsreferenz) mit der Bridge-ID. Für einen freien Pfad verwenden Sie `Z2M_CommandExt($bridgeID, 'Raum/Lampe/get', '{"state":""}')`. Der Pfad beginnt unterhalb des Basistopics. Die Funktion erwartet ein JSON-Objekt oder JSON-Array als Text und meldet nur die lokale Übergabe an MQTT. Für einen Health-Check mit Ergebnis rufen Sie `Z2M_HealthCheck($bridgeID)` auf.
+
+`Z2M_Command` benötigt ein konfiguriertes Geräte- oder Gruppentopic. Verwenden Sie dafür die [Geräteinstanz-ID](../Device/README.md#6-php-funktionsreferenz) oder [Gruppeninstanz-ID](../Group/README.md#6-php-funktionsreferenz). Die Bridge besitzt nur ein Basistopic.
+
+### MQTT-Bestätigungen und Zeitlimits <!-- omit in toc -->
+
+Bei einem verbundenen MQTT 5 Client können Sie in der Bridge **QoS für ausgehende MQTT-Befehle** auf 0, 1 oder 2 stellen. Die Einstellung gilt für die Bridge und alle zugehörigen Modulinstanzen mit demselben MQTT-Splitter und Basistopic. Der Standard ist QoS 0. Bei QoS 1 kann MQTT Nachrichten wiederholt zustellen. Die Broker-Bestätigung bei QoS 1 oder 2 betrifft ausschließlich die Veröffentlichung.
 
 Mit **Ablaufzeit für MQTT-Befehle (0 = aus)** können Sie für dieselben ausgehenden Befehle und Anfragen eine Gültigkeitsdauer in Sekunden einstellen. Der MQTT-5-Broker verwirft wartende Nachrichten, wenn er die Zustellung innerhalb der Frist noch nicht begonnen hat. Bereits zugestellte Befehle werden weiter ausgeführt. Die Voreinstellung `0` sendet ohne Ablaufzeit. Die Einstellung ist bei einem verbundenen MQTT 5 Client verfügbar.
 
-Bei QoS 1 oder 2 und einem MQTT 5 Client mit auftragsbezogenen Bestätigungen meldet Symcon eine Broker-Ablehnung mit MQTT-Reason-Code sofort für die betroffene Anfrage. Hat der Broker die Nachricht angenommen, zeigt ein späterer Antwort-Timeout dies an. Dieses Verhalten gilt für Anfragen, bei denen das Modul auf eine Zigbee2MQTT-Antwort wartet. Zigbee2MQTT ordnet diese Antwort weiterhin über `transaction` zu.
+Bei Anfragen mit Wartezeit kann das Modul eine MQTT-5-Bestätigung der jeweiligen Veröffentlichung zuordnen, sofern der Client diese Funktion unterstützt. Eine Ablehnung durch den Broker kann die Wartezeit vorzeitig beenden. Auch eine erfolgreiche Broker-Bestätigung ersetzt keine Antwort von Zigbee2MQTT. Die MQTT-Ablaufzeit und die Wartezeit des Skripts sind unabhängig.
 
-Die erste gültige Antwort mit passender Transaktions-ID auf dem erwarteten Antworttopic derselben Verbindung und desselben Basistopics zählt. Antworten mit Retain-Flag und spätere Korrekturen desselben Ergebnisses werden ignoriert.
+**Zuordnung von Antworten**
 
-Für ältere Versionen akzeptiert das Modul Antworten der Bridge und der Symcon Extension ohne `transaction`, wenn genau eine passende Anfrage offen ist. Nach einem Timeout erfordern neue Anfragen auf demselben Antworttopic für fünf Sekunden eine ID. Andere Topics bleiben verfügbar. Nach Ablauf der Frist lassen sich verspätete Antworten ohne ID nicht sicher von neuen unterscheiden.
+- Bei Anfragen mit Wartezeit zählt die erste gültige, fristgerecht gespeicherte Antwort auf dem erwarteten Antworttopic derselben Instanz, Verbindung und desselben Basistopics. Weitere Antworten ändern das Ergebnis nicht. Antworten mit Retain-Flag werden ignoriert.
+- Das Modul vergibt `transaction` selbst. Es akzeptiert die passende positive Ganzzahl oder deren dezimale Zeichenfolge ohne führende Nullen. Eine vorhandene falsche oder ungültige ID, auch `null`, darf nie durch einen Vergleich des Topics ersetzt werden. [Gerätetransaktionen](../Device/README.md#bestätigte-gerätebefehle) erfordern immer eine passende ID.
+- Antworten auf `bridge/response/…` müssen den Status `ok` oder `error` tragen. Widersprüchliche Erfolgsmeldungen mit Fehlerangaben zählen nicht. Für die Symcon Extension gilt das jeweilige Antwortformat.
+- Fehlt das Feld `transaction` vollständig, kann eine ältere Bridge- oder Extension-Antwort genau eine passende offene Anfrage abschließen. Bei mehreren passenden Anfragen entfällt diese Möglichkeit. Nach einem Timeout gilt auf demselben Antworttopic derselben Verbindung eine Schutzfrist von fünf Sekunden. In dieser Frist gestartete Folgeanfragen benötigen bis zum Abschluss eine ID. Andere Topics bleiben verfügbar. Später eintreffende Antworten ohne ID können nach Ablauf der Frist mit einer neuen Anfrage verwechselt werden.
 
-Das Formular zeigt die Zigbee2MQTT-Version sowie die installierte und die mitgelieferte Symcon-Extension-Version. Eine separate Statuszeile berücksichtigt den zuletzt gemeldeten Z2M-Zustand und die aktuelle MQTT-Verbindung. Sie aktualisiert sich auch im geöffneten Formular bei Verbindungsabbruch und Wiederverbindung und zeigt „Online“ beziehungsweise „Offline“ und weist bei Offline-Status auf den zuletzt gemeldeten Versionsstand hin. Verbindungswechsel verändern die Versionszeile nicht. Die Prüfung berücksichtigt die mitgelieferte Datei auch direkt nach einem Modulupdate. Installation und Update der Extension werden ausschließlich durch den Anwender über **Symcon Erweiterung installieren oder updaten** gestartet.
+**Versionsanzeige und Extension**
+
+Das Formular zeigt die Zigbee2MQTT-Version sowie die installierte und die mitgelieferte Symcon-Extension-Version. Eine separate Statuszeile berücksichtigt den zuletzt gemeldeten Z2M-Zustand und die aktuelle MQTT-Verbindung. Sie aktualisiert sich auch im geöffneten Formular bei Verbindungsabbruch und Wiederverbindung und zeigt „Online“ beziehungsweise „Offline“ und weist bei Offline-Status auf den zuletzt gemeldeten Versionsstand hin. Verbindungswechsel verändern die Versionszeile nicht. Die Prüfung berücksichtigt die mitgelieferte Datei auch direkt nach einem Modulupdate. Starten Sie die Installation oder das Update ausdrücklich über **Symcon Erweiterung installieren oder updaten** oder per Skript mit `Z2M_InstallSymconExtension`.
 
 Die Zeile darunter zeigt das MQTT-Protokoll des Symcon-Gateways und das von Zigbee2MQTT über `bridge/info` gemeldete Protokoll getrennt an. Bei einer unterbrochenen Verbindung wird die Zigbee2MQTT-Angabe als „zuletzt gemeldet“ gekennzeichnet. Nach einem Wechsel des Gateways oder Basistopics wartet die Anzeige auf einen Bericht für die neue Verbindung.
 
@@ -295,6 +327,8 @@ Beispiel für das Parameterfeld:
 
 Unter **Zigbee2MQTT-Watchdog** in der Bridge-Konfiguration lässt sich die Überwachung für das jeweilige MQTT-Gateway und Basistopic aktivieren. Voreingestellt sind 30 Sekunden Prüfintervall und 30 Sekunden Alarmverzögerung. Antwortet Zigbee2MQTT auf einen [Health-Check](https://www.zigbee2mqtt.io/guide/usage/mqtt_topics_and_messages.html#zigbee2mqttbridgerequesthealth_check) innerhalb von 10 Sekunden nicht, beginnt die Alarmverzögerung mit dem erkannten Timeout. Bei einem gemeldeten Offline-Status oder einer getrennten MQTT-Verbindung beginnt sie mit der Erkennung dieser Störung.
 
+Der Watchdog verwendet für jede Prüfung eine eigene Zeichenfolge mit dem Präfix `symcon-watchdog-` als Transaktions-ID. Er akzeptiert nur eine rechtzeitige Antwort auf `bridge/response/health_check` mit dieser ID, `status = ok` und einem booleschen `data.healthy`. Bei `false` hat die Bridge geantwortet und eine Störung gemeldet. Eine Antwort ohne ID genügt hier nie.
+
 - **Watchdog-Status** zeigt die Ursache, etwa MQTT-Verbindungsabbruch, Offline-Meldung von Zigbee2MQTT oder einen fehlgeschlagenen Health-Check.
 - **Watchdog-Alarm** bleibt während eines Ausfalls aktiv, auch wenn sich die Ursache ändert. Die Variable kann auch in eigenen Automationen verwendet werden.
 - **Letzter bestätigter Kontakt** zeigt den Zeitpunkt der letzten gültigen Antwort auf den Health-Check.
@@ -324,10 +358,30 @@ Wähle für den direkten Push-Versand unter **Kachel-Visualisierung für Push-Be
 
 ## 7. PHP-Funktionsreferenz
 
-Die Bridge-Funktionen senden Zigbee2MQTT-Requests an das `bridge/request/...` Topic und werten die Antwort von Zigbee2MQTT aus.
-Bei einer erfolgreichen Antwort wird `true` zurückgegeben, bei einem Fehler oder Timeout `false`.
+Übergeben Sie als erstes Argument die **Bridge-Instanz-ID**. Die folgenden Funktionsgruppen haben unterschiedliche Rückgabewerte.
 
-Lange laufende Requests wie Netzwerkkarte und OTA-Aktualisierung werden nur angestoßen und laufen anschließend in Zigbee2MQTT weiter. In diesem Fall bedeutet `true`, dass der Request erfolgreich an Zigbee2MQTT übergeben wurde.
+| Aufruf | Bedeutung |
+| --- | --- |
+| Geprüfte Änderungen über `bridge/request/…` | `true` bei erfolgreicher Antwort. Eine lokale Ablehnung, ein gemeldeter Fehler oder eine Zeitüberschreitung ergibt `false`. Bei Bindings können dennoch einzelne Cluster unter `data.failed` stehen. |
+| Szenen, `Z2M_RequestNetworkmap`, `Z2M_PerformOTA*`, `Z2M_CommandExt` | `true` meldet die lokale Übergabe an MQTT. Der Aufruf wartet auf keine Zigbee2MQTT-Antwort. Szenen verwenden `<Ziel>/set`. |
+| `Z2M_HealthCheck`, `Z2M_CoordinatorCheck`, `Z2M_CheckOTA*` | `true` bedeutet jeweils gesunde Bridge, keine gemeldeten fehlenden Router oder verfügbare Firmware. `false` kann auch auf einen Anfragefehler hinweisen. |
+| `Z2M_ScheduleOTA*`, `Z2M_UnscheduleOTAUpdate`, `Z2M_AbortOTAUpdate` | Die Funktionen warten auf die Antwort zur Planung, Aufhebung oder Abbruchanforderung. Der Installationsstand ergibt sich aus den OTA-Meldungen. |
+| `Z2M_ReadReporting`, `Z2M_TouchlinkScan`, `Z2M_CreateBackupFile` | Die ersten beiden liefern die Antwortdaten als JSON-Text, das Backup liefert den lokalen Dateipfad. Bei Fehler erhalten Sie jeweils eine leere Zeichenfolge. |
+
+**Wartezeiten der Skriptfunktionen**
+
+Für geprüfte Bridge-Anfragen gilt in der Regel eine Frist von 5 Sekunden. Das Zeitlimit beendet das Warten im Modul. Ein bereits übergebener Auftrag kann weiterlaufen. Prüfen Sie vor einer Wiederholung den aktuellen Zustand.
+
+| Funktion oder Vorgang | Zeitlimit je Anfrage |
+| --- | ---: |
+| Health- und Coordinator-Check, Reporting lesen und konfigurieren, OTA-Verfügbarkeit prüfen, Touchlink Identify | 10 s |
+| Gerät entfernen | 11 s |
+| Bind, Unbind, jeweils auch mit Optionen, und ClearBinds | 15 s |
+| `Z2M_RequestOptions` | 20 s als Vorgabe |
+| `Z2M_SendBridgeAction` | 30 s |
+| Touchlink-Scan und Touchlink-Werksreset | 70 s |
+| Geräteinterview und Gerätekonfiguration | 120 s |
+| Backup anfordern | 300 s |
 
 Viele Geräte- und Gruppenfunktionen werden auch von den Device- und Group-Konfigurationsformularen genutzt. In der Regel ist die Bedienung dort komfortabler, während die Bridge-Funktionen vor allem für Skripte, Abläufe und eigene Automationen gedacht sind.
 
@@ -339,7 +393,7 @@ OTA-Aktualisierungen können zentral über den Bereich **OTA-Updates** in der Br
 bool Z2M_InstallSymconExtension(int $InstanzID);
 ```
 
-Die aktuelle Symcon Erweiterung wird in Z2M installiert.
+Speichert die mitgelieferte Symcon Extension über `bridge/request/extension/save`. `true` bestätigt das Speichern. Prüfen Sie anschließend die geladene Version in der Bridge.
 
 ---
 
@@ -349,7 +403,7 @@ Die aktuelle Symcon Erweiterung wird in Z2M installiert.
 bool Z2M_RequestOptions(int $InstanzID, int $Timeout = 20000);
 ```
 
-Fordert die aktuellen Bridge-Optionen von Zigbee2MQTT an und aktualisiert die Bridge-Instanz anhand der Antwort. `Timeout` gibt die maximale Wartezeit in Millisekunden an und beträgt standardmäßig `20000`.
+Sendet `bridge/request/options` mit einem leeren Optionssatz. Bei positivem `Timeout` in Millisekunden meldet `true` eine erfolgreiche Antwort. Die Funktion gibt keine Optionswerte zurück. Die Anzeige wird über `bridge/info` aktualisiert. Der Standard beträgt 20.000 ms. Beim Übernehmen der Bridge-Konfiguration verwendet das Modul intern 5.000 ms. Mit `0` wartet die Funktion auf keine Antwort und meldet nur die lokale Übergabe.
 
 ---
 
@@ -386,10 +440,10 @@ Aktiviert oder deaktiviert den Netzwerkbeitritt zur Laufzeit. Bei `true` wird Zi
 ### Z2M_SetPermitJoinTarget <!-- omit in toc -->
 
 ```php
-bool Z2M_SetPermitJoinTarget(int $InstanzID, int $Duration, string $Device);
+bool Z2M_SetPermitJoinTarget(int $InstanzID, int $Duration, string $Device = '');
 ```
 
-Öffnet den Netzwerkbeitritt für `Duration` Sekunden. Erlaubt sind Werte von `1` bis `254`. Mit `0` wird der Netzwerkbeitritt beendet. Geben Sie `Device` beim Aufruf immer an. Der leere String `''` öffnet den Netzwerkbeitritt für das gesamte Netzwerk, zum Beispiel `Z2M_SetPermitJoinTarget($bridgeID, 60, '')`. Für gezieltes Anlernen verwenden Sie `coordinator`, den Friendly Name oder die IEEE-Adresse eines Routers.
+Das Modul begrenzt `Duration` auf 0 bis 254 Sekunden. Mit `0` endet der Netzwerkbeitritt. Geben Sie das Ziel im Skript ausdrücklich an. Der Standardwert `''` öffnet bei positiver Dauer den Beitritt für das gesamte Netzwerk, etwa `Z2M_SetPermitJoinTarget($bridgeID, 60, '')`. Für gezieltes Anlernen verwenden Sie `coordinator`, den Friendly Name oder die IEEE-Adresse eines Routers.
 
 ---
 
@@ -625,7 +679,7 @@ Entfernt ein Binding mit optionaler Cluster- und Endpoint-Auswahl. Mit `SkipDisa
 bool Z2M_ClearBinds(int $InstanzID, string $DeviceName);
 ```
 
-Entfernt alle Bindings eines Geräts über `bridge/request/device/binds/clear`.
+Fordert über `bridge/request/device/binds/clear` das Entfernen der Bindings an. Das Modul übergibt den Gerätenamen oder die IEEE-Adresse im Feld `target`. Prüfen Sie den neuen Stand nach der nächsten gültigen Geräteliste.
 
 ---
 
@@ -635,9 +689,7 @@ Entfernt alle Bindings eines Geräts über `bridge/request/device/binds/clear`.
 string Z2M_GetCachedDeviceEndpoints(int $InstanzID, string $DeviceName);
 ```
 
-Liefert die in der Bridge zwischengespeicherten Endpoint-Daten eines Geräts als JSON. Die Daten stammen aus dem retained Zigbee2MQTT-Topic `bridge/devices` und enthalten, sofern Zigbee2MQTT sie meldet, auch vorhandene `bindings` und `configured_reportings`.
-
-Diese Funktion wird von den Device-Instanzen genutzt, um den Bereich **Binding und Reporting** zu aktualisieren. Zigbee2MQTT bietet keinen separaten Request zum Lesen vorhandener Bindings; die Anzeige basiert deshalb auf dem zuletzt empfangenen `bridge/devices` Cache.
+Liefert die Endpunkte des Geräts aus der letzten gültigen Liste auf `bridge/devices` als JSON-Text, einschließlich `bindings` und `configured_reportings`, sofern vorhanden. Fehlen passende Daten, erhalten Sie `[]`. Die Abfrage liest ausschließlich den Cache der aktuellen Verbindung und des aktuellen Basistopics.
 
 ---
 
@@ -647,9 +699,7 @@ Diese Funktion wird von den Device-Instanzen genutzt, um den Bereich **Binding u
 string Z2M_GetCachedNetworkDevices(int $InstanzID);
 ```
 
-Liefert die in der Bridge zwischengespeicherten Geräteinformationen aus dem retained Zigbee2MQTT-Topic `bridge/devices` als JSON-Liste.
-
-Die Funktion wird intern vom Konfigurator und von Geräteformularen genutzt, um bekannte Geräte, Endpoints und Cluster ohne zusätzlichen Zigbee2MQTT-Request bereitzustellen. Der Cache wird mit jedem empfangenen `bridge/devices` Payload aktualisiert.
+Liefert den Gerätebestand ohne Coordinator als JSON-Liste oder `[]`, wenn keine Geräte verfügbar sind. Der Aufruf liest den Cache ohne MQTT-Anfrage. Gültige Meldungen auf `bridge/devices` aktualisieren ihn mit und ohne Retain-Flag. Für die Offline-Anzeige kann der ursprüngliche Bestand weiterhin sichtbar sein.
 
 ---
 
@@ -679,8 +729,7 @@ Liest die Reporting-Konfiguration eines oder mehrerer Attribute. `AttributesJSON
 bool Z2M_RequestNetworkmap(int $InstanzID);
 ```
 
-Fordert die Zigbee-Netzwerkkarte in Zigbee2MQTT an. Die Anfrage wird asynchron gesendet, da die Erstellung der Netzwerkkarte länger dauern kann.
-Das Ergebnis wird nach Eingang der Zigbee2MQTT-Antwort in der Bridge-Instanz als Variable `Netzwerkkarte` abgelegt.
+Fordert über `bridge/request/networkmap` asynchron `graphviz` mit Routen an. `true` bestätigt nur die lokale Übergabe. Die Bridge speichert erfolgreiche Antworten ohne Retain-Flag auf `bridge/response/networkmap` je Format in einer Variablen. Sie ordnet die Antwort keinem einzelnen Skriptaufruf zu. Für einen RAW-Scan mit eigener Transaktions-ID verwenden Sie die [Netzwerkkarte](../NetworkMap/README.md#skriptfunktionen).
 
 ---
 
@@ -750,7 +799,7 @@ Die Bridge-Konfiguration bietet zusätzlich einen optionalen lokalen Install-Cod
 string Z2M_TouchlinkScan(int $InstanzID);
 ```
 
-Startet einen Touchlink-Scan über Zigbee2MQTT. Der Scan kann bis zu etwa eine Minute dauern und die Zigbee-Kommunikation währenddessen stören. Die gefundenen Geräte werden im Bridge-Wartungsbereich angezeigt. Rückgabe ist ein JSON-String mit der Zigbee2MQTT-Antwort oder leer bei Fehler.
+Startet einen Touchlink-Scan. Der Aufruf wartet bis zu 70 Sekunden und kann die Zigbee-Kommunikation vorübergehend stören. Die gefundenen Geräte erscheinen im Wartungsbereich. Die Funktion liefert das Feld `data` der Antwort als JSON-Text oder bei einem Fehler eine leere Zeichenfolge.
 
 ---
 
@@ -780,7 +829,7 @@ Startet einen Touchlink-Factory-Reset. Mit IEEE-Adresse und Kanal wird ein konkr
 bool Z2M_SendBridgeAction(int $InstanzID, string $Action, array $Params = []);
 ```
 
-Sendet eine generische Zigbee2MQTT-Expertenaktion an `bridge/request/action`. Das Modul baut den Payload als `{"action":"...","params":{...}}` auf und verwaltet die `transaction` selbst. Die Funktion ist nur für dokumentierte Zigbee2MQTT-Actions gedacht.
+Sendet eine dokumentierte Zigbee2MQTT-Aktion über `bridge/request/action`. Übergeben Sie den Aktionsnamen separat und die Parameter als PHP-Array. Das Modul entfernt `action` und `transaction` aus diesem Array, sendet `params` als Objekt und vergibt die Transaktions-ID selbst. Ein leerer Aktionsname ergibt `false`.
 
 Beispiel:
 
@@ -892,7 +941,7 @@ bool Z2M_PerformOTAUpdate(int $InstanzID, string $DeviceName);
 ```
 
 Startet ein OTA-Update für das angegebene Gerät. Die Anfrage wird asynchron gesendet, da der Updatevorgang in Zigbee2MQTT länger dauern kann.
-`true` bedeutet, dass der Update-Request an Zigbee2MQTT übergeben wurde.
+`true` bestätigt die lokale Übergabe an MQTT. Prüfen Sie Start, Fortschritt und Abschluss anhand der OTA-Meldungen.
 
 ---
 

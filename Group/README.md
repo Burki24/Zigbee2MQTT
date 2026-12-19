@@ -148,7 +148,11 @@ Beim Markieren einer Szene werden ID und Name übernommen. Speichern, Hinzufüge
 
 ## 6. PHP-Funktionsreferenz
 
-`InstanzId` bezeichnet die Geräte- bzw. Gruppeninstanz, `VariablenID` dagegen die Statusvariable. Leseanfragen werden asynchron gesendet: Der Rückgabewert ist kein synchron gelesener Messwert; Antworten werden später per MQTT verarbeitet. `Z2M_SendGetCommand` fragt ausschließlich laut Exposes lesbare, nicht gefilterte Eigenschaften ab und liefert `false`, wenn keine vorhanden sind. `Z2M_WriteValue*` ruft die Modulaktion unter Umgehung einer benutzerdefinierten Variablenaktion auf; der Rückgabewert bestätigt nicht den physischen Gerätezustand. `Z2M_Command` und `Z2M_CommandExt` erwarten JSON-Objekte oder JSON-Arrays, keine skalaren JSON-Werte.
+`InstanzId` ist die Gruppeninstanz. `RequestAction` erhält die ID der Variablen und führt deren hinterlegte Aktion aus. `Z2M_WriteValue*` ruft die Modulaktion direkt auf und umgeht eine eigene Variablenaktion. Nach Rückkehr der Modulaktion liefert die Funktion auch dann `true`, wenn kein MQTT-Befehl gesendet wurde.
+
+`Z2M_ReadValue`, `Z2M_SendGetCommand`, `Z2M_SendSetCommand`, `Z2M_Command` und `Z2M_CommandExt` melden mit `true` die lokale Übergabe an MQTT. Eine Sperre oder ein erkannter Sendefehler ergibt `false`. `Z2M_SendGetCommand` liefert auch dann `false`, wenn keine ungefilterte Eigenschaft mit GET-Zugriff vorhanden ist. Werte kommen über Zustandsmeldungen. Die Rückgabe lässt offen, welche Gruppenmitglieder den Befehl ausgeführt haben.
+
+Gruppen verwenden den klassischen Weg über `<Gruppe>/get` und `<Gruppe>/set`. Nur [Geräteinstanzen](../Device/README.md#bestätigte-gerätebefehle) unterstützen `Z2M_RequestGet` und `Z2M_RequestSet`. An einer Gruppe lehnt `Z2M_Command` die relativen Pfade `request/get` und `request/set` mit `false` ab. Für Gruppennamen mit der Endung `/request` benötigen klassische Befehle und Szenen die [Freigabe der Bridge](../Bridge/README.md#befehlssitzung).
 
 **Bei mehreren Bridges.** Prüfen Sie die [Zuordnung zum MQTT-Netz](../Bridge/README.md). Auf demselben Splitter zählen `home` und `home/` als dasselbe Basistopic. Passen mehrere Bridges, bleiben Schaltbefehle und die Übernahme neuer Zustandsmeldungen gesperrt.
 
@@ -256,7 +260,7 @@ Bei überlappenden Zustandsmeldungen verarbeitet die Gruppeninstanz jede Meldung
    mixed Z2M_ReadValue(int $InstanzId, string $Property);
    ```
 
-   Mit dieser Funktion wird eine Leseanfrage für eine bestimmte Eigenschaft an die Gruppe gesendet.
+   Die Funktion sendet die angegebene Eigenschaft mit einer leeren Zeichenfolge an `/get`. Sie prüft weder die Exposes noch die Filterliste. Wählen Sie eine Eigenschaft, die das Ziel lesen kann.
 
    **Beispiel:**
 
@@ -305,7 +309,7 @@ Bei überlappenden Zustandsmeldungen verarbeitet die Gruppeninstanz jede Meldung
    bool Z2M_Command(int $InstanzId, string $Topic, string $Value);
    ```
 
-   Mit dieser Funktion kann ein beliebiger Payload (Datensatz) an das Gerät (Geräte-Topic) gesendet werden.
+   Geben Sie einen Pfad relativ zum Gruppentopic an, zum Beispiel `set`. Beide freien Befehle erwarten ein JSON-Objekt oder JSON-Array als Text. Ungültiges JSON und skalare Werte ergeben `false`.
 
    **Beispiel:**
 
@@ -314,17 +318,17 @@ Bei überlappenden Zustandsmeldungen verarbeitet die Gruppeninstanz jede Meldung
    Z2M_Command(12345, 'set', json_encode($Payload));
    ```
 
-   Sendet `brightness_step_onoff` mit dem Wert 10 an das Gerät, welches entsprechend die Helligkeit um den Rohwert 10 erhöht und, falls es vorher ausgeschaltet war, eingeschaltet wird.
+   Der Befehl fordert die Gruppenmitglieder auf, die Helligkeit um den Rohwert 10 zu erhöhen und sich gegebenenfalls einzuschalten.
 
 ---
 
 ### Z2M_CommandExt <!-- omit in toc -->
 
    ```php
-   bool Z2M_CommandExt(int $InstanzId, string $FullTopic, string $Value);
+   bool Z2M_CommandExt(int $InstanzId, string $Topic, string $Value);
    ```
 
-   Mit dieser Funktion kann ein beliebiger Payload (Datensatz) an Z2M gesendet werden.
+   Geben Sie das Topic einschließlich Ziel, aber ohne Basistopic an. Der Aufruf kann auch ein anderes Gerät ansprechen und wartet auf keine Antwort.
 
    **Beispiel:**
 
@@ -333,7 +337,7 @@ Bei überlappenden Zustandsmeldungen verarbeitet die Gruppeninstanz jede Meldung
    Z2M_CommandExt(12345, 'Keller/Lampe1/get', json_encode($Payload));
    ```
 
-   Dieses Beispiel ruft `state` von `{BaseTopic}/Keller/Lampe1/get` ab.
+   Das Beispiel sendet die Abfrage für `state` an `{BaseTopic}/Keller/Lampe1/get`. Den Wert meldet das Gerät anschließend über sein Zustandstopic.
 
 ---
 
@@ -343,7 +347,7 @@ Bei überlappenden Zustandsmeldungen verarbeitet die Gruppeninstanz jede Meldung
    bool Z2M_SetColorExt(int $InstanzId, int $Color, int $TransitionTime);
    ```
 
-   Setzt eine Farbe mit Übergangszeit. Das ist auch für Gruppen nutzbar, wenn die Gruppe Farbwerte unterstützt.
+   Setzt eine Farbe mit Übergangszeit in Sekunden. Fehlt der Gruppe ein natives Farb-Expose, liefert die Funktion `false`.
 
    In den Modi XY, HS und HSV bleibt eine separat unterstützte Helligkeit unverändert. Schwarz (`0x000000`) hat keinen Farbton und wird in diesem Fall ohne MQTT-Befehl mit `true` beantwortet; Farbe und Helligkeit bleiben erhalten. Zum Ausschalten den Schaltzustand oder die Helligkeit verwenden. Dasselbe Farbverhalten gilt für Aktionen auf die Farbvariable. Ohne separate Helligkeitssteuerung wird die Helligkeit weiterhin aus dem Farbwert abgeleitet.
 
@@ -355,7 +359,7 @@ Bei überlappenden Zustandsmeldungen verarbeitet die Gruppeninstanz jede Meldung
    array Z2M_GetVariableMaintenanceInputs(int $InstanzId);
    ```
 
-   Liefert für die Sammelprüfung der Bridge die Exposes, das zusammengeführte und das letzte Payload, die zugeordnete Bridge-ID, das Topic und die IEEE-Adresse, sofern vorhanden. `DeviceSupportsOTA` enthält nur die lokale Angabe. Für die Einzelprüfung einschließlich der OTA-Auskunft der Bridge steht `Z2M_GetVariableMaintenanceData(int $InstanzId)` zur Verfügung. Beide Funktionen lesen gespeicherte Daten.
+   Liefert für die Sammelprüfung der Bridge die Exposes, das zusammengeführte und das letzte Payload, die zugeordnete Bridge-ID, das Topic und die IEEE-Adresse, sofern vorhanden. `DeviceSupportsOTA` enthält nur die lokale Angabe. Für die Einzelprüfung einschließlich der OTA-Auskunft der Bridge steht `array Z2M_GetVariableMaintenanceData(int $InstanzId)` zur Verfügung. Beide Funktionen lesen gespeicherte Daten.
 
 ---
 

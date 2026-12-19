@@ -73,7 +73,10 @@ So lassen sich einfache Lichtabläufe ohne eigenes PHP-Skript umsetzen.
 
 ## Beispiel: Gleiches Verhalten im PHP-Skript
 
-Die Actions nutzen intern die öffentlichen Modul-Funktionen. Dasselbe Verhalten kann auch in einem Symcon-Skript ausgelöst werden:
+Übergeben Sie die ID der [Geräteinstanz](../Device/README.md#6-php-funktionsreferenz) oder [Gruppeninstanz](../Group/README.md#6-php-funktionsreferenz). Die Actions werten die Rückgabe der folgenden Aufrufe nicht aus. In eigenen Skripten können Sie sie prüfen.
+
+- `Z2M_SendSetCommand` verwendet den klassischen Pfad `/set`. `true` meldet die lokale Übergabe an MQTT. Eine Sperre oder ein erkannter Sendefehler ergibt `false`. Die Funktion wartet auf keine Antwort.
+- `Z2M_SetColorExt` liefert ohne natives Farb-Expose `false`. In XY-, HS- und HSV-Modi mit separater Helligkeit ergibt Schwarz `true` ohne MQTT-Versand. Verwenden Sie zum Ausschalten `state` oder `brightness`.
 
 ```php
 <?php
@@ -85,7 +88,7 @@ Z2M_SendSetCommand($instanceID, ['state' => 'TOGGLE']);
 
 // Helligkeit mit Übergangszeit auf 50 Prozent setzen
 Z2M_SendSetCommand($instanceID, [
-    'brightness' => (int) round(50 * 254 / 100),
+    'brightness' => (int) (50 * 254 / 100),
     'transition' => 2.0
 ]);
 
@@ -109,6 +112,6 @@ Z2M_SendSetCommand($instanceID, ['scene_recall' => 1]);
 - Übergangszeiten werden nur umgesetzt, wenn das Gerät diese Funktion unterstützt.
 - Countdown-Actions erscheinen nur bei Geräten mit passendem `countdown`-Expose.
 - Szenen müssen vor dem Abruf bereits existieren.
-- Für eigene Skripte sollten die dokumentierten `Z2M_*`-Funktionen genutzt werden. Ein direkter Aufruf von `RequestAction()` auf Statusvariablen ist dafür normalerweise nicht nötig.
+- Soll die hinterlegte Variablenaktion ausgeführt werden, verwenden Sie `RequestAction($variableID, $value)`. Rufen Sie die Variable nicht rekursiv aus ihrer eigenen Aktion auf.
 
 [Hauptanleitung](../README.md) · [Changelog](../CHANGELOG.md)

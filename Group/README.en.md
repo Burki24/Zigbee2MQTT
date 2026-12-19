@@ -81,7 +81,7 @@ If the group exposes an identify command, the same [identify migration warning](
 | `bool Z2M_WriteValueInteger(int $InstanceID, string $Ident, int $Value)` | Calls the module action for an integer ident. |
 | `bool Z2M_WriteValueFloat(int $InstanceID, string $Ident, float $Value)` | Calls the module action for a float ident. |
 | `bool Z2M_WriteValueString(int $InstanceID, string $Ident, string $Value)` | Calls the module action for a string ident. |
-| `mixed Z2M_ReadValue(int $InstanceID, string $Property)` | Sends a single-property GET request; does not synchronously return the measured value. The target must support GET. |
+| `mixed Z2M_ReadValue(int $InstanceID, string $Property)` | Sends the named property with an empty string to `/get` without checking exposes or filters. Choose a property the target can read. |
 | `bool Z2M_SendGetCommand(int $InstanceID)` | Requests only expose properties with GET access that are not filtered; returns false if none exist. |
 | `bool Z2M_SendSetCommand(int $InstanceID, array $Payload)` | Sends an object payload to the group `/set` topic. |
 | `bool Z2M_Command(int $InstanceID, string $Topic, string $Value)` | Sends object/array JSON below the configured group topic, e.g. `set`. |
@@ -91,7 +91,13 @@ If the group exposes an identify command, the same [identify migration warning](
 | `array Z2M_GetVariableMaintenanceData(int $InstanceID)` | Returns exposes, merged and latest payloads and the combined `SupportsOTA` result for an individual check, including the Bridge lookup when needed. Both functions read stored data. |
 | `string Z2M_UIExportDebugData(int $InstanceID)` | Returns the support export as a `data:application/json;base64,...` URI, not raw JSON. |
 
-`Z2M_WriteValue*` bypasses the variable's custom action and its return is not a device acknowledgement. GET responses arrive asynchronously. `Command` and `CommandExt` require valid JSON objects or arrays. `CommandExt(12345, 'Room/Lamp/get', '{"state":""}')` sends to `{BaseTopic}/Room/Lamp/get`.
+`Z2M_WriteValue*` calls the module action directly, bypassing a custom variable action. It returns `true` when the action returns, even if the module blocked the MQTT command.
+
+For `Z2M_ReadValue`, `Z2M_SendGetCommand`, `Z2M_SendSetCommand`, `Z2M_Command` and `Z2M_CommandExt`, `true` indicates local handoff to MQTT. A blocked request or a detected send failure returns `false`. Values arrive in state reports. The result cannot tell you which members acted on a command.
+
+Groups use classic `<group>/get` and `<group>/set` paths. Only [device instances](../Device/README.en.md#confirmed-device-commands) support `Z2M_RequestGet` and `Z2M_RequestSet`. On a group, `Z2M_Command` rejects the relative paths `request/get` and `request/set` with `false`. For group names ending in `/request`, classic commands and scenes require [Bridge permission](../Bridge/README.en.md#command-session).
+
+Both free commands require a JSON object or array encoded as a string. Invalid JSON and scalar values return `false`. `Z2M_CommandExt(12345, 'Room/Lamp/get', '{"state":""}')` addresses a separate target at `{BaseTopic}/Room/Lamp/get` without waiting for a reply.
 
 **Multiple Bridges.** Check the [MQTT network assignment](../Bridge/README.en.md). On the same gateway, `home` and `home/` count as the same base topic. If several Bridges match, the module blocks switching commands and ignores new state reports.
 
@@ -107,7 +113,7 @@ Z2M_SetColorExt(23456, 0xFFAA00, 2);
 Z2M_SendSetCommand(23456, ['scene_recall' => 1]);
 ```
 
-In XY/HS/HSV modes with separate brightness, color changes preserve brightness. Black (`0x000000`) has no hue: the color call returns true without sending MQTT or changing state. Switch off through state/brightness. Without separate brightness, brightness may still be derived from color. A native color expose is required for `Z2M_SetColorExt`.
+In XY/HS/HSV modes with separate brightness, color changes preserve brightness. Black (`0x000000`) has no hue: the color call returns true without sending MQTT or changing state. Switch off through state/brightness. Without separate brightness, brightness may still be derived from color. `Z2M_SetColorExt` returns `false` without a native color expose.
 
 Use the [Bridge's group and scene functions](../Bridge/README.en.md) for membership, options and scene administration; these are distinct from this instance's state commands.
 

@@ -45,6 +45,11 @@ When a motion detector detects movement, run **Switch light with transition** on
 
 ## PHP example
 
+Pass the device or group instance ID. Actions ignore the return values of the calls below. Your own scripts can check them.
+
+- `Z2M_SendSetCommand` uses the classic `/set` path. `true` indicates local handoff to MQTT. A blocked request or detected send failure returns `false`. The call does not wait for a reply.
+- `Z2M_SetColorExt` returns `false` without a native color expose. In XY, HS and HSV modes with separate brightness, black returns `true` without sending MQTT. Use `state` or `brightness` to switch off.
+
 ```php
 <?php
 
@@ -53,7 +58,7 @@ $instanceID = 12345;
 Z2M_SendSetCommand($instanceID, ['state' => 'TOGGLE']);
 
 Z2M_SendSetCommand($instanceID, [
-    'brightness' => (int) round(50 * 254 / 100),
+    'brightness' => (int) (50 * 254 / 100),
     'transition' => 2.0
 ]);
 
@@ -70,6 +75,6 @@ Z2M_SendSetCommand($instanceID, ['scene_recall' => 1]);
 
 Actions send Zigbee2MQTT Set payloads; they do not replace custom variable actions. Wake battery devices when needed. Scene, transition and countdown support depend on the target. For scripts, use the documented module functions or `RequestAction` on a variable when its actual/custom action is intended; do not recursively call a variable from its own custom action script.
 
-Color changes in XY/HS/HSV preserve separate brightness. Black with separate brightness is a successful no-op, not a switch-off command. Pure tunable-white devices do not gain RGB control from their derived white-color variable.
+Color changes in XY/HS/HSV preserve separate brightness. Pure tunable-white devices do not gain RGB control from their derived white-color variable.
 
 [Device functions](../Device/README.en.md#php-functions) · [Group functions](../Group/README.en.md#php-functions) · [Library](../README.en.md) · [Changelog](../CHANGELOG.en.md)
