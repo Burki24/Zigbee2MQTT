@@ -96,8 +96,8 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
         $this->ConfiguratorForceRefresh = false;
         $this->ConfiguratorScheduled = false;
 
-        $BaseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
-        if (empty($BaseTopic)) {
+        $BaseTopic = $this->MQTTBaseTopic();
+        if ($BaseTopic === '') {
             $this->SetStatus(IS_INACTIVE);
             $this->SetReceiveDataFilter('NOTHING_TO_RECEIVE'); //block all
             return;
@@ -234,9 +234,9 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
             $this->SendDebug('Form', json_encode($Form), 0);
             return json_encode($Form);
         }
-        $BaseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
+        $BaseTopic = $this->MQTTBaseTopic();
 
-        if (empty($BaseTopic)) {
+        if ($BaseTopic === '') {
             $this->SendDebug('Form', json_encode($Form), 0);
             return json_encode($Form);
         }
@@ -334,8 +334,7 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
             $valuesDevices[] = $value;
         }
         foreach ($IPSDevicesByIEEE as $instanceID => $IEEE) { // Nur die restlichen IEEE Einträge anzeigen welche an unserem Splitter hängen
-            if ((IPS_GetInstance($instanceID)['ConnectionID'] != IPS_GetInstance($this->InstanceID)['ConnectionID']) ||
-            (IPS_GetProperty($instanceID, self::MQTT_BASE_TOPIC) != $BaseTopic)) {
+            if (!$this->FilterInstances($instanceID)) {
                 continue;
             }
             $Topic = '';
@@ -481,8 +480,8 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
         if ($this->GetStatus() == IS_CREATING) {
             return '';
         }
-        $BaseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
-        if (empty($BaseTopic)) {
+        $BaseTopic = $this->MQTTBaseTopic();
+        if ($BaseTopic === '') {
             return '';
         }
         $this->SendLimitedDebug('ReceiveData', $JSONString, 0);
@@ -528,7 +527,7 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
 
     private function ConfiguratorScope(): array
     {
-        return [IPS_GetInstance($this->InstanceID)['ConnectionID'], $this->ReadPropertyString(self::MQTT_BASE_TOPIC), $this->FindMatchingBridgeInstanceID()];
+        return [IPS_GetInstance($this->InstanceID)['ConnectionID'], $this->MQTTBaseTopic(), $this->FindMatchingBridgeInstanceID()];
     }
 
     private function IsCurrentList(array $snapshot, string $key): bool
@@ -566,7 +565,7 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
     {
         $this->SetTimerInterval(self::REFRESH_TIMER, 0);
         $this->ConfiguratorScheduled = false;
-        if ($this->ConfiguratorRunning || !$this->HasActiveParent() || $this->ReadPropertyString(self::MQTT_BASE_TOPIC) === '') {
+        if ($this->ConfiguratorRunning || !$this->HasActiveParent() || $this->MQTTBaseTopic() === '') {
             return;
         }
         $this->ConfiguratorRunning = true;
@@ -795,7 +794,7 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
         $Devices = [];
         $InstanceIDList = array_filter(IPS_GetInstanceListByModuleID($GUID), [$this, 'FilterInstancesByConnection']);
         foreach ($InstanceIDList as $InstanceID) {
-            if (@IPS_GetProperty($InstanceID, 'MQTTBaseTopic') === $BaseTopic) {
+            if ($this->MQTTBaseTopic($InstanceID) === $BaseTopic) {
                 $Devices[$InstanceID] = @IPS_GetProperty($InstanceID, self::MQTT_TOPIC);
             }
         }
@@ -846,6 +845,6 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
      */
     private function FilterInstancesByBaseTopic(int $InstanceID): bool
     {
-        return IPS_GetProperty($InstanceID, self::MQTT_BASE_TOPIC) === IPS_GetProperty($this->InstanceID, self::MQTT_BASE_TOPIC);
+        return $this->MQTTBaseTopic($InstanceID) === $this->MQTTBaseTopic();
     }
 }

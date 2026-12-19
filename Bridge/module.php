@@ -236,7 +236,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $this->ClearRetiredHostMaintenance();
         $this->MigrateLegacyBackupFiles();
 
-        $BaseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
+        $BaseTopic = $this->MQTTBaseTopic();
         // Alte Listen ohne Quellangabe nur für die Offline-Anzeige der ersten Zuordnung erhalten.
         // Ohne reguläre Quellfelder bleiben sie für Routing und Konfigurator gesperrt.
         $gateway = $this->GetBridgeMqttGatewayID();
@@ -248,7 +248,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
             $this->ClearAvailabilityCache();
             $this->SetBuffer('AvailabilityBase', $BaseTopic);
         }
-        if (empty($BaseTopic)) {
+        if ($BaseTopic === '') {
             $this->SetStatus(IS_INACTIVE);
             $this->SetReceiveDataFilter('NOTHING_TO_RECEIVE'); //block all
         } else {
@@ -296,7 +296,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         );
 
         $online = false;
-        if (!empty($BaseTopic)) {
+        if ($BaseTopic !== '') {
             if (($this->HasActiveParent()) && (IPS_GetKernelRunlevel() == KR_READY)) {
                 $online = $this->TraceHelperCall(
                     'BridgeConfigurationCommandHelper',
@@ -730,8 +730,8 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         if ($this->GetStatus() == IS_CREATING) {
             return '';
         }
-        $BaseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
-        if (empty($BaseTopic)) {
+        $BaseTopic = $this->MQTTBaseTopic();
+        if ($BaseTopic === '') {
             return '';
         }
         $this->SendLimitedDebug('ReceiveData', $JSONString, 0);

@@ -78,6 +78,10 @@ Legen Sie die **Zigbee2MQTT Bridge** als eigene Instanz im Symcon-Objektbaum an.
 
 Die Bridge erkennt den MQTT 5 Client aus MQTT5Klient und aus dem früheren Mosquitto-Paket. Bestehende Verbindungen bleiben erhalten. Bereits gespeicherte Einstellungen für QoS und Ablaufzeit gelten auch für den eigenständigen Client.
 
+**Zuordnung zum MQTT-Netz.** Verwenden Sie pro MQTT-Splitter und Basistopic eine Bridge. Beim Senden, beim Empfang und bei der Empfängerprüfung ignoriert das Modul äußere Schrägstriche in der Konfiguration. So verwenden `home`, `/home` und `home/` das Topic `home/Lampe/set`. Die gespeicherten Einstellungen bleiben erhalten. Groß- und Kleinschreibung und innere Schrägstriche bleiben relevant. Eingehende MQTT-Topics müssen genau passen.
+
+Passen mehrere Bridges zum selben Netz, sperrt das Modul Geräte- und Gruppenschaltbefehle, Szenen und Namensänderungen. Geräte und Gruppen übernehmen in diesem Fall keine neuen Zustandsmeldungen. Prüfen Sie die MQTT-Verbindung und das Basistopic jeder Bridge. Installationen ohne Bridge bleiben nutzbar. Ohne Bestandslisten ist der Schutz vor einer Neubelegung von Namen eingeschränkt.
+
 Die Bridge merkt sich im Arbeitsspeicher bis zu 512 Gerätezuordnungen und deren Verfügbarkeit aus den bereits empfangenen MQTT-Meldungen. Die Funktion arbeitet auch über die nativen MQTT-Gateways. Sie benötigt kein zusätzliches Abonnement. Nach einer Trennung, einem Wechsel des Basistopics oder einem Neustart füllen neue Meldungen den Speicher wieder.
 
 `Z2M_GetCachedAvailability($bridgeID, $gatewayID, $baseTopic, $deviceTopic, $ieee)` liefert bei passender Zuordnung `online` oder `offline`. Bei fehlenden oder widersprüchlichen Daten liefert die Funktion eine leere Zeichenfolge.

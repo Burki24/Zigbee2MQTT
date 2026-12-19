@@ -289,18 +289,227 @@ final class MQTTCommandRoutingTest extends TestCase
         $this->assertSame($script, IPS_GetVariable($variable)['VariableCustomAction']);
     }
 
-    public function testForeignGatewayCannotChangeTheDestinationForTheSameBase(): void
+    public static function baseAliases(): iterable
+    {
+        yield 'trailing slash' => ['home/'];
+        yield 'leading slash' => ['/home'];
+        yield 'both ends' => ['//home///'];
+    }
+
+    #[DataProvider('baseAliases')]
+    public function testBaseAliasCannotBypassReassignedRecipients(string $base): void
+    {
+        $this->inventory([self::A => 'Desk'], [14 => 'Lights']);
+        $id = $this->instance(self::DEVICE, ['MQTTTopic' => 'Desk', 'IEEE' => self::A], $base);
+        $device = IPS\InstanceManager::getInstanceInterface($id);
+        $group = IPS\InstanceManager::getInstanceInterface($this->instance(self::GROUP, ['MQTTTopic' => 'Lights', 'GroupId' => 14], $base));
+        $this->inventory([self::B => 'Desk'], [15 => 'Lights']);
+        $this->client->publications = [];
+        $this->assertFalse(@$device->SendSetCommand(['state' => 'ON']));
+        $this->assertFalse(@$device->Command('right/set', '{"state":"ON"}'));
+        $this->assertFalse(@$device->CommandExt('Desk/get', '{"state":""}'));
+        $this->assertFalse(@$group->SendSetCommand(['state' => 'ON']));
+        $this->assertFalse(@$group->CommandExt('Lights/set', '{"state":"OFF"}'));
+        $this->assertSame('unavailable', $device->RequestSet(['state' => 'ON'], 250)['status']);
+        $this->assertSame('unavailable', $device->RequestGet(['state' => ''], 250)['status']);
+        $this->assertSame([], $this->topics());
+        $this->assertSame($base, IPS_GetProperty($id, 'MQTTBaseTopic'));
+    }
+
+    public function testBaseAliasPreservesRepliesQosAndExistingAutomation(): void
+    {
+        $this->inventory([self::A => 'Desk']);
+        $id = $this->instance(self::DEVICE, ['MQTTTopic' => 'Desk', 'IEEE' => self::A], 'home/');
+        $device = IPS\InstanceManager::getInstanceInterface($id);
+        $filter = '~' . $device->GetReceiveDataFilter() . '~';
+        foreach (['home/Desk', 'home/Desk/availability', 'home/Desk/response/set'] as $topic) {
+            $this->assertMatchesRegularExpression($filter, json_encode(['Topic' => $topic], JSON_UNESCAPED_SLASHES));
+        }
+        $this->receive($id, 'home/Desk', ['exposes' => [self::STATE], 'state' => 'OFF']);
+        $variable = @IPS_GetObjectIDByIdent('state', $id);
+        $this->assertIsInt($variable);
+        $action = IPS_CreateScript(0);
+        IPS_SetVariableCustomAction($variable, $action);
+        $this->answerAs($id, 'Desk');
+        $this->client->publications = [];
+        $this->assertSame('ok', $device->RequestSet(['state' => 'ON'], 250)['status']);
+        $this->assertSame(['home/Desk/request/get', 'home/Desk/request/set'], $this->topics());
+        $this->assertSame([1, 1], array_column($this->client->publications, 'QualityOfService'));
+        $before = $this->backdate($variable);
+        $this->receive($id, 'home//Desk', ['state' => 'ON']);
+        $this->receive($id, '/home/Desk', ['state' => 'ON']);
+        $this->inventory([self::B => 'Desk']);
+        $this->receive($id, 'home/Desk', ['state' => 'ON']);
+        $this->assertSame($before, IPS_GetVariable($variable));
+        $this->assertFalse(GetValue($variable));
+        $this->inventory([self::A => 'Desk']);
+        $this->receive($id, 'home/Desk', ['state' => 'ON']);
+        $this->assertTrue(GetValue($variable));
+        $this->assertSame($variable, IPS_GetObjectIDByIdent('state', $id));
+        $this->assertSame($action, IPS_GetVariable($variable)['VariableCustomAction']);
+        $this->report('state', ['state' => 'offline']);
+        $this->client->publications = [];
+        $this->assertSame('unavailable', $device->RequestSet(['state' => 'OFF'], 250)['status']);
+        $this->assertSame([], $this->topics());
+    }
+
+    public function testBaseAliasOnBridgeUsesThePublishedNetworkOnly(): void
+    {
+        IPS_DisconnectInstance($this->bridge);
+        IPS_SetProperty($this->bridge, 'MQTTBaseTopic', '/home/');
+        IPS_ApplyChanges($this->bridge);
+        IPS_ConnectInstance($this->bridge, $this->gateway);
+        $this->report('state', ['state' => 'online']);
+        $this->report('info', ['version' => '2.14.4']);
+        $this->inventory([self::A => 'Desk/request']);
+        $bridge = IPS\InstanceManager::getInstanceInterface($this->bridge);
+        $this->assertMatchesRegularExpression('~' . $bridge->GetReceiveDataFilter() . '~', '{"Topic":"home/bridge/devices"}');
+        $this->receive($this->bridge, 'home/Desk/request/availability', ['state' => 'online']);
+        $this->assertSame('online', $bridge->GetCachedAvailability($this->gateway, 'home/', 'Desk/request', self::A));
+        $this->assertSame('', $bridge->GetCachedAvailability($this->gateway, 'Home', 'Desk/request', self::A));
+        $this->receive($this->bridge, '/home//bridge/devices', []);
+        $this->receive($this->bridge, '/home//bridge/state', ['state' => 'offline']);
+        $device = IPS\InstanceManager::getInstanceInterface($this->target('Desk/request'));
+        $this->client->publications = [];
+        $this->assertSame('sent', $device->RequestGet(['state' => ''], 250)['status']);
+        $this->assertSame(['home/Desk/request/get'], $this->topics());
+        $this->inventory([self::B => 'Desk/request']);
+        $this->assertFalse(@$device->SendSetCommand(['state' => 'ON']));
+        $this->assertSame(['home/Desk/request/get'], $this->topics());
+        $this->assertSame('/home/', IPS_GetProperty($this->bridge, 'MQTTBaseTopic'));
+    }
+
+    public function testBaseAliasProtectsLocalBindingsForScenesAndExplicitCommands(): void
+    {
+        $this->instance(self::DEVICE, ['MQTTTopic' => 'Desk', 'IEEE' => self::A], '/home');
+        $this->instance(self::GROUP, ['MQTTTopic' => 'Lights', 'GroupId' => 14], 'home/');
+        $bridge = IPS\InstanceManager::getInstanceInterface($this->bridge);
+        $this->client->publications = [];
+        $this->assertFalse(@$bridge->CommandExt('bridge/request/group/add', '{"friendly_name":"Desk"}'));
+        $this->inventory([self::B => 'Desk'], [15 => 'Lights']);
+        $this->assertFalse(@$bridge->RecallScene('Desk', 1));
+        $this->assertFalse(@$bridge->CommandExt('Lights/set', '{"state":"ON"}'));
+        $this->assertSame([], $this->topics());
+    }
+
+    #[DataProvider('baseAliases')]
+    public function testBaseAliasRejectsAmbiguousBridgesUntilResolved(string $base): void
+    {
+        $this->inventory([self::A => 'Desk']);
+        $id = $this->target('Desk');
+        $device = IPS\InstanceManager::getInstanceInterface($id);
+        $this->receive($id, 'home/Desk', ['exposes' => [self::STATE], 'state' => 'OFF']);
+        $variable = IPS_GetObjectIDByIdent('state', $id);
+        $second = $this->instance(self::BRIDGE, base: $base);
+        $this->client->publications = [];
+        $this->assertFalse(@$device->Command('set', '{"state":"ON"}'));
+        $this->assertFalse(@$device->CommandExt('Desk/get', '{"state":""}'));
+        $bridge = IPS\InstanceManager::getInstanceInterface($this->bridge);
+        $this->assertFalse(@$bridge->RecallScene('Desk', 1));
+        $this->assertFalse(@$bridge->CommandExt('bridge/request/group/add', '{"friendly_name":"Other"}'));
+        $this->assertSame('unavailable', $device->RequestGet(['state' => ''], 250)['status']);
+        $this->receive($id, 'home/Desk', ['state' => 'ON']);
+        $this->assertFalse(GetValue($variable));
+        $this->assertSame([], $this->topics());
+        IPS_DisconnectInstance($second);
+        IPS_SetProperty($second, 'MQTTBaseTopic', 'Home');
+        IPS_ApplyChanges($second);
+        IPS_ConnectInstance($second, $this->gateway);
+        $this->client->publications = [];
+        $this->assertTrue($device->SendSetCommand(['state' => 'ON']));
+        $this->assertSame(['home/Desk/set'], $this->topics());
+    }
+
+    public function testBaseAliasConfiguratorKeepsTheOriginalInstances(): void
+    {
+        $device = $this->instance(self::DEVICE, ['MQTTTopic' => 'Desk', 'IEEE' => self::A], 'home/');
+        $group = $this->instance(self::GROUP, ['MQTTTopic' => 'Lights', 'GroupId' => 14], '/home');
+        $this->inventory([self::A => 'NewDesk', self::B => 'Desk'], [14 => 'NewLights', 15 => 'Lights']);
+        $config = IPS\InstanceManager::getInstanceInterface($this->instance(self::CONFIGURATOR, base: '//home/'));
+        $form = json_decode($config->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
+        $devices = array_column($form['actions'][0]['items'][0]['values'], 'instanceID', 'ieee_address');
+        $groups = array_column($form['actions'][1]['items'][0]['values'], 'instanceID', 'ID');
+        $this->assertSame($device, $devices[self::A] ?? null);
+        $this->assertSame($group, $groups[14] ?? null);
+        $this->assertSame(0, $devices[self::B] ?? null);
+        $this->assertSame(0, $groups[15] ?? null);
+        $this->assertSame('Desk', IPS_GetProperty($device, 'MQTTTopic'));
+        $this->assertSame('Lights', IPS_GetProperty($group, 'MQTTTopic'));
+    }
+
+    public function testBaseAliasAddedDuringProbeStopsTheActualWrite(): void
+    {
+        $this->inventory([self::A => 'Desk']);
+        $id = $this->target('Desk');
+        $this->client->publications = [];
+        $this->client->onTrackedPublish = function (string $reference, array $request) use ($id): void
+        {
+            $this->instance(self::BRIDGE, base: '/home/');
+            $this->receive($id, 'home/Desk/response/get', [
+                'transaction' => $request['transaction'], 'status' => 'ok', 'data' => []
+            ]);
+        };
+        $device = IPS\InstanceManager::getInstanceInterface($id);
+        $this->assertSame('unavailable', $device->RequestSet(['state' => 'ON'], 250)['status']);
+        $this->assertSame(['home/Desk/request/get'], $this->topics());
+    }
+
+    public function testBaseAliasPreservesNumericZeroAndRejectsAnEmptyBase(): void
+    {
+        $bridge = $this->instance(self::BRIDGE, base: '/0/');
+        $this->receive($bridge, '0/bridge/devices', [['friendly_name' => 'Desk', 'ieee_address' => self::B, 'type' => 'Router']]);
+        $id = $this->instance(self::DEVICE, ['MQTTTopic' => 'Desk', 'IEEE' => self::A], '0');
+        $device = IPS\InstanceManager::getInstanceInterface($id);
+        $empty = IPS\InstanceManager::getInstanceInterface($this->instance(self::DEVICE, ['MQTTTopic' => 'Desk', 'IEEE' => self::A], '///'));
+        $this->client->publications = [];
+        $this->assertFalse(@$device->SendSetCommand(['state' => 'ON']));
+        $this->assertFalse(@$empty->SendSetCommand(['state' => 'ON']));
+        $this->assertSame([], $this->topics());
+        $this->receive($bridge, '0/bridge/devices', [['friendly_name' => 'Desk', 'ieee_address' => self::A, 'type' => 'Router']]);
+        $this->receive($id, '0/Desk', ['exposes' => [self::STATE], 'state' => 'ON']);
+        $this->assertTrue(GetValue(IPS_GetObjectIDByIdent('state', $id)));
+        $this->assertTrue($device->SendSetCommand(['state' => 'OFF']));
+        $this->assertSame(['0/Desk/set'], $this->topics());
+    }
+
+    public function testBaseAliasKeepsInternalLevelsAndBridgeFreeInstallationsSeparate(): void
+    {
+        $other = $this->instance(self::BRIDGE, base: 'floor/home');
+        $this->receive($other, 'floor/home/bridge/devices', []);
+        $id = $this->instance(self::DEVICE, ['MQTTTopic' => 'Desk', 'IEEE' => self::A], '/floor//home/');
+        $device = IPS\InstanceManager::getInstanceInterface($id);
+        $this->client->publications = [];
+        $this->assertTrue($device->Command('right/set', '{"state":"ON"}'));
+        $this->assertSame(['floor//home/Desk/right/set'], $this->topics());
+        $bridge = $this->instance(self::BRIDGE, base: 'floor//home');
+        $this->receive($bridge, 'floor//home/bridge/devices', []);
+        $this->client->publications = [];
+        $this->assertFalse(@$device->SendSetCommand(['state' => 'ON']));
+        $this->assertSame([], $this->topics());
+    }
+
+    public static function gatewayBases(): iterable
+    {
+        yield 'same spelling' => ['home'];
+        yield 'same effective base' => ['/home/'];
+    }
+
+    #[DataProvider('gatewayBases')]
+    public function testForeignGatewayCannotChangeTheDestinationForTheSameBase(string $base): void
     {
         $this->inventory([self::B => 'Desk']);
         $other = IPS_CreateInstance(self::CLIENT);
         IPS_ApplyChanges($other);
         $bridge = $this->instance(self::BRIDGE, gateway: $other);
         $this->receive($bridge, 'home/bridge/devices', [['friendly_name' => 'Desk', 'ieee_address' => self::A, 'type' => 'Router']]);
-        $id = $this->instance(self::DEVICE, ['MQTTTopic' => 'Desk', 'IEEE' => self::A], gateway: $other);
+        $id = $this->instance(self::DEVICE, ['MQTTTopic' => 'Desk', 'IEEE' => self::A], $base, gateway: $other);
         $otherClient = IPS\InstanceManager::getInstanceInterface($other);
         $otherClient->publications = [];
         $this->client->publications = [];
         $this->assertTrue(IPS\InstanceManager::getInstanceInterface($id)->SendSetCommand(['state' => 'ON']));
+        $this->assertSame(['home/Desk/set'], array_column($otherClient->publications, 'Topic'));
+        $this->receive($bridge, 'home/bridge/devices', []);
+        $this->assertFalse(@IPS\InstanceManager::getInstanceInterface($id)->SendSetCommand(['state' => 'OFF']));
         $this->assertSame(['home/Desk/set'], array_column($otherClient->publications, 'Topic'));
         $this->assertSame([], $this->topics());
     }

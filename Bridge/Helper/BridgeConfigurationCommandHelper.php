@@ -220,7 +220,7 @@ trait BridgeConfigurationCommandHelper
         $reported = $this->ReadAttributeArray(self::ATTRIBUTE_REPORTED_MQTT_PROTOCOL);
         $version = $reported['version'] ?? null;
         return $gateway > 0 && ($reported['gateway'] ?? null) === $gateway
-            && ($reported['baseTopic'] ?? null) === $this->ReadPropertyString(self::MQTT_BASE_TOPIC)
+            && ($reported['baseTopic'] ?? null) === $this->MQTTBaseTopic()
             && \in_array($version, [3, 4, 5], true) ? $version : 0;
     }
 
@@ -233,8 +233,9 @@ trait BridgeConfigurationCommandHelper
     /** Flüchtiger Sitzungsnachweis für Geräteanfragen. Keine Freigabe aus gespeicherten Anzeigewerten. */
     public function GetMQTTCommandSession(int $GatewayID, string $BaseTopic): array
     {
+        $BaseTopic = trim($BaseTopic, '/');
         if ($GatewayID <= 0 || $this->GetBridgeMqttGatewayID() !== $GatewayID || $BaseTopic === ''
-            || $this->ReadPropertyString(self::MQTT_BASE_TOPIC) !== $BaseTopic || !$this->HasActiveParent()) {
+            || $this->MQTTBaseTopic() !== $BaseTopic || !$this->HasActiveParent()) {
             return [];
         }
         $session = $this->ReadCommandSession($GatewayID, $BaseTopic);
@@ -320,7 +321,7 @@ trait BridgeConfigurationCommandHelper
             return;
         }
         try {
-            $session = $this->ReadCommandSession($this->GetBridgeMqttGatewayID(), $this->ReadPropertyString(self::MQTT_BASE_TOPIC));
+            $session = $this->ReadCommandSession($this->GetBridgeMqttGatewayID(), $this->MQTTBaseTopic());
             if ($topic === 'info') {
                 if ($value !== '' && $session['version'] === $value) {
                     return;
@@ -397,7 +398,7 @@ trait BridgeConfigurationCommandHelper
         $current = $this->GetBridgeMqttGatewayID();
         $reported = $this->ReadAttributeArray(self::ATTRIBUTE_REPORTED_MQTT_PROTOCOL);
         if ($reported !== [] && (($reported['gateway'] ?? null) !== $current
-            || ($reported['baseTopic'] ?? null) !== $this->ReadPropertyString(self::MQTT_BASE_TOPIC))) {
+            || ($reported['baseTopic'] ?? null) !== $this->MQTTBaseTopic())) {
             $this->WriteAttributeArray(self::ATTRIBUTE_REPORTED_MQTT_PROTOCOL, []);
         }
         if ($previous > 0 && $previous !== $current) {

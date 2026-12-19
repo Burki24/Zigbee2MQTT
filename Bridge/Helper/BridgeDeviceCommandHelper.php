@@ -251,7 +251,7 @@ trait BridgeDeviceCommandHelper
     private function NetworkSource(): array
     {
         return [
-            'base_topic' => $this->ReadPropertyString(self::MQTT_BASE_TOPIC),
+            'base_topic' => $this->MQTTBaseTopic(),
             'connection' => IPS_InstanceExists($this->InstanceID) ? IPS_GetInstance($this->InstanceID)['ConnectionID'] : 0,
             'received'   => time()
         ];

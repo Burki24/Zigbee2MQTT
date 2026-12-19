@@ -295,6 +295,8 @@ Maintenance blocks deletion of protected variables even through older scan resul
 
 `Z2M_WriteValue*` addresses the module action, bypassing a variable's custom action; its Boolean return is not a device acknowledgement. `Command`/`CommandExt` require valid JSON objects or arrays, not scalar values. For `CommandExt(12345, 'Room/Lamp/get', '{"state":""}')`, the final topic is `{BaseTopic}/Room/Lamp/get`.
 
+**Multiple Bridges.** Check the [MQTT network assignment](../Bridge/README.en.md). On the same gateway, `home` and `home/` count as the same base topic. If several Bridges match, the module blocks switching commands and ignores new state reports.
+
 **After a rename.** The module checks the configured topic and IEEE address against the last known Bridge lists. It stops sending if the device is missing from an available device list or the topic now belongs to a different target. Reports from a replacement leave existing variables untouched. Verify the IEEE address and update the topic on the existing instance. Without a device list or configured IEEE address, ownership changes may go undetected.
 
 A relative command such as `right/set` can address an endpoint on the configured device. The module rejects it if the full path names a different device or group. You can still use `Z2M_CommandExt` to explicitly address another recipient. For confirmed requests using an IEEE topic, the module matches the reply to the current friendly name while preserving the outgoing topic.

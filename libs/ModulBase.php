@@ -559,10 +559,10 @@ abstract class ModulBase extends \IPSModuleStrict
         //Never delete this line!
         parent::ApplyChanges();
 
-        $BaseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
+        $BaseTopic = $this->MQTTBaseTopic();
         $MQTTTopic = $this->ReadPropertyString(self::MQTT_TOPIC);
         $this->TraceHelperCall('MQTTHelper', 'ClearTransactionData', fn (): mixed => $this->ClearTransactionData());
-        if (empty($BaseTopic) || $MQTTTopic === '') {
+        if ($BaseTopic === '' || $MQTTTopic === '') {
             $this->SetStatus(IS_INACTIVE);
             $this->SetReceiveDataFilter('NOTHING_TO_RECEIVE'); //block all
             $this->SetVisualizationType(0);
@@ -1165,7 +1165,7 @@ abstract class ModulBase extends \IPSModuleStrict
         }
         // Vor der potenziell langsamen Empfängerprüfung einreihen. Antworten auf
         // Folgeanfragen aus einer Automation müssen sofort verarbeitet werden.
-        $state = $this->ReadPropertyString(self::MQTT_BASE_TOPIC) . '/' . $this->ReadPropertyString(self::MQTT_TOPIC);
+        $state = $this->MQTTBaseTopic() . '/' . $this->ReadPropertyString(self::MQTT_TOPIC);
         if ($frame['Topic'] === $state || $frame['Topic'] === $state . '/' . self::AVAILABILITY_TOPIC) {
             $this->RunOrderedMQTTReport($frame, $received);
             return '';

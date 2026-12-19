@@ -17,7 +17,7 @@ trait BridgeAvailabilityHelper
         }
         try {
             $source = $this->NetworkSource();
-            if ($source['base_topic'] !== $BaseTopic || $source['connection'] !== $GatewayID) {
+            if ($source['base_topic'] !== trim($BaseTopic, '/') || $source['connection'] !== $GatewayID) {
                 return '';
             }
             $cache = $this->ReadAvailabilityCache($source);

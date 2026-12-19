@@ -430,7 +430,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
     {
         return [
             IPS_GetInstance($this->InstanceID)['ConnectionID'],
-            $this->ReadPropertyString(self::MQTT_BASE_TOPIC),
+            $this->MQTTBaseTopic(),
             $this->ReadPropertyString(self::MQTT_TOPIC),
             strtolower($this->ReadPropertyString('IEEE'))
         ];

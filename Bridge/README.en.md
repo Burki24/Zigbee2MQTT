@@ -29,6 +29,10 @@ Create **Zigbee2MQTT Bridge** as a separate instance in the Symcon object tree. 
 
 The Bridge recognizes the MQTT 5 Client from MQTT5Klient and the original Mosquitto package. Existing connections are preserved. Previously saved QoS and expiry settings also apply to the standalone client.
 
+**Matching an MQTT network.** Use one Bridge per MQTT gateway and base topic. The module ignores leading and trailing slashes in the configured base topic when sending, receiving and checking recipients. For example, `home`, `/home` and `home/` all use `home/Lamp/set`. Saved settings stay unchanged. Letter case and internal slashes remain significant. Incoming MQTT topics must match exactly.
+
+If several Bridges match the same network, the module blocks device and group switching commands, scenes and name changes. Devices and groups ignore new state reports until the assignment is unique. Check each Bridge’s MQTT connection and base topic. Installations without a Bridge remain usable. Without inventory lists, protection against reassigned names is limited.
+
 The Bridge keeps up to 512 device mappings and their availability in memory using messages already received through the gateway. This also works with native MQTT gateways. No additional subscription is required. After a disconnect, a base topic change or a restart, incoming messages repopulate the cache.
 
 `Z2M_GetCachedAvailability($bridgeID, $gatewayID, $baseTopic, $deviceTopic, $ieee)` returns `online` or `offline` for a matching device. Missing or conflicting data returns an empty string.

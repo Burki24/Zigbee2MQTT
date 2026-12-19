@@ -400,14 +400,14 @@ class Zigbee2MQTTGroup extends \Zigbee2MQTT\ModulBase
      */
     private function LoadGroupMemberDevicesFromInstances(): array
     {
-        $baseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
+        $baseTopic = $this->MQTTBaseTopic();
         if ($baseTopic === '') {
             return [];
         }
 
         $devices = [];
         foreach (IPS_GetInstanceListByModuleID(self::GUID_MODULE_DEVICE) as $instanceID) {
-            if (@IPS_GetProperty($instanceID, self::MQTT_BASE_TOPIC) !== $baseTopic) {
+            if ($this->MQTTBaseTopic($instanceID) !== $baseTopic) {
                 continue;
             }
             if (!$this->IsInstanceConnectedToSameSplitter($instanceID)) {
@@ -1642,7 +1642,7 @@ class Zigbee2MQTTGroup extends \Zigbee2MQTT\ModulBase
             return;
         }
 
-        $baseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
+        $baseTopic = $this->MQTTBaseTopic();
         $mqttTopic = $this->ReadPropertyString(self::MQTT_TOPIC);
         if ($baseTopic === '' || $mqttTopic === '') {
             return;

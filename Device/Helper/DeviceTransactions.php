@@ -126,7 +126,7 @@ trait DeviceTransactions
 
     private function ReadDeviceTransactionScope(): ?array
     {
-        $base = trim($this->ReadPropertyString(self::MQTT_BASE_TOPIC), '/');
+        $base = $this->MQTTBaseTopic();
         $device = trim($this->ReadPropertyString(self::MQTT_TOPIC), '/');
         if ($base === '' || $device === '') {
             return null;

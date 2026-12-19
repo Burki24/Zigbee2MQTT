@@ -19,7 +19,7 @@ trait PayloadProcessingHelper
     {
         return [
             IPS_GetInstance($this->InstanceID)['ConnectionID'],
-            $this->ReadPropertyString(self::MQTT_BASE_TOPIC),
+            $this->MQTTBaseTopic(),
             $this->ReadPropertyString(self::MQTT_TOPIC)
         ];
     }
@@ -143,10 +143,10 @@ trait PayloadProcessingHelper
      */
     private function validateAndParseMessage(string|array $messageData, bool &$retained = false, ?string &$rawPayload = null): array
     {
-        $baseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
+        $baseTopic = $this->MQTTBaseTopic();
         $mqttTopic = $this->ReadPropertyString(self::MQTT_TOPIC);
 
-        if (empty($baseTopic) || $mqttTopic === '') {
+        if ($baseTopic === '' || $mqttTopic === '') {
             $this->SendDebug(__FUNCTION__, 'BaseTopic oder MQTTTopic ist leer', 0);
             return [false, false];
         }

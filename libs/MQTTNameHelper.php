@@ -24,7 +24,7 @@ trait MQTTNameHelper
                 return true;
             }
             // Auch ein nochmals im freien Topic enthaltenes Basistopic trifft den Z2M-Parser.
-            $prefix = trim($this->ReadPropertyString(self::MQTT_BASE_TOPIC), '/') . '/' . $prefix;
+            $prefix = $this->MQTTBaseTopic() . '/' . $prefix;
             $offset = strpos($topic, $prefix);
             if ($offset === false) {
                 return true;
@@ -146,7 +146,11 @@ trait MQTTNameHelper
     {
         $sourceMatches = 0;
         $replacingNeighbor = false;
-        foreach ($this->MQTTNameInventory() as [$isDevice, $id, $existing]) {
+        $snapshot = $this->ReadMQTTInventory();
+        if ($snapshot === null) {
+            return true;
+        }
+        foreach ($this->MQTTNameInventory($snapshot) as [$isDevice, $id, $existing]) {
             if (\in_array($existing, $names, true) || \in_array($id, $names, true)) {
                 return true;
             }
@@ -171,7 +175,10 @@ trait MQTTNameHelper
         if (!isset($this->InstanceID) || !IPS_InstanceExists($this->InstanceID)) {
             return [];
         }
-        $bridge = $this instanceof \Zigbee2MQTTBridge ? $this->InstanceID : $this->FindMatchingBridgeInstanceID();
+        $bridge = $this->ResolveMQTTBridge();
+        if ($bridge === null) {
+            return null;
+        }
         if ($bridge !== false) {
             try {
                 $json = $bridge === $this->InstanceID ? $this->GetConfiguratorSnapshot() : \Z2M_GetConfiguratorSnapshot($bridge);
@@ -186,9 +193,8 @@ trait MQTTNameHelper
     }
 
     /** Bei fehlender Liste nur lokale Instanzen desselben Netzes berücksichtigen. */
-    private function MQTTNameInventory(): iterable
+    private function MQTTNameInventory(array $snapshot): iterable
     {
-        $snapshot = $this->ReadMQTTInventory();
         foreach (['devices' => self::GUID_MODULE_DEVICE, 'groups' => self::GUID_MODULE_GROUP] as $kind => $module) {
             $device = $kind === 'devices';
             if (\is_array($snapshot[$kind]['list'] ?? null)) {
@@ -208,11 +214,11 @@ trait MQTTNameHelper
             return;
         }
         $connection = IPS_GetInstance($this->InstanceID)['ConnectionID'];
-        $base = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
+        $base = $this->MQTTBaseTopic();
         $device = $module === self::GUID_MODULE_DEVICE;
         foreach (IPS_GetInstanceListByModuleID($module) as $instance) {
             if (!IPS_InstanceExists($instance) || IPS_GetInstance($instance)['ConnectionID'] !== $connection
-                || @IPS_GetProperty($instance, self::MQTT_BASE_TOPIC) !== $base) {
+                || $this->MQTTBaseTopic($instance) !== $base) {
                 continue;
             }
             $id = @IPS_GetProperty($instance, $device ? 'IEEE' : 'GroupId');

@@ -474,7 +474,7 @@ trait DeviceFormHelper
         }
 
         $gatewayID = IPS_GetInstance($bridgeID)['ConnectionID'];
-        $baseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
+        $baseTopic = $this->MQTTBaseTopic();
         return $this->formNetworkDevices[$bridgeID][$gatewayID][$baseTopic] ??= $this->FetchBridgeNetworkDevices($bridgeID);
     }
 
@@ -2050,7 +2050,7 @@ trait DeviceFormHelper
      */
     private function LoadBindingTargetDevicesFromInstances(): array
     {
-        $baseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
+        $baseTopic = $this->MQTTBaseTopic();
         if ($baseTopic === '') {
             return [];
         }
@@ -2058,7 +2058,7 @@ trait DeviceFormHelper
         $targets = [];
         foreach (IPS_GetInstanceListByModuleID(self::GUID_MODULE_DEVICE) as $instanceID) {
             if ($instanceID === $this->InstanceID
-                || @IPS_GetProperty($instanceID, self::MQTT_BASE_TOPIC) !== $baseTopic
+                || $this->MQTTBaseTopic($instanceID) !== $baseTopic
                 || !$this->IsInstanceConnectedToSameSplitter($instanceID)
             ) {
                 continue;
@@ -2083,14 +2083,14 @@ trait DeviceFormHelper
      */
     private function LoadBindingTargetGroupsFromInstances(): array
     {
-        $baseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
+        $baseTopic = $this->MQTTBaseTopic();
         if ($baseTopic === '') {
             return [];
         }
 
         $targets = [];
         foreach (IPS_GetInstanceListByModuleID(self::GUID_MODULE_GROUP) as $instanceID) {
-            if (@IPS_GetProperty($instanceID, self::MQTT_BASE_TOPIC) !== $baseTopic
+            if ($this->MQTTBaseTopic($instanceID) !== $baseTopic
                 || !$this->IsInstanceConnectedToSameSplitter($instanceID)
             ) {
                 continue;

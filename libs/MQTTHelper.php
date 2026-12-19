@@ -103,7 +103,7 @@ trait SendData
                 return false;
             }
             $gateway = IPS_GetInstance($this->InstanceID)['ConnectionID'];
-            $base = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
+            $base = $this->MQTTBaseTopic();
             return $bridge === $this->InstanceID
                 ? $this->UsesLegacyCommandTopics($gateway, $base)
                 : \Z2M_UsesLegacyCommandTopics($bridge, $gateway, $base) === true;
@@ -215,20 +215,18 @@ trait SendData
         return true;
     }
 
-    /**
-     * Findet die Bridge zum gleichen MQTT-Basistopic und Splitter.
-     */
+    /** Nur die Konfiguration wie beim Versand behandeln. Empfangene Topics bleiben exakt. */
+    protected function MQTTBaseTopic(?int $instanceID = null): string
+    {
+        $base = $instanceID === null
+            ? $this->ReadPropertyString(self::MQTT_BASE_TOPIC)
+            : @IPS_GetProperty($instanceID, self::MQTT_BASE_TOPIC);
+        return \is_string($base) ? trim($base, '/') : '';
+    }
+
     protected function FindMatchingBridgeInstanceID(): int|false
     {
-        $splitterID = IPS_InstanceExists($this->InstanceID) ? IPS_GetInstance($this->InstanceID)['ConnectionID'] : 0;
-        $baseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
-        foreach (IPS_GetInstanceListByModuleID(self::GUID_MODULE_BRIDGE) as $bridgeID) {
-            if (IPS_InstanceExists($bridgeID) && IPS_GetInstance($bridgeID)['ConnectionID'] === $splitterID
-                && @IPS_GetProperty($bridgeID, self::MQTT_BASE_TOPIC) === $baseTopic) {
-                return $bridgeID;
-            }
-        }
-        return false;
+        return $this->ResolveMQTTBridge() ?? false;
     }
 
     protected function GetMqtt5GatewayID(): int
@@ -297,6 +295,27 @@ trait SendData
         } finally {
             $this->unlock('TransactionData');
         }
+    }
+
+    /** false lässt Altinstallationen ohne Bridge zu. null sperrt mehrdeutige Zuordnungen. */
+    private function ResolveMQTTBridge(): int|false|null
+    {
+        $splitterID = IPS_InstanceExists($this->InstanceID) ? IPS_GetInstance($this->InstanceID)['ConnectionID'] : 0;
+        $baseTopic = $this->MQTTBaseTopic();
+        if ($baseTopic === '') {
+            return false;
+        }
+        $match = false;
+        foreach (IPS_GetInstanceListByModuleID(self::GUID_MODULE_BRIDGE) as $bridgeID) {
+            if (IPS_InstanceExists($bridgeID) && IPS_GetInstance($bridgeID)['ConnectionID'] === $splitterID
+                && $this->MQTTBaseTopic($bridgeID) === $baseTopic) {
+                if ($match !== false) {
+                    return null;
+                }
+                $match = $bridgeID;
+            }
+        }
+        return $match;
     }
 
     /** Nur ID-lose Bridge- und Extension-Antworten dürfen über das Topic zugeordnet werden. */
@@ -409,7 +428,7 @@ trait SendData
     private function BuildConfiguredMQTTTopic(string $Property, string $Suffix = ''): ?string
     {
         $configuredTopic = $this->ExecuteWithAvailableInstanceInterface(
-            fn (): string => $this->ReadPropertyString($Property),
+            fn (): string => $Property === self::MQTT_BASE_TOPIC ? $this->MQTTBaseTopic() : $this->ReadPropertyString($Property),
             null
         );
         if (!\is_string($configuredTopic) || trim($configuredTopic, '/') === '') {
@@ -978,7 +997,7 @@ trait SendData
         if (!isset($this->InstanceID) || !IPS_InstanceExists($this->InstanceID)) {
             return [];
         }
-        return [IPS_GetInstance($this->InstanceID)['ConnectionID'], $this->ReadPropertyString(self::MQTT_BASE_TOPIC)];
+        return [IPS_GetInstance($this->InstanceID)['ConnectionID'], $this->MQTTBaseTopic()];
     }
 
     /** Unter dem Transaktionslock nur unmittelbare Folgeanfragen auf demselben Antworttopic schützen. */
