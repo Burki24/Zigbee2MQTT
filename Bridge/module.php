@@ -803,26 +803,21 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
                 }
                 break;
             case 'response': //response from request
-                if ($ReceiveTopic === $BaseTopic . '/bridge/response/health_check' && \is_array($Payload)) {
-                    $this->ReceiveWatchdogHealthResponse($Payload);
-                }
-                if (isset($Payload['transaction']) && $this->TraceHelperCall(
-                    'MQTTHelper',
-                    'UpdateTransaction',
-                    fn (): mixed => $this->UpdateTransaction($Payload),
-                    'Topic=response'
-                )) {
+                if (!empty($Buffer['Retain']) || !\is_array($Payload)) {
                     break;
                 }
-                if (\is_array($Payload) && $this->TraceHelperCall(
+                if ($ReceiveTopic === $BaseTopic . '/bridge/response/health_check') {
+                    $this->ReceiveWatchdogHealthResponse($Payload);
+                }
+                if ($this->TraceHelperCall(
                     'MQTTHelper',
-                    'UpdateTransactionByResponseTopic',
-                    fn (): mixed => $this->UpdateTransactionByResponseTopic('/bridge/response/' . implode('/', $Topics), $Payload),
+                    'MatchMQTTResponse',
+                    fn (): mixed => $this->MatchMQTTResponse(substr($ReceiveTopic, \strlen($BaseTopic)), $Payload),
                     'Response=' . implode('/', $Topics)
                 )) {
                     break;
                 }
-                if (\is_array($Payload) && $this->TraceHelperCall(
+                if ($this->TraceHelperCall(
                     'BridgeOTAFormHelper',
                     'HandleOTAUpdateResponse',
                     fn (): mixed => $this->HandleOTAUpdateResponse($Payload, $Topics),
@@ -830,10 +825,8 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
                 )) {
                     break;
                 }
-                if (is_array($Topics) && isset($Topics[0])) {
-                    if ($Topics[0] == 'networkmap' && \is_array($Payload)) {
-                        $this->StoreNetworkMapResponse($Payload);
-                    }
+                if (($Topics[0] ?? null) === 'networkmap') {
+                    $this->StoreNetworkMapResponse($Payload);
                 }
                 break;
             case 'state':

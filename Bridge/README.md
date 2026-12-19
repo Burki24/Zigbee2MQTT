@@ -98,6 +98,10 @@ Mit **Ablaufzeit für MQTT-Befehle (0 = aus)** können Sie für dieselben ausgeh
 
 Bei QoS 1 oder 2 und einem MQTT 5 Client mit auftragsbezogenen Bestätigungen meldet Symcon eine Broker-Ablehnung mit MQTT-Reason-Code sofort für die betroffene Anfrage. Hat der Broker die Nachricht angenommen, zeigt ein späterer Antwort-Timeout dies an. Dieses Verhalten gilt für Anfragen, bei denen das Modul auf eine Zigbee2MQTT-Antwort wartet. Zigbee2MQTT ordnet diese Antwort weiterhin über `transaction` zu.
 
+Die erste gültige Antwort mit passender Transaktions-ID auf dem erwarteten Antworttopic derselben Verbindung und desselben Basistopics zählt. Antworten mit Retain-Flag und spätere Korrekturen desselben Ergebnisses werden ignoriert.
+
+Für ältere Versionen akzeptiert das Modul Antworten der Bridge und der Symcon Extension ohne `transaction`, wenn genau eine passende Anfrage offen ist. Nach einem Timeout erfordern neue Anfragen auf demselben Antworttopic für fünf Sekunden eine ID. Andere Topics bleiben verfügbar. Nach Ablauf der Frist lassen sich verspätete Antworten ohne ID nicht sicher von neuen unterscheiden.
+
 Das Formular zeigt die Zigbee2MQTT-Version sowie die installierte und die mitgelieferte Symcon-Extension-Version. Eine separate Statuszeile berücksichtigt den zuletzt gemeldeten Z2M-Zustand und die aktuelle MQTT-Verbindung. Sie aktualisiert sich auch im geöffneten Formular bei Verbindungsabbruch und Wiederverbindung und zeigt „Online“ beziehungsweise „Offline“ und weist bei Offline-Status auf den zuletzt gemeldeten Versionsstand hin. Verbindungswechsel verändern die Versionszeile nicht. Die Prüfung berücksichtigt die mitgelieferte Datei auch direkt nach einem Modulupdate. Installation und Update der Extension werden ausschließlich durch den Anwender über **Symcon Erweiterung installieren oder updaten** gestartet.
 
 Die Zeile darunter zeigt das MQTT-Protokoll des Symcon-Gateways und das von Zigbee2MQTT über `bridge/info` gemeldete Protokoll getrennt an. Bei einer unterbrochenen Verbindung wird die Zigbee2MQTT-Angabe als „zuletzt gemeldet“ gekennzeichnet. Nach einem Wechsel des Gateways oder Basistopics wartet die Anzeige auf einen Bericht für die neue Verbindung.
@@ -580,6 +584,8 @@ bool Z2M_BindWithOptions(int $InstanzID, string $SourceDevice, string $TargetDev
 ```
 
 Erstellt ein Binding mit optionaler Cluster-Auswahl. `ClustersJSON` kann ein JSON-Array wie `["genOnOff"]` oder eine kommaseparierte Liste sein. Die optionalen Endpoint-Parameter akzeptieren jeweils eine ID oder einen Namen.
+
+Bei Bindings und Unbindings bedeutet `true`, dass Zigbee2MQTT den Auftrag angenommen hat. Einzelne Cluster können trotzdem fehlgeschlagen sein. Zigbee2MQTT führt sie in der MQTT-Antwort unter `data.failed` auf. Die Skriptfunktionen liefern weiterhin einen booleschen Wert.
 
 ---
 

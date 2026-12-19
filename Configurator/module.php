@@ -190,7 +190,7 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
      * @uses IPSModule::GetStatus()
      * @uses IPSModule::SendDebug()
      * @uses IPSModule::ReadPropertyString()
-     * @uses Zigbee2MQTTConfigurator::UpdateTransaction()
+     * @uses Zigbee2MQTTConfigurator::MatchMQTTResponse()
      * @uses json_decode()
      * @uses Zigbee2MQTTConfigurator::DecodePayload()
      * @uses empty()
@@ -496,18 +496,15 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
         }
         $ReceiveTopic = $Buffer['Topic'];
         $this->SendDebug('MQTT FullTopic', $ReceiveTopic, 0);
-        if (!$this->IsExpectedResponseTopic($ReceiveTopic, $BaseTopic)) {
+        if (!empty($Buffer['Retain']) || !$this->IsExpectedResponseTopic($ReceiveTopic, $BaseTopic)) {
             return '';
         }
         $this->SendDebug('MQTT Topic', $ReceiveTopic, 0);
         $payloadJson = self::DecodePayload($Buffer['Payload']);
         $this->SendLimitedDebug('MQTT Payload', $payloadJson, 0);
         $Payload = json_decode($payloadJson, true);
-        if (isset($Payload['transaction']) && $this->UpdateTransaction($Payload)) {
-            return '';
-        }
         if (\is_array($Payload)) {
-            $this->UpdateTransactionByResponseTopic(substr($ReceiveTopic, \strlen($BaseTopic)), $Payload);
+            $this->MatchMQTTResponse(substr($ReceiveTopic, \strlen($BaseTopic)), $Payload);
         }
         return '';
     }

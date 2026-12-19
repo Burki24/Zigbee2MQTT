@@ -222,6 +222,42 @@ final class MQTTTransactionResponseTest extends TestCase
         $this->assertNoPending($this->device);
     }
 
+    public function testMalformedProbeIsNotSilentAndDoesNotDisableTheNextProbe(): void
+    {
+        $this->client->onTrackedPublish = function (string $reference, array $request): void
+        {
+            $this->receive($this->device, 'home/Desk/response/get', $request + ['status' => 'sent', 'data' => []]);
+        };
+        $result = @$this->device->RequestSet(['state' => 'TOGGLE'], 500);
+        $this->assertSame([self::PROBE], $this->topics());
+        $this->assertSame('unavailable', $result['status']);
+        $this->afterProbe(function (int $id): void
+        {
+            $this->receive($this->device, self::REPLY, ['transaction' => $id] + self::OK);
+        });
+        $this->assertSame('ok', $this->device->RequestSet(['state' => 'OFF'], 500)['status']);
+        $this->assertSame([self::PROBE, self::PROBE, self::WRITE], $this->topics());
+        $this->assertNoPending($this->device);
+    }
+
+    public function testPartialFailureDuringBrokerPollSurvivesDeadlineAndAnotherBufferRead(): void
+    {
+        $error = ['error_details' => ['brightness' => 'Unsupported']] + self::ERROR;
+        $this->afterProbe(function (int $id) use ($error): void
+        {
+            $this->client->onConfirmationRead = function () use ($id, $error): void
+            {
+                $this->receive($this->device, self::REPLY, ['transaction' => $id] + $error);
+                $remaining = $this->device->Multi_TransactionData[$id]['__meta']['expiresAt'] - microtime(true);
+                usleep((int) (max(0, $remaining) * 1000000) + 10000);
+                $this->receive($this->device, self::REPLY, ['transaction' => $id] + self::OK);
+            };
+        });
+        $this->assertEquals($error, $this->device->RequestSet(['state' => 'ON', 'brightness' => 80], 200));
+        $this->assertSame([self::PROBE, self::WRITE], $this->topics());
+        $this->assertNoPending($this->device);
+    }
+
     public function testLocalRejectionBeforeThePublisherIsCalledIsNotAnUnansweredWrite(): void
     {
         $this->client->onTrackedPublish = function (string $reference, array $request): void
@@ -340,6 +376,35 @@ final class MQTTTransactionResponseTest extends TestCase
         };
         $this->assertTrue($this->bridge->HealthCheck());
         $this->assertNoPending($this->bridge);
+    }
+
+    public function testBridgeRequiresTheExactResponsePathAndCanonicalId(): void
+    {
+        $this->client->onTrackedPublish = function (string $reference, array $request): void
+        {
+            $id = $request['transaction'];
+            $this->receive($this->bridge, self::OPTIONS . '/', self::OK);
+            $this->receive($this->bridge, self::OPTIONS, ['transaction' => null] + self::OK);
+            $this->receive($this->bridge, self::OPTIONS, ['transaction' => '0' . $id] + self::OK);
+            $this->receive($this->bridge, self::OPTIONS, ['transaction' => $id, 'status' => 'ok', 'error' => 'Invalid']);
+            $this->receive($this->bridge, self::OPTIONS, ['transaction' => (string) $id] + self::ERROR);
+        };
+        $this->assertEquals(self::ERROR, $this->send($this->bridge, '/bridge/request/options'));
+        $this->assertNoPending($this->bridge);
+    }
+
+    public function testExtensionRejectsWrongOperationAndKeepsFirstMatchingReply(): void
+    {
+        $this->client->onTrackedPublish = function (string $reference, array $request): void
+        {
+            $token = ['transaction' => $request['transaction']];
+            $topic = 'home/SymconExtension/response/getDeviceInfo/Desk';
+            $this->receive($this->device, self::LISTS . 'getGroups', $token + ['list' => []]);
+            $this->receive($this->device, $topic, $token + ['friendly_name' => 'Desk']);
+            $this->receive($this->device, $topic, $token + ['friendly_name' => 'Other']);
+        };
+        $this->assertSame(['friendly_name' => 'Desk'], $this->send($this->device, '/SymconExtension/request/getDeviceInfo/Desk'));
+        $this->assertNoPending($this->device);
     }
 
     public static function bindingOperations(): iterable

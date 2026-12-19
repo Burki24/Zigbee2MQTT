@@ -49,6 +49,10 @@ Use **MQTT command expiry (0 = off)** to set a lifetime in seconds for those out
 
 With QoS 1 or 2 and an MQTT 5 Client that supports per-publication confirmations, Symcon immediately reports a rejection and its MQTT reason code for the affected request. If the broker accepted the message, a subsequent response timeout reports that outcome. This applies to requests that wait for a Zigbee2MQTT response. Zigbee2MQTT still identifies the response with `transaction`.
 
+The first valid reply must match the transaction ID, response topic, connection and base topic. Retained replies and subsequent replies for the same transaction are ignored.
+
+For compatibility with older versions, the module accepts Bridge and Symcon Extension replies without `transaction` when exactly one matching request is pending. Requests started on the same response topic within five seconds of a timeout require an ID. Other topics remain available. Once the interval ends, late replies without an ID cannot be reliably distinguished from new replies.
+
 The version line retains the last reported Zigbee2MQTT version. A separate Online/Offline line considers both the reported Zigbee2MQTT status and current MQTT connection, updates while the form is open and marks offline version information as last reported data. Reconnecting does not clear version information.
 
 The line below shows the Symcon gateway's MQTT protocol and the protocol reported by Zigbee2MQTT through `bridge/info` separately. If the connection is offline, the Zigbee2MQTT value is marked as last reported. After changing the gateway or base topic, the form waits for Zigbee2MQTT to report its protocol for the new connection.
@@ -397,6 +401,8 @@ bool Z2M_BindWithOptions(int $InstanceID, string $SourceDevice, string $TargetDe
 ```
 
 Binds the source to the target with optional clusters. `ClustersJSON` accepts a JSON array such as `["genOnOff"]` or a comma-separated list. Each optional endpoint parameter accepts an ID or a name.
+
+For binding and unbinding, `true` means that Zigbee2MQTT accepted the request. Individual clusters may still have failed. Zigbee2MQTT lists these clusters in `data.failed` in the MQTT reply. The script functions continue to return a boolean.
 
 ### Z2M_Unbind
 

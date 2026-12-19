@@ -303,7 +303,11 @@ For a device called `Room/request`, the request functions and `Z2M_Command` with
 
 Only when the matching Bridge is online and reports a stable version up to and including 2.14.4 does the module use classic delivery directly for this suffix. This also applies to raw topics such as `Room/request/set` in `Z2M_CommandExt`. Both request functions return `invalid` before probing [names containing /get or /set segments](../Configurator/README.en.md#configuration-and-everyday-use).
 
-`Z2M_RequestSet` and `Z2M_RequestGet` use `request/set` and `request/get` after probing the device topic with an empty read. The result has status `ok` for confirmed processing or `error` for an upstream error, with `error_details` when Zigbee2MQTT reports errors per property. Device values arrive on the state topic. Older versions and commands using the actual converter property `transaction` use `/set` or `/get` and return `sent` on handoff. A missing reply after a transaction command was sent returns `unconfirmed` without resending the command. An invalid request returns `invalid`. A missing connection or failed legacy handoff returns `unavailable`. `Z2M_Command` also accepts `request/set` and `request/get`, returning `true` for `ok` or `sent`.
+`Z2M_RequestSet` and `Z2M_RequestGet` use `request/set` and `request/get` after probing the device topic with an empty read. The result has status `ok` for confirmed processing or `error` for an upstream error. Partial failures preserve all reported `error_details` per property. Device values arrive on the state topic. `Z2M_Command` also accepts `request/set` and `request/get`, returning `true` for `ok` or `sent`.
+
+If the probe receives no reply and the destination is unambiguous, the module can send one classic command via `/set` or `/get`. Commands using the actual converter property `transaction` also use these topics. A successful handoff returns `sent`.
+
+A rejected probe, a matching probe reply with an invalid status or a failure before handoff returns `unavailable`. An invalid request returns `invalid`. A missing valid response after a transaction command was sent returns `unconfirmed`. Check the device state before repeating a command. The module never retries a command or individual properties automatically.
 
 ```php
 RequestAction(12345, true);              // Switch variable ID

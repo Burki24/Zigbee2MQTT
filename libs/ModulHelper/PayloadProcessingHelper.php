@@ -209,25 +209,14 @@ trait PayloadProcessingHelper
      *
      * @return bool `true`, wenn das Topic zur Symcon-Erweiterung gehört.
      */
-    private function handleSymconExtensionResponses(array $topics, array $payload): bool
+    private function handleSymconExtensionResponses(array $topics, array $payload, bool $retained): bool
     {
         $mqttTopic = $this->ReadPropertyString(self::MQTT_TOPIC);
         $fullTopic = '/' . implode('/', $topics);
-        if ($fullTopic === self::SYMCON_EXTENSION_RESPONSE . static::$ExtensionTopic . $mqttTopic) {
-            if (isset($payload['transaction']) && $this->UpdateTransaction($payload)) {
-                return true;
-            }
-            if ($this->UpdateTransactionByResponseTopic($fullTopic, $payload)) {
-                return true;
-            }
-            return true;
-        }
-        if (str_starts_with($fullTopic, self::SYMCON_EXTENSION_LIST_RESPONSE)) {
-            if (isset($payload['transaction']) && $this->UpdateTransaction($payload)) {
-                return true;
-            }
-            if ($this->UpdateTransactionByResponseTopic($fullTopic, $payload)) {
-                return true;
+        if ($fullTopic === self::SYMCON_EXTENSION_RESPONSE . static::$ExtensionTopic . $mqttTopic
+            || str_starts_with($fullTopic, self::SYMCON_EXTENSION_LIST_RESPONSE)) {
+            if (!$retained) {
+                $this->MatchMQTTResponse($fullTopic, $payload);
             }
             return true;
         }

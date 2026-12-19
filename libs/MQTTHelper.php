@@ -25,6 +25,10 @@ trait SendData
     private const TRANSACTION_ID_MIN = 1;
     // JSON integers must round-trip exactly through Zigbee2MQTT's JavaScript runtime.
     private const TRANSACTION_ID_MAX = 9007199254740991;
+    // Bei verbundenen Instanzen trennen die letzten fünf Stellen die Absender im selben Kernel.
+    private const TRANSACTION_INSTANCE_RANGE = 100000;
+    private const LATE_RESPONSE_SECONDS = 5.0;
+    private const LEGACY_RESPONSE_BUFFER = 'LateMQTTResponses';
     private const MQTT_MESSAGE_EXPIRY_MAX = 4294967295;
     private const ATTRIBUTE_TRANSACTION_ID_HIGH_WATER_MARK = 'TransactionIdHighWaterMark';
 
@@ -271,7 +275,50 @@ trait SendData
 
     protected function UpdateDeviceTransaction(string $topic, array $response): bool
     {
-        return $this->UpdateTransaction($response, $topic);
+        return $this->UpdateTransaction($response, $topic, true);
+    }
+
+    /**
+     * Fuehrt einen Zugriff auf den Transaktionsbuffer unter garantiertem Lock aus.
+     *
+     * Ein belegter Lock liefert false, ohne fremde Daten zu lesen oder zu aendern.
+     * Ein erworbener Lock wird auch bei Exceptions garantiert freigegeben.
+     */
+    protected function ExecuteWithTransactionLock(\Closure $Operation): mixed
+    {
+        if (!$this->lock('TransactionData')) {
+            $this->SendDebug(__FUNCTION__ . ':Busy', $this->Translate('Transaction Data is locked'), 0);
+            return false;
+        }
+
+        try {
+            return $Operation();
+        } finally {
+            $this->unlock('TransactionData');
+        }
+    }
+
+    /** Nur ID-lose Bridge- und Extension-Antworten dürfen über das Topic zugeordnet werden. */
+    private function MatchMQTTResponse(string $topic, array $response): bool
+    {
+        return array_key_exists('transaction', $response)
+            ? $this->UpdateTransaction($response, $topic)
+            : $this->UpdateTransactionByResponseTopic($topic, $response);
+    }
+
+    private static function IsValidCommandResponse(array $response, bool $device): bool
+    {
+        $status = $response['status'] ?? null;
+        if (!\in_array($status, ['ok', 'error'], true)
+            || (array_key_exists('data', $response) && !\is_array($response['data']))) {
+            return false;
+        }
+        if ($status === 'ok') {
+            return (!$device || isset($response['data'])) && !isset($response['error'])
+                && (!isset($response['error_details']) || $response['error_details'] === []);
+        }
+        return (!isset($response['error']) || \is_string($response['error']))
+            && (!isset($response['error_details']) || \is_array($response['error_details']));
     }
 
     private function SendWithoutRequestNotice(\Closure $request): array|bool
@@ -319,10 +366,11 @@ trait SendData
             $configuredTopic = ltrim($configuredTopic, '/');
             $this->SendDebug($DebugMethod . ':ConfiguredTopic', $configuredTopic, 0);
         }
-        $publication = $configuredTopic === null ? false : $this->SendDataToParentSafely($configuredTopic, $Payload, $trackPublication || $TransactionId !== null);
+        $expired = $Deadline !== null && microtime(true) >= $Deadline;
+        $publication = $configuredTopic === null || $expired ? false : $this->SendDataToParentSafely($configuredTopic, $Payload, $trackPublication || $TransactionId !== null);
         if ($publication === false) {
             if ($TransactionId !== null) {
-                $this->RemoveTransactionSafely($TransactionId);
+                $this->RemoveTransactionSafely($TransactionId, published: false);
             }
             return false;
         }
@@ -330,10 +378,15 @@ trait SendData
         if ($Timeout) {
             $brokerReason = null;
             $tracked = \is_array($publication);
-            $Result = $this->WaitForTransactionEnd($TransactionId, $Timeout, $Deadline, $tracked ? $publication : null, $brokerReason);
+            $silent = false;
+            $Result = $this->WaitForTransactionEnd($TransactionId, $Timeout, $Deadline, $tracked ? $publication : null, $brokerReason, $silent);
             $this->SendLimitedDebug($DebugMethod . ' :Result', $Sensitive ? '[redacted]' : json_encode($Result), 0);
             if ($Result === false) {
                 $this->ReportMqttRequestFailure($tracked ? $configuredTopic : $Topic, $tracked, $brokerReason);
+                if ($DeviceResponseTopic !== null) {
+                    // Nur die leere Probe darf einen stillen Timeout als Legacy-Hinweis auswerten.
+                    return ['status' => $silent ? 'timeout' : 'unconfirmed', 'data' => []];
+                }
                 return false;
             }
             return $Result;
@@ -455,12 +508,12 @@ trait SendData
     /**
      * Entfernt eine abgebrochene Transaktion ohne Warnung während eines Modul-Updates.
      */
-    private function RemoveTransactionSafely(int $TransactionId): void
+    private function RemoveTransactionSafely(int $TransactionId, bool $published = true): void
     {
         $this->ExecuteWithAvailableInstanceInterface(
-            function () use ($TransactionId): bool
+            function () use ($TransactionId, $published): bool
             {
-                $this->RemoveTransaction($TransactionId);
+                $this->RemoveTransaction($TransactionId, $published);
                 return true;
             },
             false
@@ -485,15 +538,16 @@ trait SendData
      * @param  int $Timeout
      * @return array|false Enthält die Antwort, oder false beim erreichen des Timeout oder im Fehlerfall.
      */
-    private function WaitForTransactionEnd(int $TransactionId, int $Timeout, ?float $Deadline = null, ?array $publication = null, ?int &$brokerReason = null): array|false
+    private function WaitForTransactionEnd(int $TransactionId, int $Timeout, ?float $Deadline = null, ?array $publication = null, ?int &$brokerReason = null, bool &$silent = false): array|false
     {
         $Deadline ??= microtime(true) + ($Timeout / 1000);
         $Sleep = max(10, min(250, intdiv($Timeout, 100)));
         $this->SendDebug(__FUNCTION__ . ':Start', sprintf('Transaction %d, Timeout %d ms, Sleep %d ms', $TransactionId, $Timeout, $Sleep), 0);
-        while (microtime(true) < $Deadline) {
-            $poll = $this->ExecuteWithTransactionLock(function () use ($TransactionId): array
+        // Auch bei verzögerter Rückkehr vom Publisher eine fristgerechte Antwort abholen.
+        while (true) {
+            $poll = $this->ExecuteWithTransactionLock(function () use ($TransactionId, $Deadline): array
             {
-                $data = $this->ReadTransactionData();
+                $data = $this->ReadTransactionData($TransactionId);
                 if (!array_key_exists($TransactionId, $data)) {
                     return ['state' => 'missing'];
                 }
@@ -502,14 +556,17 @@ trait SendData
                     return ['state' => 'invalid'];
                 }
                 if (!$this->HasTransactionResult($transaction)) {
-                    return ['state' => 'pending'];
+                    return [
+                        'state'        => microtime(true) >= $Deadline ? 'expired' : 'pending',
+                        'invalidReply' => $transaction['__meta']['invalidReply'] ?? false
+                    ];
                 }
                 $result = $this->GetTransactionResult($transaction);
                 unset($data[$TransactionId]);
                 $this->WriteTransactionData($data);
                 return ['state' => 'complete', 'result' => $result];
             });
-            if ($poll === false || $poll['state'] === 'pending') {
+            if ($poll === false || $poll['state'] === 'pending' || $poll['state'] === 'expired') {
                 if ($publication !== null && $brokerReason === null) {
                     $brokerReason = $this->ReadMqttPublishReason($publication);
                     if ($brokerReason !== null && $brokerReason >= 0x80) {
@@ -517,7 +574,14 @@ trait SendData
                         return false;
                     }
                 }
-                IPS_Sleep($Sleep);
+                if (($poll === false && microtime(true) >= $Deadline) || ($poll !== false && $poll['state'] === 'expired')) {
+                    $silent = $poll !== false && !$poll['invalidReply'] && ($brokerReason === null || $brokerReason === 0);
+                    break;
+                }
+                $remaining = (int) ceil(($Deadline - microtime(true)) * 1000);
+                if ($remaining > 0) {
+                    IPS_Sleep(min($Sleep, $remaining));
+                }
                 continue;
             }
             if ($poll['state'] !== 'complete') {
@@ -537,31 +601,11 @@ trait SendData
     }
 
     /**
-     * Fuehrt einen Zugriff auf den Transaktionsbuffer unter garantiertem Lock aus.
-     *
-     * Ein belegter Lock liefert false, ohne fremde Daten zu lesen oder zu aendern.
-     * Ein erworbener Lock wird auch bei Exceptions garantiert freigegeben.
-     */
-    private function ExecuteWithTransactionLock(\Closure $Operation): mixed
-    {
-        if (!$this->lock('TransactionData')) {
-            $this->SendDebug(__FUNCTION__ . ':Busy', $this->Translate('Transaction Data is locked'), 0);
-            return false;
-        }
-
-        try {
-            return $Operation();
-        } finally {
-            $this->unlock('TransactionData');
-        }
-    }
-
-    /**
      * Vergibt IDs monoton und ohne Wiederverwendung, auch nach Timeout oder Neustart.
      * Der Aufrufer haelt bereits den TransactionData-Lock. Der persistente Zaehler
      * wird vor dem Pufferzugriff fortgeschrieben, damit auch Schreibfehler keine ID freigeben.
      */
-    private function FindAvailableTransactionId(array $TransactionData): int
+    private function FindAvailableTransactionId(array $TransactionData, bool $connected): int
     {
         $LastId = $this->ReadAttributeInteger(self::ATTRIBUTE_TRANSACTION_ID_HIGH_WATER_MARK);
         foreach (array_keys($TransactionData) as $Id) {
@@ -577,6 +621,10 @@ trait SendData
         // The clock seed also separates new installations from the former 1..10000 IDs.
         // Persisted state takes precedence if the clock moves backwards or requests coincide.
         $Candidate = max(self::TRANSACTION_ID_MIN, (int) floor(microtime(true) * 1000000), $LastId + 1);
+        if ($connected) {
+            $range = self::TRANSACTION_INSTANCE_RANGE;
+            $Candidate += ($range + $this->InstanceID - ($Candidate % $range)) % $range;
+        }
         if ($Candidate > self::TRANSACTION_ID_MAX) {
             throw new \RuntimeException($this->Translate('No transaction IDs available'), E_USER_NOTICE);
         }
@@ -591,7 +639,7 @@ trait SendData
      */
     private function NormalizeTransactionId(mixed $TransactionId): ?int
     {
-        if (\is_string($TransactionId) && ctype_digit($TransactionId)) {
+        if (\is_string($TransactionId) && ctype_digit($TransactionId) && (string) (int) $TransactionId === $TransactionId) {
             $TransactionId = (int) $TransactionId;
         }
         if (!\is_int($TransactionId)
@@ -619,12 +667,16 @@ trait SendData
             function () use (&$Payload, $Topic, $Deadline, $DeviceResponseTopic): int
             {
                 $TransactionData = $this->ReadTransactionData();
-                $TransactionId = $this->FindAvailableTransactionId($TransactionData);
+                $scope = $this->TransactionScope();
+                $TransactionId = $this->FindAvailableTransactionId($TransactionData, ($scope[0] ?? 0) > 0);
+                $responseTopic = $DeviceResponseTopic ?? self::GetResponseTopicForRequest($Topic);
                 $TransactionData[$TransactionId] = [
                     '__meta'   => [
                         'expiresAt'     => $Deadline ?? microtime(true) + 5.0,
                         'requestTopic'  => self::NormalizeTransactionTopic($Topic),
-                        'responseTopic' => $DeviceResponseTopic ?? self::GetResponseTopicForRequest($Topic),
+                        'responseTopic' => $responseTopic,
+                        'scope'         => $scope,
+                        'requiresId'    => $DeviceResponseTopic !== null || $this->RequiresTransactionId($scope, $responseTopic),
                         'deviceRequest' => $DeviceResponseTopic !== null
                     ],
                     '__result' => null
@@ -644,7 +696,7 @@ trait SendData
      * @param  array $Data Payload welches im Buffer abgelegt werden soll.
      * @return bool true, wenn eine offene Transaktion gefunden wurde.
      */
-    private function UpdateTransaction(array $Data, ?string $DeviceResponseTopic = null): bool
+    private function UpdateTransaction(array $Data, ?string $ResponseTopic = null, bool $device = false): bool
     {
         $TransactionId = $this->NormalizeTransactionId($Data['transaction'] ?? null);
         if ($TransactionId === null) {
@@ -653,7 +705,7 @@ trait SendData
         }
 
         $Updated = $this->ExecuteWithTransactionLock(
-            function () use ($Data, $TransactionId, $DeviceResponseTopic): bool
+            function () use ($Data, $TransactionId, $ResponseTopic, $device): bool
             {
                 $TransactionData = $this->ReadTransactionData();
                 if (!array_key_exists($TransactionId, $TransactionData)) {
@@ -665,10 +717,18 @@ trait SendData
                     return false;
                 }
                 $meta = $Transaction['__meta'] ?? [];
-                $isDevice = $meta['deviceRequest'] ?? false;
-                if ($isDevice !== ($DeviceResponseTopic !== null)
-                    || ($isDevice && (($meta['responseTopic'] ?? '') !== $DeviceResponseTopic
-                        || $this->HasTransactionResult($Transaction)))) {
+                if ($this->HasTransactionResult($Transaction) || ($meta['deviceRequest'] ?? false) !== $device
+                    || (isset($meta['scope']) && $meta['scope'] !== $this->TransactionScope())
+                    || ($ResponseTopic !== null && isset($meta['responseTopic']) && $meta['responseTopic'] !== $ResponseTopic)) {
+                    return false;
+                }
+                if (($device || ($ResponseTopic !== null && str_starts_with($ResponseTopic, '/bridge/response/')))
+                    && !self::IsValidCommandResponse($Data, $device)) {
+                    // Eine fehlerhafte Probe ist kein Beleg für ein älteres Gerät.
+                    if ($device) {
+                        $TransactionData[$TransactionId]['__meta']['invalidReply'] = true;
+                        $this->WriteTransactionData($TransactionData);
+                    }
                     return false;
                 }
 
@@ -707,12 +767,19 @@ trait SendData
         if (array_key_exists('transaction', $Data)) {
             return false;
         }
-        $ResponseTopic = self::NormalizeTransactionTopic($ResponseTopic);
+        if (str_starts_with($ResponseTopic, '/bridge/response/') && !self::IsValidCommandResponse($Data, false)) {
+            return false;
+        }
         return $this->ExecuteWithTransactionLock(
             function () use ($ResponseTopic, $Data): bool
             {
                 $TransactionData = $this->ReadTransactionData();
                 $Matches = [];
+                $scope = $this->TransactionScope();
+                // Die ältere Anfrage kann erst nach dem Start dieser Anfrage abgelaufen sein.
+                if ($this->RequiresTransactionId($scope, $ResponseTopic)) {
+                    return false;
+                }
                 foreach ($TransactionData as $TransactionId => $Transaction) {
                     if (!\is_array($Transaction) || ($Transaction['__result'] ?? null) !== null) {
                         continue;
@@ -720,6 +787,9 @@ trait SendData
                     $Meta = $Transaction['__meta'] ?? null;
                     $NormalizedId = $this->NormalizeTransactionId($TransactionId);
                     if (\is_array($Meta) && empty($Meta['deviceRequest']) && ($Meta['responseTopic'] ?? '') === $ResponseTopic && $NormalizedId !== null) {
+                        if (!empty($Meta['requiresId']) || (isset($Meta['scope']) && $Meta['scope'] !== $scope)) {
+                            return false;
+                        }
                         $Matches[] = $NormalizedId;
                     }
                 }
@@ -823,7 +893,8 @@ trait SendData
     private static function GetResponseTopicForRequest(string $Topic): string
     {
         $Topic = self::NormalizeTransactionTopic($Topic);
-        return str_replace('/request/', '/response/', $Topic);
+        // Der Friendly Name kann selbst ein weiteres /request/ enthalten.
+        return preg_replace('~/request/~', '/response/', $Topic, 1);
     }
 
     /**
@@ -842,11 +913,12 @@ trait SendData
      * @param  int $TransactionId
      * @return void
      */
-    private function RemoveTransaction(int $TransactionId): void
+    private function RemoveTransaction(int $TransactionId, bool $published = true): void
     {
-        $this->ExecuteWithTransactionLock(function () use ($TransactionId): void
+        $this->ExecuteWithTransactionLock(function () use ($TransactionId, $published): void
         {
-            $TransactionData = $this->ReadTransactionData();
+            // Ohne Übergabe an MQTT ist keine verspätete Antwort zu erwarten.
+            $TransactionData = $this->ReadTransactionData($published ? null : $TransactionId);
             unset($TransactionData[$TransactionId]);
             $this->WriteTransactionData($TransactionData);
         });
@@ -860,7 +932,7 @@ trait SendData
      * werden immer in Multi_TransactionData geschrieben, weil grosse Antworten
      * von Zigbee2MQTT sonst die Symcon-Buffergrenze ueberschreiten koennen.
      */
-    private function ReadTransactionData(): array
+    private function ReadTransactionData(?int $skipExpiryFor = null): array
     {
         $data = $this->Multi_TransactionData;
         if (!\is_array($data) || $data === []) {
@@ -870,8 +942,17 @@ trait SendData
         $now = microtime(true);
         $changed = false;
         foreach ($data as $id => $transaction) {
+            if ($id === $skipExpiryFor) {
+                continue;
+            }
             $expiry = \is_array($transaction) ? ($transaction['__meta']['expiresAt'] ?? null) : null;
-            if ((\is_float($expiry) || \is_int($expiry)) && $expiry <= $now) {
+            // Ein anderer Aufruf darf ein rechtzeitig gespeichertes Ergebnis nicht
+            // sofort verwerfen. Verwaiste Ergebnisse bleiben nur kurz im Puffer.
+            if ((\is_float($expiry) || \is_int($expiry)) && $expiry <= $now
+                && (!$this->HasTransactionResult($transaction) || $expiry + self::LATE_RESPONSE_SECONDS <= $now)) {
+                if (!$this->HasTransactionResult($transaction)) {
+                    $this->RememberExpiredTopic($transaction['__meta'], $now);
+                }
                 unset($data[$id]);
                 $changed = true;
             }
@@ -880,6 +961,41 @@ trait SendData
             $this->WriteTransactionData($data);
         }
         return $data;
+    }
+
+    private function TransactionScope(): array
+    {
+        if (!isset($this->InstanceID) || !IPS_InstanceExists($this->InstanceID)) {
+            return [];
+        }
+        return [IPS_GetInstance($this->InstanceID)['ConnectionID'], $this->ReadPropertyString(self::MQTT_BASE_TOPIC)];
+    }
+
+    /** Unter dem Transaktionslock nur unmittelbare Folgeanfragen auf demselben Antworttopic schützen. */
+    private function RememberExpiredTopic(array $meta, float $now): void
+    {
+        if (!empty($meta['deviceRequest']) || empty($meta['scope']) || empty($meta['responseTopic'])) {
+            return;
+        }
+        $until = $meta['expiresAt'] + self::LATE_RESPONSE_SECONDS;
+        if ($until <= $now) {
+            return;
+        }
+        $recent = json_decode($this->GetBuffer(self::LEGACY_RESPONSE_BUFFER), true);
+        $recent = \is_array($recent) ? array_filter($recent, static fn ($expiry): bool => $expiry > $now) : [];
+        $key = hash('sha256', serialize([$meta['scope'], $meta['responseTopic']]));
+        $recent[$key] = max($until, $recent[$key] ?? 0);
+        $this->SetBuffer(self::LEGACY_RESPONSE_BUFFER, json_encode($recent, JSON_THROW_ON_ERROR));
+    }
+
+    private function RequiresTransactionId(array $scope, string $topic): bool
+    {
+        if ($scope === []) {
+            return false;
+        }
+        $recent = json_decode($this->GetBuffer(self::LEGACY_RESPONSE_BUFFER), true);
+        $key = hash('sha256', serialize([$scope, $topic]));
+        return ($recent[$key] ?? 0) > microtime(true);
     }
 
     /**

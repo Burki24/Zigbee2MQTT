@@ -511,7 +511,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
     protected function HandleAdditionalMqttResponse(string $topic, array $payload, bool $retained): void
     {
         if (\in_array($topic, $this->GetDeviceTransactionResponseTopics(), true)) {
-            if (!$retained && \in_array($payload['status'] ?? null, ['ok', 'error'], true)) {
+            if (!$retained) {
                 $this->UpdateDeviceTransaction($topic, $payload);
             }
             return;

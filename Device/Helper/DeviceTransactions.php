@@ -59,8 +59,8 @@ trait DeviceTransactions
         if ($requestSuffix && !$legacy && $property) {
             return ['status' => 'invalid', 'data' => []];
         }
-        $supported = !$legacy && !$property && $this->ProbeDeviceTransactions($scope);
-        if ($this->ReadDeviceTransactionScope() !== $scope || !$this->HasActiveParent()) {
+        $supported = $legacy || $property ? false : $this->ProbeDeviceTransactions($scope);
+        if ($supported === null || $this->ReadDeviceTransactionScope() !== $scope || !$this->HasActiveParent()) {
             return ['status' => 'unavailable', 'data' => []];
         }
         $topic = '/' . $scope['device'];
@@ -74,16 +74,22 @@ trait DeviceTransactions
             return ['status' => $sent ? 'sent' : 'unavailable', 'data' => []];
         }
 
+        $support = $this->GetBuffer(self::DEVICE_TRANSACTION_SUPPORT);
         $result = $this->SendConfirmedDeviceCommand($topic, $operation, $payload, $timeout, $scope['response']);
-        if ($result !== false && $this->ReadDeviceTransactionScope() === $scope) {
+        if ($result === false) {
+            return ['status' => 'unavailable', 'data' => []];
+        }
+        if (\in_array($result['status'], ['ok', 'error'], true) && $this->ReadDeviceTransactionScope() === $scope) {
             return $result;
         }
 
         // A missing response does not establish that the write was never executed.
-        $cache = $this->GetBuffer(self::DEVICE_TRANSACTION_SUPPORT);
-        if ((json_decode($cache, true)['scope'] ?? null) === $scope) {
-            $this->SetBuffer(self::DEVICE_TRANSACTION_SUPPORT, '');
-        }
+        $this->ExecuteWithTransactionLock(function () use ($support, $scope): void
+        {
+            if ($this->GetBuffer(self::DEVICE_TRANSACTION_SUPPORT) === $support && (json_decode($support, true)['scope'] ?? null) === $scope) {
+                $this->SetBuffer(self::DEVICE_TRANSACTION_SUPPORT, '');
+            }
+        });
         return ['status' => 'unconfirmed', 'data' => []];
     }
 
@@ -108,24 +114,41 @@ trait DeviceTransactions
         ];
     }
 
-    private function ProbeDeviceTransactions(array $scope): bool
+    /** true = bestätigt, false = stille Legacy-Probe, null = abgebrochen oder abgelehnt. */
+    private function ProbeDeviceTransactions(array $scope): ?bool
     {
-        $cached = json_decode($this->GetBuffer(self::DEVICE_TRANSACTION_SUPPORT), true);
-        if (($cached['scope'] ?? null) === $scope && $cached['expires'] > time()) {
+        $previous = $this->GetBuffer(self::DEVICE_TRANSACTION_SUPPORT);
+        $cached = json_decode($previous, true);
+        if (($cached['scope'] ?? null) === $scope && \is_int($cached['expires'] ?? null)
+            && $cached['expires'] > time() && \is_bool($cached['supported'] ?? null)) {
             return $cached['supported'];
         }
 
         // With only the generated transaction ID, upstream has no Zigbee attributes to read.
         $response = $this->SendConfirmedDeviceCommand('/' . $scope['device'], 'get', [], self::DEVICE_TRANSACTION_PROBE_TIMEOUT, $scope['response']);
-        $supported = ($response['status'] ?? '') === 'ok';
-        if ($this->ReadDeviceTransactionScope() === $scope) {
+        $supported = match ($response['status'] ?? null) {
+            'ok'      => true,
+            'timeout' => false,
+            default   => null
+        };
+        if ($supported === null || $this->ReadDeviceTransactionScope() !== $scope) {
+            return null;
+        }
+        // Keine Sperre während des Wartens. Eine überholte stille Probe darf
+        // weder einen neueren Nachweis löschen noch einen Ersatzbefehl auslösen.
+        $stored = $this->ExecuteWithTransactionLock(function () use ($previous, $scope, $supported): bool
+        {
+            if (!$supported && $previous !== $this->GetBuffer(self::DEVICE_TRANSACTION_SUPPORT)) {
+                return false;
+            }
             $this->SetBuffer(self::DEVICE_TRANSACTION_SUPPORT, json_encode([
                 'scope'     => $scope,
                 'supported' => $supported,
                 'expires'   => time() + self::DEVICE_TRANSACTION_CACHE_SECONDS
             ], JSON_THROW_ON_ERROR));
-        }
-        return $supported;
+            return true;
+        });
+        return $stored ? $supported : null;
     }
 
     private function GetDeviceTransactionResponseTopics(): array

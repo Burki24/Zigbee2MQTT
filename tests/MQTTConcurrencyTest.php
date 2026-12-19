@@ -276,6 +276,44 @@ final class MQTTConcurrencyTest extends TestCase
         $this->assertSame([], $this->pending($instance));
     }
 
+    public function testOverlappingRequestDoesNotInheritAnIdlessReplyAfterItsSiblingExpires(): void
+    {
+        [$older] = $this->start(fn () => @$this->send($this->bridge, '/bridge/request/options', 100));
+        [$current, $id] = $this->start(fn () => $this->send($this->bridge, '/bridge/request/options'));
+        $this->assertFalse($this->finish($older));
+        $this->receive($this->bridge, self::OPTIONS, self::OK);
+        $this->receive($this->bridge, self::OPTIONS, ['transaction' => $id] + self::ERROR);
+        $this->assertEquals(self::ERROR, $this->finish($current));
+        $this->assertSame([], $this->pending($this->bridge));
+    }
+
+    public function testUnsentExtensionRequestDoesNotBlockALegacyReply(): void
+    {
+        $request = '/SymconExtension/request/getDeviceInfo/Desk';
+        $this->device->beforeAllocation = static fn () => usleep(80000);
+        $this->assertFalse(@$this->send($this->device, $request, 30));
+        $this->assertSame([], $this->topics());
+        $this->device->beforeAllocation = null;
+        [$next] = $this->start(fn () => $this->send($this->device, $request));
+        $this->receive($this->device, 'home/SymconExtension/response/getDeviceInfo/Desk', ['exposes' => []]);
+        $this->assertSame(['exposes' => []], $this->finish($next));
+    }
+
+    public function testLegacyRepliesResumeAfterTheTimeoutGuardExpires(): void
+    {
+        [$old] = $this->start(fn () => @$this->send($this->bridge, '/bridge/request/options', 40));
+        $this->assertFalse($this->finish($old));
+        // Den Ablauf simulieren, ohne den Test mehrere Sekunden anzuhalten.
+        $buffer = 'LateMQTTResponses';
+        $recent = json_decode((new ReflectionMethod($this->bridge, 'GetBuffer'))->invoke($this->bridge, $buffer), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertCount(1, $recent);
+        $recent[array_key_first($recent)] = microtime(true) - 1;
+        (new ReflectionMethod($this->bridge, 'SetBuffer'))->invoke($this->bridge, $buffer, json_encode($recent, JSON_THROW_ON_ERROR));
+        [$next] = $this->start(fn () => $this->send($this->bridge, '/bridge/request/options'));
+        $this->receive($this->bridge, self::OPTIONS, self::OK);
+        $this->assertSame(self::OK, $this->finish($next));
+    }
+
     public function testAnUnrelatedTimeoutDoesNotDisableTheUniqueLegacyFallback(): void
     {
         [$old] = $this->start(fn () => @$this->send($this->bridge, '/bridge/request/options', 40));

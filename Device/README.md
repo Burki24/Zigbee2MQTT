@@ -532,7 +532,9 @@ $result = Z2M_RequestGet(12345, ['state' => ''], 5000);
 
 Die Gerätefunktionen warten standardmäßig bis zu 10 Sekunden auf die Antwort zu `request/set` bzw. `request/get`. Das dritte Argument setzt die Wartezeit in Millisekunden. `status` ist `ok` bei bestätigter Verarbeitung und `error` bei einem von Zigbee2MQTT gemeldeten Fehler. `error_details` kann die Fehler je Eigenschaft enthalten. Die tatsächlichen Gerätewerte kommen weiterhin über das Zustandstopic. `Z2M_Command` akzeptiert auch die beiden Request-Topics und liefert `true` für `ok` oder `sent`.
 
-Eine leere Leseanfrage prüft vorab, ob das Gerätetopic Transaktionen unterstützt. Bei älteren Zigbee2MQTT-Versionen sendet das Modul über `/set` oder `/get` und gibt `sent` zurück, sobald der Befehl übergeben wurde. Auch die tatsächliche Geräteeigenschaft `transaction` verwendet diese Topics. Steht die Antwort auf einen bereits gesendeten Transaktionsbefehl aus, lautet der Status `unconfirmed` und das Modul sendet keinen zweiten Befehl. `invalid` bezeichnet eine ungültige Anfrage, `unavailable` eine fehlende Verbindung oder einen fehlgeschlagenen Legacy-Versand.
+Eine leere Leseanfrage prüft vorab, ob das Gerätetopic Transaktionen unterstützt. Bleibt diese Probe ohne Antwort, kann das Modul bei einem eindeutigen Ziel einmal über `/set` oder `/get` senden. Auch die tatsächliche Geräteeigenschaft `transaction` verwendet diese Topics. Bei erfolgreicher Übergabe auf diesem Weg lautet der Status `sent`.
+
+Bei einer abgelehnten Probe, einer zugehörigen Antwort mit ungültigem Status oder einem Abbruch vor dem Versand lautet der Status `unavailable`. Eine ungültige Anfrage ergibt `invalid`. Fehlt nach dem Versand eines Transaktionsbefehls die gültige Antwort, lautet der Status `unconfirmed`. Prüfen Sie vor einem erneuten Schaltbefehl den Gerätezustand. Bei Teilfehlern bleiben alle gemeldeten `error_details` erhalten. Das Modul wiederholt weder den gesamten Befehl noch einzelne Eigenschaften automatisch.
 
 ### FP400-Gerätezonen direkt lesen <!-- omit in toc -->
 

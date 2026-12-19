@@ -1194,7 +1194,7 @@ abstract class ModulBase extends \IPSModuleStrict
         if ($this->TraceHelperCall(
             'PayloadProcessingHelper',
             'handleSymconExtensionResponses',
-            fn (): mixed => $this->handleSymconExtensionResponses($topics, $payload),
+            fn (): mixed => $this->handleSymconExtensionResponses($topics, $payload, $retained),
             'Topic=' . (string) ($topics[0] ?? '')
         )) {
             return '';
