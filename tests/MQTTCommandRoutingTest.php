@@ -1,0 +1,645 @@
+<?php
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/stubs/autoload.php';
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * MQTT-Routing an der Grenze zum Splitter. Alle Listen und Antworten sind synthetisch.
+ * Die erwarteten Topics sind feste Beispiele, unabhängig vom Topic-Parser des Moduls.
+ */
+#[Group('mqtt-routing')]
+final class MQTTCommandRoutingTest extends TestCase
+{
+    private const DEVICE = '{E5BB36C6-A70B-EB23-3716-9151A09AC8A2}';
+    private const GROUP = '{11BF3773-E940-469B-9DD7-FB9ACD7199A2}';
+    private const BRIDGE = '{00160D82-9E2F-D1BD-6D0B-952F945332C5}';
+    private const CONFIGURATOR = '{D30BADA8-F261-4D9F-89A9-2E9961AF021F}';
+    private const CLIENT = '{7B0A22DD-3D1D-4812-A178-64F11B37A17D}';
+    private const A = '0x00000000000000aa';
+    private const B = '0x00000000000000bb';
+    private const STATE = ['type' => 'binary', 'name' => 'state', 'property' => 'state', 'value_on' => 'ON', 'value_off' => 'OFF', 'access' => 7];
+
+    private int $gateway;
+    private DiscoveryMqtt5Client $client;
+    private int $bridge;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        IPS\Kernel::reset();
+        IPS\ModuleLoader::loadLibrary(__DIR__ . '/../library.json');
+        IPS\ModuleLoader::loadLibrary(__DIR__ . '/stubs/CoreStubs/library.json');
+        IPS\ModuleLoader::loadLibrary(__DIR__ . '/stubs/IOStubs/library.json');
+        IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/DiscoveryMqtt5Client', '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}');
+        $this->gateway = IPS_CreateInstance(self::CLIENT);
+        IPS_ApplyChanges($this->gateway);
+        $this->client = IPS\InstanceManager::getInstanceInterface($this->gateway);
+        $this->bridge = $this->instance(self::BRIDGE, ['MQTTPublishQoS' => 1]);
+        $this->report('state', ['state' => 'online']);
+        $this->report('info', ['version' => '2.14.4-dev']);
+        $this->client->publications = [];
+    }
+
+    public function testConfirmedRequestsNeverFollowAReassignedName(): void
+    {
+        $this->inventory([self::A => 'Desk']);
+        $id = $this->target('Desk');
+        $device = IPS\InstanceManager::getInstanceInterface($id);
+        $this->answerAs($id, 'Desk');
+        $this->assertSame('ok', $device->RequestSet(['state' => 'ON'], 250)['status']);
+        $this->assertSame(['home/Desk/request/get', 'home/Desk/request/set'], $this->topics());
+        $this->assertSame(['transaction'], array_keys($this->payload(0)));
+        $this->assertNotSame($this->payload(0)['transaction'], $this->payload(1)['transaction']);
+
+        // Auch der neue Besitzer könnte dieselbe Transaktions-ID korrekt bestätigen.
+        $this->inventory([self::A => 'NewDesk', self::B => 'Desk']);
+        $this->client->publications = [];
+        $result = @$device->RequestSet(['state' => 'TOGGLE'], 250);
+        $this->assertSame([], $this->topics());
+        $this->assertContains($result['status'], ['invalid', 'unavailable']);
+        $this->assertSame(self::A, IPS_GetProperty($id, 'IEEE'));
+        $this->assertSame('Desk', IPS_GetProperty($id, 'MQTTTopic'));
+    }
+
+    public function testDowngradeDiscardsCachedSupportBeforeSendingToANameWithASibling(): void
+    {
+        $this->inventory([self::A => 'Room']);
+        $id = $this->target('Room');
+        $device = IPS\InstanceManager::getInstanceInterface($id);
+        $this->answerAs($id, 'Room');
+        $this->assertSame('ok', $device->RequestGet(['state' => ''], 250)['status']);
+        $this->report('state', ['state' => 'offline']);
+        $this->report('state', ['state' => 'online']);
+        $this->report('info', ['version' => '2.14.4']);
+        $this->inventory([self::A => 'Room', self::B => 'Room/request']);
+        $this->client->publications = [];
+        $result = $device->RequestSet(['state' => 'TOGGLE'], 250);
+        $this->assertSame(['home/Room/set'], $this->topics());
+        $this->assertSame(['state' => 'TOGGLE'], $this->payload(0));
+        $this->assertSame('sent', $result['status']);
+    }
+
+    public function testRetainedVersionCannotReenableAmbiguousLegacyCommands(): void
+    {
+        $this->inventory([self::A => 'Room/request', self::B => 'Room']);
+        $device = IPS\InstanceManager::getInstanceInterface($this->target('Room/request'));
+        $this->report('state', ['state' => 'offline']);
+        $this->report('info', ['version' => '2.14.4'], true);
+        $this->report('state', ['state' => 'online']);
+        $this->client->publications = [];
+        $sent = @$device->SendSetCommand(['state' => 'ON']);
+        $this->assertSame([], $this->topics());
+        $this->assertFalse($sent);
+        $this->report('info', ['version' => '2.14.4']);
+        $this->assertTrue($device->SendSetCommand(['state' => 'ON']));
+        $this->assertSame(['home/Room/request/set'], $this->topics());
+    }
+
+    public function testAnUnambiguousLegacyInstanceWithoutIeeeOrBridgeKeepsItsCommands(): void
+    {
+        $id = $this->instance(self::DEVICE, ['MQTTTopic' => 'Floor/request/Lamp'], 'other/get');
+        $device = IPS\InstanceManager::getInstanceInterface($id);
+        $this->client->publications = [];
+        $this->assertTrue($device->SendSetCommand(['state' => 'TOGGLE']));
+        $this->assertTrue($device->ReadValue('state'));
+        $this->assertSame(['other/get/Floor/request/Lamp/set', 'other/get/Floor/request/Lamp/get'], $this->topics());
+        $this->assertSame(['state' => 'TOGGLE'], $this->payload(0));
+        $this->assertSame(['state' => ''], $this->payload(1));
+    }
+
+    public static function targets(): iterable
+    {
+        yield 'device' => [false];
+        yield 'group' => [true];
+    }
+
+    #[DataProvider('targets')]
+    public function testReusedTopicCannotUpdateAnExistingAutomation(bool $group): void
+    {
+        $this->inventory($group ? [] : [self::A => 'Desk'], $group ? [14 => 'Desk'] : []);
+        $id = $this->target('Desk', $group);
+        $this->receive($id, 'home/Desk', ['exposes' => [self::STATE], 'state' => 'OFF']);
+        $variable = IPS_GetObjectIDByIdent('state', $id);
+        IPS_SetVariableCustomAction($variable, IPS_CreateScript(0));
+        IPS_SetName($variable, 'Existing switch');
+        $this->inventory(
+            $group ? [] : [self::A => 'NewDesk', self::B => 'Desk'],
+            $group ? [14 => 'NewDesk', 15 => 'Desk'] : []
+        );
+        $before = $this->backdate($variable);
+        $this->receive($id, 'home/Desk', ['state' => 'ON']);
+        $this->assertSame($before, IPS_GetVariable($variable));
+        $this->assertFalse(GetValue($variable));
+        $this->assertSame($variable, IPS_GetObjectIDByIdent('state', $id));
+        $this->assertSame('Existing switch', IPS_GetName($variable));
+        $this->assertSame('Desk', IPS_GetProperty($id, 'MQTTTopic'));
+        $this->assertSame($group ? 14 : self::A, IPS_GetProperty($id, $group ? 'GroupId' : 'IEEE'));
+    }
+
+    #[DataProvider('targets')]
+    public function testRepeatedReportsUpdateWithoutChangingTheSwitchOrItsAction(bool $group): void
+    {
+        $this->inventory($group ? [] : [self::A => 'Desk'], $group ? [14 => 'Desk'] : []);
+        $id = $this->target('Desk', $group);
+        $this->receive($id, 'home/Desk', ['exposes' => [self::STATE], 'state' => 'ON']);
+        $variable = IPS_GetObjectIDByIdent('state', $id);
+        $action = IPS_CreateScript(0);
+        IPS_SetVariableCustomAction($variable, $action);
+        $before = $this->backdate($variable);
+        $this->receive($id, 'home/Desk', ['state' => 'ON']);
+        $after = IPS_GetVariable($variable);
+        $this->assertGreaterThan($before['VariableUpdated'], $after['VariableUpdated']);
+        $this->assertSame($before['VariableChanged'], $after['VariableChanged']);
+        $this->assertTrue(GetValue($variable));
+        $this->receive($id, 'home/Desk', ['state' => 'OFF']);
+        $this->assertFalse(GetValue($variable));
+        $this->assertGreaterThan($before['VariableChanged'], IPS_GetVariable($variable)['VariableChanged']);
+        $this->assertSame($action, IPS_GetVariable($variable)['VariableCustomAction']);
+        $this->assertSame($variable, IPS_GetObjectIDByIdent('state', $id));
+    }
+
+    public static function availabilityNames(): iterable
+    {
+        foreach (self::targets() as $type => [$group]) {
+            foreach (['availability', 'Desk/availability', 'Desk/Availability', 'Desk/availability/Light'] as $name) {
+                yield $type . ' ' . $name => [$group, $name];
+            }
+        }
+    }
+
+    #[DataProvider('availabilityNames')]
+    public function testStateIsNeverConsumedAsAvailability(bool $group, string $name): void
+    {
+        $id = $this->target($name, $group);
+        $topic = 'home/' . $name;
+        $this->receive($id, $topic . '/availability', ['state' => 'online']);
+        $status = IPS_GetObjectIDByIdent('device_status', $id);
+        $this->assertTrue(GetValue($status));
+        $before = $this->backdate($status);
+        $this->receive($id, $topic, ['exposes' => [self::STATE], 'state' => 'ON']);
+        $this->assertSame($before, IPS_GetVariable($status));
+        $this->assertTrue(GetValue(IPS_GetObjectIDByIdent('state', $id)));
+        $this->receive($id, $topic . '/availability', ['state' => 'offline']);
+        $this->assertFalse(GetValue($status));
+    }
+
+    public function testOrdinaryStateCannotMarkAnotherDeviceOffline(): void
+    {
+        $this->inventory([self::A => 'Desk']);
+        $id = $this->target('Desk');
+        $this->receive($id, 'home/Desk/availability', ['state' => 'online']);
+        $status = IPS_GetObjectIDByIdent('device_status', $id);
+        $before = $this->backdate($status);
+        $this->inventory([self::A => 'Desk', self::B => 'Desk/availability']);
+        $this->receive($id, 'home/Desk/availability', ['state' => 'ON', 'temperature' => 21.5]);
+        $this->assertSame($before, IPS_GetVariable($status));
+    }
+
+    #[DataProvider('targets')]
+    public function testZeroIsAValidStandaloneTopic(bool $group): void
+    {
+        $id = $this->target('0', $group);
+        $this->assertSame(IS_ACTIVE, IPS_GetInstance($id)['InstanceStatus']);
+        $this->receive($id, 'home/0/availability', ['state' => 'online']);
+        $this->assertTrue(GetValue(IPS_GetObjectIDByIdent('device_status', $id)));
+    }
+
+    public static function discoveryOrders(): iterable
+    {
+        foreach (self::targets() as $type => [$group]) {
+            yield $type . ' replacement first' => [$group, [0, 1]];
+            yield $type . ' original first' => [$group, [1, 0]];
+            yield $type . ' original removed' => [$group, [0]];
+            yield $type . ' rename only' => [$group, [1]];
+        }
+    }
+
+    #[DataProvider('discoveryOrders')]
+    public function testConfiguratorReservesKnownIdentityBeforeMatchingByName(bool $group, array $order): void
+    {
+        $id = $this->target('Desk', $group);
+        $configID = $this->instance(self::CONFIGURATOR);
+        $config = IPS\InstanceManager::getInstanceInterface($configID);
+        $devices = [
+            ['friendly_name' => 'Desk', 'ieeeAddr' => self::B, 'type' => 'Router'],
+            ['friendly_name' => 'NewDesk', 'ieeeAddr' => self::A, 'type' => 'Router']
+        ];
+        $groups = [
+            ['friendly_name' => 'Desk', 'id' => 15, 'members' => []],
+            ['friendly_name' => 'NewDesk', 'id' => 14, 'members' => []]
+        ];
+        $now = time();
+        $list = array_map(static fn (int $i) => $group ? $groups[$i] : $devices[$i], $order);
+        $config->Multi_ConfiguratorCache = [
+            'scope'   => [$this->gateway, 'home', $this->bridge], 'online' => true, 'checked' => $now,
+            'devices' => ['received' => $now, 'list' => $group ? [] : $list],
+            'groups'  => ['received' => $now, 'list' => $group ? $list : []]
+        ];
+        $form = json_decode($config->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
+        $rows = $form['actions'][(int) $group]['items'][0]['values'];
+        $key = $group ? 'ID' : 'ieee_address';
+        $byIdentity = array_column($rows, 'instanceID', $key);
+        if (in_array(0, $order, true)) {
+            $this->assertSame(0, $byIdentity[$group ? 15 : self::B] ?? null, 'Replacement must not inherit the original instance.');
+        }
+        if (in_array(1, $order, true)) {
+            $this->assertSame($id, $byIdentity[$group ? 14 : self::A] ?? null);
+        }
+        $this->assertSame('Desk', IPS_GetProperty($id, 'MQTTTopic'));
+        $this->assertSame($group ? 14 : self::A, IPS_GetProperty($id, $group ? 'GroupId' : 'IEEE'));
+    }
+
+    public function testSameValueFromReplacementDoesNotFireAnUpdateOrCreateProperties(): void
+    {
+        $id = $this->target('Desk');
+        $this->receive($id, 'home/Desk', ['exposes' => [self::STATE], 'state' => 'ON']);
+        $variable = IPS_GetObjectIDByIdent('state', $id);
+        $this->inventory([self::B => 'Desk']);
+        $before = $this->backdate($variable);
+        $this->receive($id, 'home/Desk', ['state' => 'ON', 'temperature' => 21.5], true);
+        $this->assertSame($before, IPS_GetVariable($variable));
+        $this->assertFalse(@IPS_GetObjectIDByIdent('temperature', $id));
+    }
+
+    public function testMatchingDeviceRecoversWithoutChangingTheVariableOrItsAction(): void
+    {
+        $this->inventory([self::A => 'Desk']);
+        $id = $this->target('Desk');
+        $this->receive($id, 'home/Desk', ['exposes' => [self::STATE], 'state' => 'OFF']);
+        $variable = IPS_GetObjectIDByIdent('state', $id);
+        $script = IPS_CreateScript(0);
+        IPS_SetVariableCustomAction($variable, $script);
+        $this->inventory([self::B => 'Desk']);
+        $this->inventory([self::A => 'Desk']);
+        $this->client->publications = [];
+        $before = $this->backdate($variable);
+        $device = IPS\InstanceManager::getInstanceInterface($id);
+        $this->assertTrue($device->WriteValueBoolean('state', true));
+        $this->assertSame(['home/Desk/set'], $this->topics());
+        $this->assertSame(['state' => 'ON'], $this->payload(0));
+        $this->assertSame($before, IPS_GetVariable($variable));
+        $this->receive($id, 'home/Desk', ['state' => 'ON']);
+        $this->assertTrue(GetValue($variable));
+        $this->assertSame($variable, IPS_GetObjectIDByIdent('state', $id));
+        $this->assertSame($script, IPS_GetVariable($variable)['VariableCustomAction']);
+    }
+
+    public function testForeignGatewayCannotChangeTheDestinationForTheSameBase(): void
+    {
+        $this->inventory([self::B => 'Desk']);
+        $other = IPS_CreateInstance(self::CLIENT);
+        IPS_ApplyChanges($other);
+        $bridge = $this->instance(self::BRIDGE, gateway: $other);
+        $this->receive($bridge, 'home/bridge/devices', [['friendly_name' => 'Desk', 'ieee_address' => self::A, 'type' => 'Router']]);
+        $id = $this->instance(self::DEVICE, ['MQTTTopic' => 'Desk', 'IEEE' => self::A], gateway: $other);
+        $otherClient = IPS\InstanceManager::getInstanceInterface($other);
+        $otherClient->publications = [];
+        $this->client->publications = [];
+        $this->assertTrue(IPS\InstanceManager::getInstanceInterface($id)->SendSetCommand(['state' => 'ON']));
+        $this->assertSame(['home/Desk/set'], array_column($otherClient->publications, 'Topic'));
+        $this->assertSame([], $this->topics());
+    }
+
+    public function testConfirmedDeviceWriteCannotSwitchAGroupEvenIfItAcknowledges(): void
+    {
+        $this->inventory([self::A => 'Desk']);
+        $id = $this->target('Desk');
+        $this->answerAs($id, 'Desk');
+        $device = IPS\InstanceManager::getInstanceInterface($id);
+        $this->assertSame('ok', $device->RequestGet(['state' => ''], 250)['status']);
+        $this->inventory([], [8 => 'Desk']);
+        $this->client->publications = [];
+        $result = @$device->RequestSet(['state' => 'OFF'], 250);
+        $this->assertSame([], $this->topics());
+        $this->assertContains($result['status'], ['invalid', 'unavailable']);
+    }
+
+    public function testExplicitEndpointTargetIsAllowedWhenItMatchesTheDevice(): void
+    {
+        $this->inventory([self::A => 'Desk']);
+        $device = IPS\InstanceManager::getInstanceInterface($this->target('Desk'));
+        $this->client->publications = [];
+        $this->assertTrue($device->Command('right/set', '{"state":"ON"}'));
+        $this->assertTrue($device->Command('left/set', '{"state_right":"OFF"}'));
+        $this->assertSame(['home/Desk/right/set', 'home/Desk/left/set'], $this->topics());
+        $this->assertSame(['state_right' => 'OFF'], $this->payload(1));
+    }
+
+    public static function unsafeTargets(): iterable
+    {
+        yield 'renamed device replaced' => [false, 'Desk', [self::A => 'NewDesk', self::B => 'Desk'], []];
+        yield 'removed device replaced by group' => [false, 'Desk', [], [15 => 'Desk']];
+        yield 'removed group replaced by device' => [true, 'Desk', [self::B => 'Desk'], []];
+        yield 'renamed group replaced' => [true, 'Desk', [], [14 => 'NewDesk', 15 => 'Desk']];
+        yield 'device fell back to parent group' => [false, 'Room/Lamp', [], [8 => 'Room']];
+        yield 'group fell back to parent group' => [true, 'Room/Lamp', [], [8 => 'Room']];
+        yield 'renamed child became endpoint' => [false, 'Desk/right', [self::A => 'NewDesk', self::B => 'Desk'], []];
+        yield 'retired IEEE became a name' => [false, self::A, [self::B => self::A], []];
+        yield 'group ID now resolves to a device' => [true, '14', [self::B => '14'], [14 => 'Lights']];
+    }
+
+    #[DataProvider('unsafeTargets')]
+    public function testClassicCommandsRejectAChangedRecipient(bool $group, string $name, array $devices, array $groups): void
+    {
+        $id = $this->target($name, $group);
+        $instance = IPS\InstanceManager::getInstanceInterface($id);
+        $this->receive($id, 'home/' . $name, ['exposes' => [self::STATE], 'state' => 'OFF']);
+        $this->inventory($devices, $groups);
+        $this->client->publications = [];
+        $sent = [
+            @$instance->SendSetCommand(['state' => 'TOGGLE']),
+            @$instance->SendGetCommand(),
+            @$instance->ReadValue('state'),
+            @$instance->Command('set', '{"state":"ON"}')
+        ];
+        $this->assertSame([], $this->topics());
+        $this->assertSame([false, false, false, false], $sent);
+    }
+
+    #[DataProvider('targets')]
+    public function testActionsCannotSwitchTheReplacementOrWriteALocalValue(bool $group): void
+    {
+        $id = $this->target('Desk', $group);
+        $instance = IPS\InstanceManager::getInstanceInterface($id);
+        $this->receive($id, 'home/Desk', ['exposes' => [self::STATE], 'state' => 'OFF']);
+        $variable = IPS_GetObjectIDByIdent('state', $id);
+        $this->inventory($group ? [] : [self::B => 'Desk'], $group ? [15 => 'Desk'] : []);
+        $before = $this->backdate($variable);
+        $this->client->publications = [];
+        @$instance->RequestAction('state', true);
+        // Historisches true von WriteValue* bestätigt nur den Aufruf von RequestAction.
+        $this->assertTrue(@$instance->WriteValueBoolean('state', true));
+        $this->assertSame([], $this->topics());
+        $this->assertSame($before, IPS_GetVariable($variable));
+    }
+
+    public function testDeviceCannotProbeOrReadAGroupUsingItsPreviousName(): void
+    {
+        $id = $this->target('Desk');
+        $this->inventory([self::A => 'NewDesk'], [15 => 'Desk']);
+        $this->answerAs($id, 'Desk');
+        $this->client->publications = [];
+        $result = @IPS\InstanceManager::getInstanceInterface($id)->RequestGet(['state' => ''], 250);
+        $this->assertSame([], $this->topics());
+        $this->assertContains($result['status'], ['invalid', 'unavailable']);
+    }
+
+    public function testRemovedChildDoesNotTurnASceneIntoAGroupCommand(): void
+    {
+        $this->target('Room/Lamp');
+        $this->inventory([self::A => 'Room/Lamp'], [8 => 'Room']);
+        $bridge = IPS\InstanceManager::getInstanceInterface($this->bridge);
+        $this->client->publications = [];
+        $this->assertTrue($bridge->RecallScene('Room/Lamp', 3));
+        $this->assertSame(['home/Room/Lamp/set'], $this->topics());
+        $this->assertSame(['scene_recall' => 3], $this->payload(0));
+        $this->inventory([], [8 => 'Room']);
+        $this->client->publications = [];
+        $sent = @$bridge->RecallScene('Room/Lamp', 3);
+        $this->assertSame([], $this->topics());
+        $this->assertFalse($sent);
+    }
+
+    public static function conflictingPaths(): iterable
+    {
+        yield 'group request is another stable target' => [true, 'request/set', 'Desk/request'];
+        yield 'attribute in request' => [false, 'request/set/state', 'Desk/request'];
+        yield 'endpoint in request' => [false, 'left/request/set', 'Desk/left/request'];
+        yield 'exact name shadows endpoint' => [false, 'right/set', 'Desk/right'];
+        yield 'redundant slashes' => [false, '/right/set/', 'Desk/right'];
+    }
+
+    #[DataProvider('conflictingPaths')]
+    public function testRelativeCommandMustStayOnTheCallingInstance(bool $group, string $path, string $other): void
+    {
+        $this->report('info', ['version' => '2.14.4']);
+        $this->inventory([self::B => $other] + ($group ? [] : [self::A => 'Desk']), $group ? [14 => 'Desk'] : []);
+        $instance = IPS\InstanceManager::getInstanceInterface($this->target('Desk', $group));
+        $this->client->publications = [];
+        $sent = @$instance->Command($path, '{"state":"ON"}');
+        $this->assertSame([], $this->topics());
+        $this->assertFalse($sent);
+    }
+
+    public function testExplicitDestinationsAndEndpointPayloadsRemainUnchanged(): void
+    {
+        $this->inventory([self::A => 'Desk', self::B => 'Floor/Other']);
+        $device = IPS\InstanceManager::getInstanceInterface($this->target('Desk'));
+        $this->client->publications = [];
+        $this->assertTrue($device->Command('2/set', '{"state":"ON"}'));
+        $this->assertTrue($device->Command('set', '{"state_left":"OFF","state_right":"ON"}'));
+        $this->assertTrue($device->CommandExt('/Floor/Other/get', '{"state":""}'));
+        $this->assertTrue($device->CommandExt(self::B . '/2/set', '{"state":"OFF"}'));
+        $this->assertTrue($device->CommandExt('bridge/request/health_check', '{}'));
+        $this->assertTrue($device->CommandExt('SymconExtension/lists/request/getGroups', '{}'));
+        $this->assertSame([
+            'home/Desk/2/set', 'home/Desk/set', 'home/Floor/Other/get', 'home/' . self::B . '/2/set',
+            'home/bridge/request/health_check', 'home/SymconExtension/lists/request/getGroups'
+        ], $this->topics());
+        $this->assertSame(['state_left' => 'OFF', 'state_right' => 'ON'], $this->payload(1));
+        $this->assertSame(['state' => ''], $this->payload(2));
+        $this->assertSame(['state' => 'OFF'], $this->payload(3));
+    }
+
+    public function testExplicitTopicDoesNotFallBackToParentGroupAfterRemoval(): void
+    {
+        $id = $this->target('Room/Lamp');
+        $this->inventory([], [8 => 'Room']);
+        $device = IPS\InstanceManager::getInstanceInterface($id);
+        $this->client->publications = [];
+        $sent = @$device->CommandExt('Room/Lamp/set', '{"state":"TOGGLE"}');
+        $this->assertSame([], $this->topics());
+        $this->assertFalse($sent);
+    }
+
+    public function testIeeeRequestAcceptsTheKnownFriendlyNameAsResponseTopic(): void
+    {
+        $this->inventory([self::A => 'NewDesk']);
+        $id = $this->target(self::A);
+        $device = IPS\InstanceManager::getInstanceInterface($id);
+        $this->answerAs($id, 'NewDesk');
+        $this->client->publications = [];
+        $result = $device->RequestSet(['state' => 'TOGGLE'], 250);
+        $this->assertSame(['home/' . self::A . '/request/get', 'home/' . self::A . '/request/set'], $this->topics());
+        $this->assertSame('ok', $result['status']);
+        $this->assertSame('TOGGLE', $this->payload(1)['state']);
+    }
+
+    public static function unsafeNames(): iterable
+    {
+        foreach ([
+            'bridge', 'bridge/Floor', 'CoOrDiNaToR', 'A/request ', 'A/get/Lamp', 'A/set', 'A/01',
+            '/A', 'A/', 'A/+', 'A/#', "A\x01B", "A\u{2028}B", "A\u{2029}B", '   ',
+            'SymconExtension/lists/response/getGroups'
+        ] as $name) {
+            yield 'name ' . json_encode($name, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) => ['device/rename', $name];
+        }
+        yield 'case-insensitive bridge operation' => ['device/RENAME', 'A/request'];
+        yield 'group rename' => ['group/rename', 'A/request '];
+        yield 'group creation' => ['group/add', 'bridge/Floor'];
+    }
+
+    #[DataProvider('unsafeNames')]
+    public function testUnsafeNameCannotBeAssignedThroughFreeBridgeTopic(string $operation, string $name): void
+    {
+        $bridge = IPS\InstanceManager::getInstanceInterface($this->bridge);
+        $payload = $operation === 'group/add' ? ['friendly_name' => $name] : ['from' => 'Old', 'to' => $name];
+        $sent = @$bridge->CommandExt('bridge/request/' . $operation, json_encode($payload, JSON_THROW_ON_ERROR));
+        $this->assertSame([], $this->topics());
+        $this->assertFalse($sent);
+    }
+
+    public static function collisions(): iterable
+    {
+        foreach (['request', 'response', 'availability'] as $suffix) {
+            foreach (self::targets() as $existing => [$isGroup]) {
+                foreach (self::targets() as $new => [$addGroup]) {
+                    $pair = $existing . ' to ' . $new . ' ' . $suffix;
+                    yield $pair . ' child first' => [$isGroup, $addGroup, 'Room/' . $suffix, 'Room'];
+                    yield $pair . ' parent first' => [$isGroup, $addGroup, 'Room', 'Room/' . $suffix];
+                }
+            }
+        }
+    }
+
+    #[DataProvider('collisions')]
+    public function testNameAssignmentChecksBothDirections(bool $isGroup, bool $addGroup, string $existing, string $new): void
+    {
+        $this->inventory($isGroup ? [self::A => 'Old'] : [self::A => 'Old', self::B => $existing], $isGroup ? [15 => $existing] : []);
+        $bridge = IPS\InstanceManager::getInstanceInterface($this->bridge);
+        $this->client->publications = [];
+        $sent = $addGroup
+            ? @$bridge->CommandExt('bridge/request/group/add', json_encode(['friendly_name' => $new], JSON_THROW_ON_ERROR))
+            : @$bridge->CommandExt('bridge/request/device/rename', json_encode(['from' => 'Old', 'to' => $new], JSON_THROW_ON_ERROR));
+        $this->assertSame([], $this->topics());
+        $this->assertFalse($sent);
+    }
+
+    public function testPublishedResponseBlocksOnlyTheCollidingClassicCommand(): void
+    {
+        $this->inventory([self::A => 'Room', self::B => 'Room/response']);
+        $id = $this->target('Room');
+        $this->answerAs($id, 'Room');
+        $source = IPS\InstanceManager::getInstanceInterface($id);
+        $this->assertSame('ok', $source->RequestSet(['state' => 'ON'], 250)['status']);
+        $target = IPS\InstanceManager::getInstanceInterface($this->instance(self::DEVICE, ['MQTTTopic' => 'Room/response', 'IEEE' => self::B]));
+        $other = IPS\InstanceManager::getInstanceInterface($this->instance(self::DEVICE, ['MQTTTopic' => 'Room/response'], 'other'));
+        $this->client->publications = [];
+        $this->assertTrue($other->SendSetCommand(['state' => 'OFF']));
+        $this->assertSame(['other/Room/response/set'], $this->topics());
+        $this->client->publications = [];
+        $sent = @$target->SendSetCommand(['state' => 'OFF']);
+        $this->assertSame([], $this->topics());
+        $this->assertFalse($sent);
+    }
+
+    public function testStableResponseSuffixRetainsItsClassicCommands(): void
+    {
+        $this->report('info', ['version' => '2.14.4']);
+        $this->inventory([self::A => 'Room/response', self::B => 'Room']);
+        $device = IPS\InstanceManager::getInstanceInterface($this->target('Room/response'));
+        $this->client->publications = [];
+        $this->assertTrue($device->SendSetCommand(['state' => 'OFF']));
+        $this->assertTrue($device->ReadValue('state'));
+        $this->assertSame(['home/Room/response/set', 'home/Room/response/get'], $this->topics());
+    }
+
+    public function testSafeRenamesMayRepairOldNamesWithoutChangingCaseOrPath(): void
+    {
+        $bridge = IPS\InstanceManager::getInstanceInterface($this->bridge);
+        foreach (['Bridge/Lamp', 'get', 'set/Lamp', 'request', 'response', '0', 'Room/Request', 'Room/request/Lamp', 'Küche/1/Lampe', 'Room/setting'] as $name) {
+            $this->client->publications = [];
+            $payload = ['from' => 'Old/request', 'to' => $name];
+            $this->assertTrue($bridge->CommandExt('bridge/request/device/rename', json_encode($payload, JSON_THROW_ON_ERROR)), $name);
+            $this->assertSame(['home/bridge/request/device/rename'], $this->topics());
+            $this->assertSame($payload, $this->payload(0));
+        }
+    }
+
+    // Der Kernel-Stub hat nur Sekundenauflösung. Alte Zeitstempel machen auch
+    // einen ungewollten Schreibzugriff mit identischem Wert ohne sleep() sichtbar.
+    private function backdate(int $variable): array
+    {
+        $storage = new ReflectionProperty(IPS\VariableManager::class, 'variables');
+        $all = $storage->getValue();
+        $all[$variable]['VariableUpdated'] = 100;
+        $all[$variable]['VariableChanged'] = 90;
+        $storage->setValue(null, $all);
+        return IPS_GetVariable($variable);
+    }
+
+    private function instance(string $module, array $properties = [], string $base = 'home', ?int $gateway = null): int
+    {
+        $id = IPS_CreateInstance($module);
+        IPS_SetConfiguration($id, json_encode(['MQTTBaseTopic' => $base] + $properties, JSON_THROW_ON_ERROR));
+        IPS_ApplyChanges($id);
+        IPS_ConnectInstance($id, $gateway ?? $this->gateway);
+        if ($module === self::DEVICE || $module === self::GROUP) {
+            IPS\InstanceManager::getInstanceInterface($id)->BUFFER_MQTT_SUSPENDED = false;
+        }
+        return $id;
+    }
+
+    private function target(string $name, bool $group = false): int
+    {
+        return $group
+            ? $this->instance(self::GROUP, ['MQTTTopic' => $name, 'GroupId' => 14])
+            : $this->instance(self::DEVICE, ['MQTTTopic' => $name, 'IEEE' => self::A]);
+    }
+
+    private function receive(int $id, string $topic, array $payload, bool $retained = false): void
+    {
+        IPS\InstanceManager::getInstanceInterface($id)->ReceiveData(json_encode([
+            'Topic'   => $topic,
+            'Payload' => bin2hex(json_encode($payload, JSON_THROW_ON_ERROR)),
+            'Retain'  => $retained
+        ], JSON_THROW_ON_ERROR));
+    }
+
+    private function report(string $suffix, array $payload, bool $retained = false): void
+    {
+        $this->receive($this->bridge, 'home/bridge/' . $suffix, $payload, $retained);
+    }
+
+    private function inventory(array $devices, array $groups = []): void
+    {
+        $rows = [];
+        foreach ($devices as $ieee => $name) {
+            $rows[] = ['friendly_name' => $name, 'ieee_address' => $ieee, 'type' => 'Router'];
+        }
+        $this->report('devices', $rows);
+        $rows = [];
+        foreach ($groups as $id => $name) {
+            $rows[] = ['friendly_name' => $name, 'id' => $id, 'members' => []];
+        }
+        $this->report('groups', $rows);
+    }
+
+    private function topics(): array
+    {
+        return array_column($this->client->publications, 'Topic');
+    }
+
+    private function payload(int $index): array
+    {
+        return json_decode(hex2bin($this->client->publications[$index]['Payload']), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    // Zigbee2MQTT antwortet unter dem tatsächlichen Friendly Name, auch bei einer IEEE-Anfrage.
+    private function answerAs(int $id, string $name): void
+    {
+        $this->client->onTrackedPublish = function (string $reference, array $request) use ($id, $name): void
+        {
+            $topic = $this->client->publications[array_key_last($this->client->publications)]['Topic'];
+            $operation = str_ends_with($topic, '/get') ? 'get' : 'set';
+            $this->receive($id, 'home/' . $name . '/response/' . $operation, [
+                'transaction' => $request['transaction'], 'status' => 'ok', 'data' => []
+            ]);
+        };
+    }
+}
