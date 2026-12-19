@@ -65,6 +65,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
         }
         $this->RegisterRoutingTableRefresh();
         $this->RegisterMessage($this->InstanceID, IM_CHANGEATTRIBUTE);
+        $this->RegisterMessage($this->InstanceID, FM_DISCONNECT);
     }
 
     /**
@@ -88,7 +89,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
 
         // Führe parent::ApplyChanges zuerst aus
         parent::ApplyChanges();
-        $this->SetBuffer(self::DEVICE_TRANSACTION_SUPPORT, '');
+        $this->ResetDeviceTransactionSession();
         $this->SynchronizeDynamicListContext();
         $this->SynchronizeFP400ListContext();
         $this->SynchronizeDeviceAvailability();
@@ -110,6 +111,11 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
      */
     public function MessageSink(int $Time, int $SenderID, int $Message, array $Data): void
     {
+        if (($SenderID === $this->InstanceID && \in_array($Message, [FM_CONNECT, FM_DISCONNECT], true))
+            || ($Message === IM_CHANGESTATUS && $SenderID > 0 && $SenderID === (int) $this->GetBuffer(self::DEVICE_TRANSACTION_PARENT)
+                && ($Data[0] ?? null) !== IS_ACTIVE)) {
+            $this->ResetDeviceTransactionSession();
+        }
         parent::MessageSink($Time, $SenderID, $Message, $Data);
         if ($SenderID != $this->InstanceID) {
             return;

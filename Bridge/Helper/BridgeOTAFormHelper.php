@@ -121,7 +121,7 @@ trait BridgeOTAFormHelper
     private function BuildOTANetworkDeviceMap(?array $networkDevices = null): array
     {
         $devices = [];
-        foreach ($networkDevices ?? $this->ReadAttributeArray(self::ATTRIBUTE_NETWORK_DEVICES) as $device) {
+        foreach ($networkDevices ?? $this->CurrentNetworkDevices() as $device) {
             if (!\is_array($device)) {
                 continue;
             }

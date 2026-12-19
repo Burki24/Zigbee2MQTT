@@ -82,7 +82,9 @@ Die Bridge merkt sich im Arbeitsspeicher bis zu 512 Gerätezuordnungen und deren
 
 `Z2M_GetCachedAvailability($bridgeID, $gatewayID, $baseTopic, $deviceTopic, $ieee)` liefert bei passender Zuordnung `online` oder `offline`. Bei fehlenden oder widersprüchlichen Daten liefert die Funktion eine leere Zeichenfolge.
 
-`Z2M_UsesLegacyCommandTopics($bridgeID, $gatewayID, $baseTopic)` liefert nur dann `true`, wenn die Bridge für diese Verbindung und dieses Basistopic online ist und eine stabile Zigbee2MQTT-Version bis einschließlich 2.14.4 gemeldet hat. Nach einer Trennung muss die Bridge erneut `bridge/info` empfangen. Das Modul nutzt diese Angabe für bestehende Namen mit der Endung `/request`.
+`Z2M_UsesLegacyCommandTopics($bridgeID, $gatewayID, $baseTopic)` liefert für bestehende Namen mit der Endung `/request` nur dann `true`, wenn die Bridge in der aktuellen Verbindung über `bridge/state` den Status `online` und über `bridge/info` eine stabile Zigbee2MQTT-Version bis einschließlich 2.14.4 empfangen hat. Beide Meldungen müssen ohne Retain-Flag eintreffen. Die Reihenfolge ist beliebig. Nach einer Trennung sind beide Meldungen erneut erforderlich. Ein leerer Eintrag auf einem dieser Topics hebt die Freigabe auf. Die angezeigten Werte bleiben dabei erhalten.
+
+`Z2M_GetMQTTCommandSession($bridgeID, $gatewayID, $baseTopic)` liefert für eine passende aktive Verbindung ein Array mit Sitzungskennung (`id`), gemeldetem Offline-Status (`offline`) und Freigabe für klassische Befehle an Namen mit der Endung `/request` (`legacy`). Andernfalls ist das Array leer. Ein Wert von `false` für `offline` kann auch bedeuten, dass der Status noch unbekannt ist. Die Kennung dient nur zum Vergleich innerhalb eines laufenden Vorgangs.
 
 **Namen für Geräte und Gruppen.** `Z2M_CreateGroup`, `Z2M_RenameGroup` und `Z2M_RenameDevice` prüfen den neuen Namen vor dem Versand. Das gilt auch für entsprechende Bridge-Anfragen über `Z2M_Command` und `Z2M_CommandExt`. Bei einem ungültigen, reservierten oder bereits belegten Namen liefern die Funktionen `false` und senden keine MQTT-Nachricht. Ein problematischer bisheriger Name darf zur Korrektur als Quelle angegeben werden.
 

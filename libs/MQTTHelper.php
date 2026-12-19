@@ -154,14 +154,15 @@ trait SendData
         return $this->SendWithoutRequestNotice(fn (): array|bool => $this->SendData($Topic, $Payload, $Timeout));
     }
 
-    protected function SendConfirmedDeviceCommand(string $DeviceTopic, string $Operation, array $Payload, int $Timeout, string $ResponseName): array|false
+    protected function SendConfirmedDeviceCommand(string $DeviceTopic, string $Operation, array $Payload, int $Timeout, string $ResponseName, ?\Closure $canPublish = null): array|false
     {
         $result = $this->SendWithoutRequestNotice(fn (): array|bool => $this->SendDataInternal(
             $DeviceTopic . '/request/' . $Operation,
             $Payload,
             $Timeout,
             false,
-            DeviceResponseTopic: '/' . $ResponseName . '/response/' . $Operation
+            DeviceResponseTopic: '/' . $ResponseName . '/response/' . $Operation,
+            canPublish: $canPublish
         ));
         return \is_array($result) ? $result : false;
     }
@@ -338,7 +339,7 @@ trait SendData
     /**
      * Sendet eine MQTT-Nachricht an den Parent und wartet optional auf die Antwort.
      */
-    private function SendDataInternal(string $Topic, array $Payload, int $Timeout, bool $Sensitive, bool $trackPublication = false, ?string $DeviceResponseTopic = null): array|bool
+    private function SendDataInternal(string $Topic, array $Payload, int $Timeout, bool $Sensitive, bool $trackPublication = false, ?string $DeviceResponseTopic = null, ?\Closure $canPublish = null): array|bool
     {
         $TransactionId = null;
         $Deadline = $Timeout > 0 ? microtime(true) + ($Timeout / 1000) : null;
@@ -366,8 +367,13 @@ trait SendData
             $configuredTopic = ltrim($configuredTopic, '/');
             $this->SendDebug($DebugMethod . ':ConfiguredTopic', $configuredTopic, 0);
         }
-        $expired = $Deadline !== null && microtime(true) >= $Deadline;
-        $publication = $configuredTopic === null || $expired ? false : $this->SendDataToParentSafely($configuredTopic, $Payload, $trackPublication || $TransactionId !== null);
+        $publication = $configuredTopic === null ? false : $this->SendDataToParentSafely(
+            $configuredTopic,
+            $Payload,
+            $trackPublication || $TransactionId !== null,
+            $Deadline,
+            $canPublish
+        );
         if ($publication === false) {
             if ($TransactionId !== null) {
                 $this->RemoveTransactionSafely($TransactionId, published: false);
@@ -431,13 +437,17 @@ trait SendData
     /**
      * Sendet Daten über das verbundene MQTT-Gateway.
      */
-    private function SendDataToParentSafely(string $Topic, array $Payload, bool $trackPublication): array|bool
+    private function SendDataToParentSafely(string $Topic, array $Payload, bool $trackPublication, ?float $deadline = null, ?\Closure $canPublish = null): array|bool
     {
         return $this->ExecuteWithAvailableInstanceInterface(
-            function () use ($Topic, $Payload, $trackPublication): array|bool
+            function () use ($Topic, $Payload, $trackPublication, $deadline, $canPublish): array|bool
             {
                 $gatewayID = $this->GetMqtt5GatewayID();
                 [$qos, $expiry] = $this->ResolveMqttPublishSettings($gatewayID);
+                // Während der ID-Vergabe oder der Gateway-Abfrage kann die Sitzung wechseln.
+                if (($canPublish !== null && !$canPublish()) || ($deadline !== null && microtime(true) >= $deadline)) {
+                    return false;
+                }
                 $track = $trackPublication && $qos !== 0
                     && \function_exists('MOSQ5_PublishTracked') && \function_exists('MOSQ5_GetPublishConfirmation');
                 if ($track || $expiry !== 0) {

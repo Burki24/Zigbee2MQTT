@@ -237,8 +237,14 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $this->MigrateLegacyBackupFiles();
 
         $BaseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
+        // Alte Listen ohne Quellangabe nur für die Offline-Anzeige der ersten Zuordnung erhalten.
+        // Ohne reguläre Quellfelder bleiben sie für Routing und Konfigurator gesperrt.
+        $gateway = $this->GetBridgeMqttGatewayID();
+        if ($gateway > 0 && $this->ReadAttributeArray(self::ATTRIBUTE_NETWORK_SOURCE) === []) {
+            $this->WriteAttributeArray(self::ATTRIBUTE_NETWORK_SOURCE, ['legacy_display' => [$gateway, $BaseTopic]]);
+        }
         if ($this->GetBuffer('AvailabilityBase') !== $BaseTopic) {
-            $this->SetBuffer(self::LEGACY_COMMAND_SOURCE, '');
+            $this->UpdateCommandSession();
             $this->ClearAvailabilityCache();
             $this->SetBuffer('AvailabilityBase', $BaseTopic);
         }
@@ -332,8 +338,8 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         if (($SenderID === $this->InstanceID && \in_array($Message, [FM_CONNECT, FM_DISCONNECT], true))
             || ($SenderID === $this->ReadAttributeInteger('ConnectionStatusParentID') && $SenderID > 0 && $Message === IM_CHANGESTATUS)
         ) {
-            if ($Message === FM_DISCONNECT || ($Message === IM_CHANGESTATUS && ($Data[0] ?? null) !== IS_ACTIVE)) {
-                $this->SetBuffer(self::LEGACY_COMMAND_SOURCE, '');
+            if ($Message !== IM_CHANGESTATUS || ($Data[0] ?? null) !== IS_ACTIVE) {
+                $this->UpdateCommandSession();
                 $this->ClearAvailabilityCache();
             }
             $this->SynchronizeBridgeConnectionMessages();
@@ -756,6 +762,10 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $payloadJson = self::DecodePayload($Buffer['Payload']);
         $this->SendLimitedDebug('MQTT Payload', $payloadJson, 0);
         $Payload = json_decode($payloadJson, true);
+        if ($Topics === [] && ($Topic === 'info' || $Topic === 'state') && $payloadJson === '') {
+            $this->UpdateCommandSession($Topic);
+            return '';
+        }
         switch ($Topic) {
             case 'logging':
                 if (\is_array($Payload)) {
@@ -831,8 +841,11 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
                 break;
             case 'state':
                 if ($ReceiveTopic === $BaseTopic . '/bridge/state' && \in_array($Payload['state'] ?? null, ['online', 'offline'], true)) {
+                    // Ein gespeichertes Offline darf sperren, ein gespeichertes Online nie freigeben.
+                    if ($Payload['state'] === 'offline' || empty($Buffer['Retain'])) {
+                        $this->UpdateCommandSession('state', $Payload['state']);
+                    }
                     if ($Payload['state'] === 'offline') {
-                        $this->SetBuffer(self::LEGACY_COMMAND_SOURCE, '');
                         $this->ClearAvailabilityCache();
                     }
                     $this->SetValue('state', $Payload['state'] === 'online');
@@ -845,7 +858,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
                     break;
                 }
                 if (empty($Buffer['Retain'])) {
-                    $this->RememberCommandParser($Payload, $BaseTopic);
+                    $this->UpdateCommandSession('info', \is_string($Payload['version'] ?? null) ? $Payload['version'] : '');
                 }
                 $this->RememberReportedMqttProtocol($Payload, $BaseTopic);
                 if (isset($Payload['log_level'])) {

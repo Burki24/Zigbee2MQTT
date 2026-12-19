@@ -289,7 +289,7 @@ trait BridgeNetworkSecurityHelper
     private function BuildNetworkSecurityDevices(bool $includeExtensionFallback = false): array
     {
         $devices = [];
-        foreach ($this->ReadAttributeArray(self::ATTRIBUTE_NETWORK_DEVICES) as $device) {
+        foreach ($this->CurrentNetworkDevices(offlineDisplay: true) as $device) {
             $this->AddNetworkSecurityDevice($devices, $device);
         }
         foreach ($this->LoadNetworkSecurityDevicesFromInstances() as $device) {

@@ -199,6 +199,24 @@ final class MQTTConcurrencyTest extends TestCase
         $this->assertSame([], $this->pending($this->device));
     }
 
+    public function testSessionChangeDuringAllocationStopsTheWriteBeforePublication(): void
+    {
+        $this->client->onTrackedPublish = function (string $reference, array $request): void
+        {
+            $this->answer('get', $request['transaction'], self::OK);
+        };
+        $this->assertSame(self::OK, $this->command('get', ''));
+        $this->client->publications = [];
+        $this->device->beforeAllocation = function (): void
+        {
+            $this->receive($this->bridge, 'home/bridge/state', ['state' => 'offline']);
+        };
+        $result = @$this->device->RequestSet(['state' => 'TOGGLE'], 100);
+        $this->assertSame([], $this->topics());
+        $this->assertSame('unavailable', $result['status']);
+        $this->assertSame([], $this->pending($this->device));
+    }
+
     public function testCommandThatExpiredDuringAllocationNeverReachesThePublisher(): void
     {
         $this->client->onTrackedPublish = function (string $reference, array $request): void

@@ -536,6 +536,10 @@ Eine leere Leseanfrage prüft vorab, ob das Gerätetopic Transaktionen unterstü
 
 Bei einer abgelehnten Probe, einer zugehörigen Antwort mit ungültigem Status oder einem Abbruch vor dem Versand lautet der Status `unavailable`. Eine ungültige Anfrage ergibt `invalid`. Fehlt nach dem Versand eines Transaktionsbefehls die gültige Antwort, lautet der Status `unconfirmed`. Prüfen Sie vor einem erneuten Schaltbefehl den Gerätezustand. Bei Teilfehlern bleiben alle gemeldeten `error_details` erhalten. Das Modul wiederholt weder den gesamten Befehl noch einzelne Eigenschaften automatisch.
 
+Nach einer Wiederverbindung oder einer neu gemeldeten Zigbee2MQTT-Version prüft die nächste bestätigte Anfrage die Transaktionsunterstützung bei Bedarf neu. Meldet die passende Bridge `offline`, liefern `Z2M_RequestSet` und `Z2M_RequestGet` bis zur erneuten Online-Meldung `unavailable`. Wechselt die Sitzung während der Prüfung, entfällt der geplante Befehl. Bei einem Wechsel nach dem Versand bleibt das Ergebnis `unconfirmed`. Die Wiederverbindung selbst löst keinen Schaltbefehl aus.
+
+Gespeicherte Zustandsmeldungen können weiterhin vorhandene Variablen aktualisieren und Ereignisse vom Typ „Bei Aktualisierung“ auslösen. Sie bestätigen keinen Auftrag. Für den klassischen Versand an Namen mit der Endung `/request` gelten die [Bedingungen der Bridge](../Bridge/README.md).
+
 ### FP400-Gerätezonen direkt lesen <!-- omit in toc -->
 
 Mit der Symcon Extension **6.14** für Zigbee2MQTT 2.x kann ein Skript die nativen Zonen direkt am FP400 abfragen. Die Geräteinstanz benötigt die IEEE-Adresse und die Exposes für native Zonen. Das Update der Extension wird in der Bridge manuell bestätigt. **Zonen einlesen** im [Zoneneditor](../FP400ZoneEditor/README.md) verwendet weiterhin den bisherigen Leseweg.

@@ -309,6 +309,10 @@ If the probe receives no reply and the destination is unambiguous, the module ca
 
 A rejected probe, a matching probe reply with an invalid status or a failure before handoff returns `unavailable`. An invalid request returns `invalid`. A missing valid response after a transaction command was sent returns `unconfirmed`. Check the device state before repeating a command. The module never retries a command or individual properties automatically.
 
+After a reconnect or a change in the reported Zigbee2MQTT version, the next confirmed request checks transaction support again when needed. If the matching Bridge reports `offline`, `Z2M_RequestSet` and `Z2M_RequestGet` return `unavailable` until it reports online again. A session change during the probe cancels the planned command. A change after publication leaves the result `unconfirmed`. Reconnecting never triggers a switch command.
+
+Retained state reports can still update existing variables and trigger update events. They cannot confirm a command. See the [Bridge requirements](../Bridge/README.en.md) for classic commands to names ending in `/request`.
+
 ```php
 RequestAction(12345, true);              // Switch variable ID
 RequestAction(12346, 'OPEN');            // Cover state variable ID

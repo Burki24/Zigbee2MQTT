@@ -20,6 +20,8 @@ Group configuration follows the [device instance](../Device/README.en.md#configu
 
 The device/endpoint selector uses the existing device cache of the Bridge on the **same MQTT splitter and base topic**. Opening the form or selecting a device does not request a full device list via MQTT. Devices without a Symcon instance can be selected from this cache. Without a matching Bridge/cache, local instances and saved members remain available. New `bridge/devices` messages update the cache.
 
+During an outage, the device list for the same connection remains visible. After a splitter or base topic change, the selector waits for the new network’s list. Older lists without source information are available only for offline display on the first associated connection.
+
 With extension **6.09**, dynamic group exposes are evaluated using current member options. Missing definitions or errors for one member no longer abort the whole group response. Other members and group metadata remain available; failed members are reconsidered on the next refresh after the underlying problem is fixed.
 
 ## Members

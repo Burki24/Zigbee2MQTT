@@ -286,10 +286,7 @@ trait BridgeGroupSceneCommandHelper
      */
     public function GetCachedBindingGroupName(int $GroupID): string
     {
-        $cache = $this->ReadAttributeArray(self::ATTRIBUTE_NETWORK_GROUPS);
-        if (($cache['base_topic'] ?? '') !== $this->ReadPropertyString(self::MQTT_BASE_TOPIC)) {
-            return '';
-        }
+        $cache = $this->ReadCurrentNetworkSource(self::ATTRIBUTE_NETWORK_GROUPS, $this->NetworkSource());
         foreach (($cache['groups'] ?? []) as $group) {
             if (\is_array($group) && isset($group['id']) && (int) $group['id'] === $GroupID) {
                 return trim((string) ($group['friendly_name'] ?? ''));

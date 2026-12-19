@@ -45,7 +45,7 @@ trait BridgeDeviceCommandHelper
             return '[]';
         }
 
-        foreach ($this->ReadAttributeArray(self::ATTRIBUTE_NETWORK_DEVICES) as $device) {
+        foreach ($this->CurrentNetworkDevices() as $device) {
             if (!\is_array($device)) {
                 continue;
             }
@@ -71,7 +71,7 @@ trait BridgeDeviceCommandHelper
      */
     public function GetCachedNetworkDevices(): string
     {
-        $json = json_encode($this->ReadAttributeArray(self::ATTRIBUTE_NETWORK_DEVICES), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $json = json_encode($this->CurrentNetworkDevices(offlineDisplay: true), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         return \is_string($json) ? $json : '[]';
     }
 
@@ -220,6 +220,22 @@ trait BridgeDeviceCommandHelper
         }
 
         return true;
+    }
+
+    private function CurrentNetworkDevices(bool $offlineDisplay = false): array
+    {
+        $current = $this->NetworkSource();
+        if ($this->ReadCurrentNetworkSource(self::ATTRIBUTE_NETWORK_SOURCE, $current) === null) {
+            if (!$offlineDisplay || $this->HasActiveParent()) {
+                return [];
+            }
+            $source = $this->ReadAttributeArray(self::ATTRIBUTE_NETWORK_SOURCE);
+            if (($source['legacy_display'] ?? null) !== [$current['connection'], $current['base_topic']]
+                && !($source === [] && $current['connection'] === 0)) {
+                return [];
+            }
+        }
+        return $this->ReadAttributeArray(self::ATTRIBUTE_NETWORK_DEVICES);
     }
 
     private function ReadCurrentNetworkSource(string $attribute, array $current): ?array

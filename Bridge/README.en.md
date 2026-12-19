@@ -33,7 +33,9 @@ The Bridge keeps up to 512 device mappings and their availability in memory usin
 
 `Z2M_GetCachedAvailability($bridgeID, $gatewayID, $baseTopic, $deviceTopic, $ieee)` returns `online` or `offline` for a matching device. Missing or conflicting data returns an empty string.
 
-`Z2M_UsesLegacyCommandTopics($bridgeID, $gatewayID, $baseTopic)` returns `true` only when the Bridge for that connection and base topic is online and has reported a stable Zigbee2MQTT version up to and including 2.14.4. After a disconnect, the Bridge must receive `bridge/info` again. The module uses this check for existing names ending in `/request`.
+`Z2M_UsesLegacyCommandTopics($bridgeID, $gatewayID, $baseTopic)` returns `true` for existing names ending in `/request` only after the Bridge receives both an `online` report on `bridge/state` and a stable Zigbee2MQTT version up to and including 2.14.4 on `bridge/info` in the current session. Both reports must arrive without the retain flag, in either order. A disconnect requires both reports again. An empty payload on either topic revokes permission while preserving the displayed values.
+
+`Z2M_GetMQTTCommandSession($bridgeID, $gatewayID, $baseTopic)` returns an array containing a session identifier (`id`), reported offline status (`offline`) and permission to use classic commands for names ending in `/request` (`legacy`). It returns an empty array if the connection is inactive or does not match. An `offline` value of `false` can also mean that the status is still unknown. Use the identifier only for comparisons within a running request.
 
 **Device and group names.** `Z2M_CreateGroup`, `Z2M_RenameGroup` and `Z2M_RenameDevice` check the new name before publishing. The same check applies to matching Bridge requests via `Z2M_Command` and `Z2M_CommandExt`. An invalid, reserved or conflicting name returns `false` without publishing an MQTT message. You can still use a problematic old name as the source of a rename.
 

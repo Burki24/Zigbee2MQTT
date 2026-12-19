@@ -8,7 +8,7 @@ declare(strict_types=1);
 trait BridgeConfigurationCommandHelper
 {
     private const ATTRIBUTE_REPORTED_MQTT_PROTOCOL = 'ReportedMqttProtocol';
-    private const LEGACY_COMMAND_SOURCE = 'LegacyCommandSource';
+    private const COMMAND_SESSION = 'MQTTCommandSession';
     private const STABLE_RELEASE_URL = 'https://api.github.com/repos/Koenkk/zigbee2mqtt/releases/latest';
     private const STABLE_VERSION_PATTERN = '/^v?([0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9})\z/';
 
@@ -227,10 +227,20 @@ trait BridgeConfigurationCommandHelper
     /** Only an online stable release through 2.14.4 can safely address a legacy name ending in /request. */
     public function UsesLegacyCommandTopics(int $GatewayID, string $BaseTopic): bool
     {
-        return $GatewayID > 0 && $this->GetBridgeMqttGatewayID() === $GatewayID
-            && $BaseTopic !== '' && $this->ReadPropertyString(self::MQTT_BASE_TOPIC) === $BaseTopic
-            && $this->HasActiveParent() && $this->GetValue('state')
-            && $this->GetBuffer(self::LEGACY_COMMAND_SOURCE) === json_encode([$GatewayID, $BaseTopic]);
+        return $this->GetMQTTCommandSession($GatewayID, $BaseTopic)['legacy'] ?? false;
+    }
+
+    /** Flüchtiger Sitzungsnachweis für Geräteanfragen. Keine Freigabe aus gespeicherten Anzeigewerten. */
+    public function GetMQTTCommandSession(int $GatewayID, string $BaseTopic): array
+    {
+        if ($GatewayID <= 0 || $this->GetBridgeMqttGatewayID() !== $GatewayID || $BaseTopic === ''
+            || $this->ReadPropertyString(self::MQTT_BASE_TOPIC) !== $BaseTopic || !$this->HasActiveParent()) {
+            return [];
+        }
+        $session = $this->ReadCommandSession($GatewayID, $BaseTopic);
+        $legacy = $session['state'] === 'online' && preg_match(self::STABLE_VERSION_PATTERN, $session['version'], $match)
+            && version_compare($match[1], '2.14.4', '<=');
+        return ['id' => $session['id'], 'offline' => $session['state'] === 'offline', 'legacy' => $legacy];
     }
 
     protected function ReadZigbee2MQTTReleaseMetadata(): string|false
@@ -288,13 +298,48 @@ trait BridgeConfigurationCommandHelper
         return $this->Translate($this->HasActiveParent() && $this->GetValue('state') ? 'Online' : 'Offline - version information was last reported');
     }
 
-    private function RememberCommandParser(array $info, string $baseTopic): void
+    private function ReadCommandSession(int $gateway, string $base): array
     {
-        $version = $info['version'] ?? null;
-        // 2.14.4-dev already interprets /request/set differently from stable 2.14.4.
-        $legacy = \is_string($version) && preg_match(self::STABLE_VERSION_PATTERN, $version, $match)
-            && version_compare($match[1], '2.14.4', '<=');
-        $this->SetBuffer(self::LEGACY_COMMAND_SOURCE, $legacy ? json_encode([$this->GetBridgeMqttGatewayID(), $baseTopic]) : '');
+        $session = json_decode($this->GetBuffer(self::COMMAND_SESSION), true);
+        $source = [$gateway, $base];
+        if (($session['source'] ?? null) !== $source || !\is_string($session['id'] ?? null)
+            || !\is_string($session['state'] ?? null) || !\is_string($session['version'] ?? null)) {
+            return ['source' => $source, 'id' => '', 'state' => '', 'version' => ''];
+        }
+        return $session;
+    }
+
+    /** Status und Version dürfen in beliebiger Reihenfolge eintreffen. Gleiche Meldungen erhalten die Probe. */
+    private function UpdateCommandSession(string $topic = '', string $value = ''): void
+    {
+        if ($topic !== '' && !$this->HasActiveParent()) {
+            return;
+        }
+        if (!$this->lock(self::COMMAND_SESSION)) {
+            $this->SetBuffer(self::COMMAND_SESSION, '');
+            return;
+        }
+        try {
+            $session = $this->ReadCommandSession($this->GetBridgeMqttGatewayID(), $this->ReadPropertyString(self::MQTT_BASE_TOPIC));
+            if ($topic === 'info') {
+                if ($value !== '' && $session['version'] === $value) {
+                    return;
+                }
+                $session['version'] = $value;
+            } elseif ($topic === 'state' && $value === 'online') {
+                if ($session['state'] === 'online') {
+                    return;
+                }
+                $session['state'] = 'online';
+            } else {
+                $session['state'] = $value;
+                $session['version'] = '';
+            }
+            $session['id'] = bin2hex(random_bytes(12));
+            $this->SetBuffer(self::COMMAND_SESSION, json_encode($session, JSON_THROW_ON_ERROR));
+        } finally {
+            $this->unlock(self::COMMAND_SESSION);
+        }
     }
 
     /**

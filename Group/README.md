@@ -69,6 +69,8 @@
 
    Die Geräte- und Endpoint-Auswahl verwendet den vorhandenen Gerätecache der Bridge mit demselben MQTT-Basistopic und demselben MQTT-Splitter. Beim Öffnen des Formulars und Auswählen eines Geräts wird keine vollständige Geräteliste per MQTT angefordert. Auch Geräte ohne eigene Symcon-Instanz sind über den Bridge-Cache auswählbar. Fehlt eine passende Bridge oder ihr Cache, bleiben lokale Geräteinstanzen und gespeicherte Gruppenmitglieder verfügbar; der Cache wird durch neue `bridge/devices`-Nachrichten aktualisiert.
 
+   Bei einer Unterbrechung bleibt die Geräteliste derselben Verbindung sichtbar. Nach einem Wechsel des Splitters oder Basistopics wartet die Auswahl auf die Liste des neuen Netzes. Ältere Listen ohne Herkunftsangabe dienen nur der Offline-Anzeige bei der ersten Zuordnung.
+
    ![Konfiguration Device](imgs/config.png)  
 
    Zusätzlich bietet die Gruppeninstanz eigene Bereiche für Gruppenfunktionen:

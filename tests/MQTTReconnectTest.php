@@ -107,6 +107,91 @@ final class MQTTReconnectTest extends TestCase
         $this->assertSame('TOGGLE', $this->payload(1)['state']);
     }
 
+    #[DataProvider('sessionChanges')]
+    public function testSessionChangeDuringProbeCannotReleaseTheWrite(string $change): void
+    {
+        $this->online(self::DEV);
+        $this->client->onTrackedPublish = function (string $reference, array $request) use ($change): void
+        {
+            if (array_keys($request) === ['transaction']) {
+                $this->interrupt($change);
+                $this->online(self::DEV);
+                $this->reply('get', $request['transaction']);
+            }
+        };
+        $this->assertSame('unavailable', (@$this->device->RequestSet(['state' => 'TOGGLE'], 100))['status']);
+        $this->assertSame([self::GET], $this->topics());
+    }
+
+    public function testRestartDuringPublishedWriteCannotConfirmOrRepeatIt(): void
+    {
+        $this->warm();
+        $this->client->onTrackedPublish = function (string $reference, array $request): void
+        {
+            $this->interrupt('restart');
+            $this->online(self::DEV);
+            $this->reply('set', $request['transaction']);
+        };
+        $this->assertSame('unconfirmed', (@$this->device->RequestSet(['state' => 'TOGGLE'], 100))['status']);
+        $this->assertSame([self::SET], $this->topics());
+    }
+
+    public function testNewVersionWithSameParserRequiresOneFreshProbe(): void
+    {
+        $this->warm();
+        $this->report('info', ['version' => '2.15.0']);
+        $this->assertSame('ok', $this->device->RequestSet(['state' => 'OFF'], 500)['status']);
+        $this->report('info', ['version' => '2.15.0']);
+        $this->assertSame('ok', $this->device->RequestGet(['state' => ''], 500)['status']);
+        $this->assertSame([self::GET, self::SET, self::GET], $this->topics());
+        $this->assertSame(['transaction'], array_keys($this->payload(0)));
+        $this->assertArrayHasKey('state', $this->payload(2));
+    }
+
+    public function testReportsDuringParentOutageCannotAuthorizeTheNextSession(): void
+    {
+        $this->online(self::STABLE);
+        $this->parentStatus(IS_INACTIVE);
+        $this->online(self::STABLE);
+        $this->parentStatus(IS_ACTIVE);
+        $this->assertFalse($this->legacy());
+        $this->online(self::STABLE);
+        $this->assertTrue($this->legacy());
+    }
+
+    public function testParentStatusAloneInvalidatesTheDeviceProbe(): void
+    {
+        $this->device->MessageSink(time(), $this->deviceID, FM_CONNECT, []);
+        $this->warm();
+        $this->device->MessageSink(time(), $this->gateway, IM_CHANGESTATUS, [IS_INACTIVE]);
+        $this->device->MessageSink(time(), $this->gateway, IM_CHANGESTATUS, [IS_ACTIVE]);
+        $this->assertSame([], $this->topics());
+        $this->assertSame('ok', $this->device->RequestSet(['state' => 'OFF'], 500)['status']);
+        $this->assertSame([self::GET, self::SET], $this->topics());
+    }
+
+    public function testRetainedOfflineRevokesLegacyPermissionUntilFreshReportsArrive(): void
+    {
+        $this->online(self::STABLE);
+        $this->report('state', ['state' => 'offline'], true);
+        $this->assertFalse($this->legacy());
+        $this->report('state', ['state' => 'online'], true);
+        $this->assertFalse($this->legacy());
+        $this->online(self::STABLE);
+        $this->assertTrue($this->legacy());
+    }
+
+    public function testRetainedOnlineCannotUndoAnExplicitOfflineReport(): void
+    {
+        $this->warm();
+        $this->interrupt('restart');
+        $this->report('state', ['state' => 'online'], true);
+        $this->report('info', ['version' => self::STABLE]);
+        $this->assertFalse($this->legacy());
+        $this->assertSame('unavailable', $this->device->RequestSet(['state' => 'TOGGLE'], 100)['status']);
+        $this->assertSame([], $this->topics());
+    }
+
     public function testReconnectingDuringProbeMustNotForwardTheActionToAnotherGateway(): void
     {
         $this->online(self::DEV);
@@ -374,6 +459,24 @@ final class MQTTReconnectTest extends TestCase
         $this->assertSame(0, $this->bridge->GetReportedMQTTProtocol());
         $this->assertFalse($this->legacy());
         $this->assertSame($cache === 'groups' ? '' : [], $this->cached($cache));
+    }
+
+    public function testInventoryWithoutSourceIsForOfflineDisplayOnTheOriginalConnectionOnly(): void
+    {
+        $this->parentStatus(IS_INACTIVE);
+        IPS_ApplyChanges($this->bridgeID);
+        $devices = [['friendly_name' => 'Desk', 'ieee_address' => self::A, 'endpoints' => [11 => ['id' => 11]]]];
+        (new ReflectionMethod($this->bridge, 'WriteAttributeArray'))->invoke($this->bridge, 'NetworkDevices', $devices);
+        $this->assertSame($devices, $this->cached('devices'));
+        $this->assertSame([], $this->cached('endpoints'));
+        $this->assertSame('[]', $this->bridge->GetConfiguratorSnapshot());
+        $this->parentStatus(IS_ACTIVE);
+        $this->assertSame([], $this->cached('devices'));
+        $other = $this->gateway();
+        IPS\InstanceManager::setStatus($other, IS_INACTIVE);
+        $this->reconnect($this->bridgeID, $other);
+        IPS_ApplyChanges($this->bridgeID);
+        $this->assertSame([], $this->cached('devices'));
     }
 
     public function testOfflineDisplayKeepsInventoryButDropsVolatileAvailability(): void

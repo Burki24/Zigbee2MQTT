@@ -7,6 +7,8 @@ namespace Zigbee2MQTT;
 trait DeviceTransactions
 {
     private const DEVICE_TRANSACTION_SUPPORT = 'DeviceTransactionSupport';
+    private const DEVICE_TRANSACTION_SESSION = 'DeviceTransactionSession';
+    private const DEVICE_TRANSACTION_PARENT = 'DeviceTransactionParent';
     private const DEVICE_TRANSACTION_PROBE_TIMEOUT = 1500;
     private const DEVICE_TRANSACTION_CACHE_SECONDS = 60;
 
@@ -60,14 +62,15 @@ trait DeviceTransactions
             return ['status' => 'invalid', 'data' => []];
         }
         $supported = $legacy || $property ? false : $this->ProbeDeviceTransactions($scope);
-        if ($supported === null || $this->ReadDeviceTransactionScope() !== $scope || !$this->HasActiveParent()) {
+        if ($supported === null) {
             return ['status' => 'unavailable', 'data' => []];
         }
         $topic = '/' . $scope['device'];
         if (!$supported) {
             // A failed probe is never evidence that a classic command will reach this device.
             if (($requestSuffix && (!$legacy || !$this->HasLegacyCommandBridge()))
-                || !$this->ValidateMQTTRoute($scope['device'], $scope['device'])) {
+                || !$this->ValidateMQTTRoute($scope['device'], $scope['device'])
+                || !$this->HasActiveParent() || $this->ReadDeviceTransactionScope() !== $scope) {
                 return ['status' => 'unavailable', 'data' => []];
             }
             $sent = $this->SendData($topic . '/' . $operation, $payload, 0) === true;
@@ -75,7 +78,7 @@ trait DeviceTransactions
         }
 
         $support = $this->GetBuffer(self::DEVICE_TRANSACTION_SUPPORT);
-        $result = $this->SendConfirmedDeviceCommand($topic, $operation, $payload, $timeout, $scope['response']);
+        $result = $this->SendInDeviceSession($scope, $operation, $payload, $timeout);
         if ($result === false) {
             return ['status' => 'unavailable', 'data' => []];
         }
@@ -93,6 +96,34 @@ trait DeviceTransactions
         return ['status' => 'unconfirmed', 'data' => []];
     }
 
+    private function SendInDeviceSession(array $scope, string $operation, array $payload, int $timeout): array|false
+    {
+        return $this->SendConfirmedDeviceCommand(
+            '/' . $scope['device'],
+            $operation,
+            $payload,
+            $timeout,
+            $scope['response'],
+            fn (): bool => $this->HasActiveParent() && $this->ReadDeviceTransactionScope() === $scope
+        );
+    }
+
+    /** Auch Geräte ohne Bridge müssen nach einer Trennung neu prüfen. */
+    private function ResetDeviceTransactionSession(): void
+    {
+        $this->SetBuffer(self::DEVICE_TRANSACTION_SESSION, bin2hex(random_bytes(12)));
+        $this->SetBuffer(self::DEVICE_TRANSACTION_SUPPORT, '');
+        $previous = (int) $this->GetBuffer(self::DEVICE_TRANSACTION_PARENT);
+        $current = (int) IPS_GetInstance($this->InstanceID)['ConnectionID'];
+        if ($previous > 0 && $previous !== $current) {
+            $this->UnregisterMessage($previous, IM_CHANGESTATUS);
+        }
+        if ($current > 0 && $previous !== $current) {
+            $this->RegisterMessage($current, IM_CHANGESTATUS);
+        }
+        $this->SetBuffer(self::DEVICE_TRANSACTION_PARENT, (string) $current);
+    }
+
     private function ReadDeviceTransactionScope(): ?array
     {
         $base = trim($this->ReadPropertyString(self::MQTT_BASE_TOPIC), '/');
@@ -104,13 +135,30 @@ trait DeviceTransactions
         if ($recipient === null) {
             return null;
         }
+        $gateway = (int) IPS_GetInstance($this->InstanceID)['ConnectionID'];
+        $bridge = $this->FindMatchingBridgeInstanceID();
+        $session = ['id' => '', 'legacy' => false];
+        if ($bridge !== false) {
+            try {
+                $session = \Z2M_GetMQTTCommandSession($bridge, $gateway, $base);
+            } catch (\Throwable $error) {
+                $this->SendDebug(__FUNCTION__, $error->getMessage(), 0);
+                return null;
+            }
+            if (($session['offline'] ?? null) !== false || !\is_string($session['id'] ?? null) || !\is_bool($session['legacy'] ?? null)) {
+                return null;
+            }
+        }
         return [
-            'base'     => $base,
-            'device'   => $device,
-            'gateway'  => (int) IPS_GetInstance($this->InstanceID)['ConnectionID'],
-            'identity' => $recipient['id'],
-            'response' => $recipient['name'],
-            'legacy'   => $this->HasLegacyCommandBridge()
+            'base'          => $base,
+            'device'        => $device,
+            'gateway'       => $gateway,
+            'session'       => $this->GetBuffer(self::DEVICE_TRANSACTION_SESSION),
+            'bridge'        => $bridge,
+            'bridgeSession' => $session['id'],
+            'identity'      => $recipient['id'],
+            'response'      => $recipient['name'],
+            'legacy'        => $session['legacy']
         ];
     }
 
@@ -125,7 +173,7 @@ trait DeviceTransactions
         }
 
         // With only the generated transaction ID, upstream has no Zigbee attributes to read.
-        $response = $this->SendConfirmedDeviceCommand('/' . $scope['device'], 'get', [], self::DEVICE_TRANSACTION_PROBE_TIMEOUT, $scope['response']);
+        $response = $this->SendInDeviceSession($scope, 'get', [], self::DEVICE_TRANSACTION_PROBE_TIMEOUT);
         $supported = match ($response['status'] ?? null) {
             'ok'      => true,
             'timeout' => false,
