@@ -295,6 +295,10 @@ Maintenance blocks deletion of protected variables even through older scan resul
 
 `Z2M_WriteValue*` addresses the module action, bypassing a variable's custom action; its Boolean return is not a device acknowledgement. `Command`/`CommandExt` require valid JSON objects or arrays, not scalar values. For `CommandExt(12345, 'Room/Lamp/get', '{"state":""}')`, the final topic is `{BaseTopic}/Room/Lamp/get`.
 
+For a device called `Room/request`, the request functions and `Z2M_Command` with `request/set` or `request/get` use `Room/request/request/set` and `Room/request/request/get` after a successful probe. An unanswered probe returns `unavailable` without a fallback command. A device property called `transaction` requires classic delivery and returns `invalid` when that route is blocked.
+
+Only when the matching Bridge is online and reports a stable version up to and including 2.14.4 does the module use classic delivery directly for this suffix. This also applies to raw topics such as `Room/request/set` in `Z2M_CommandExt`. Both request functions return `invalid` before probing [names containing /get or /set segments](../Configurator/README.en.md#configuration-and-everyday-use).
+
 `Z2M_RequestSet` and `Z2M_RequestGet` use `request/set` and `request/get` after probing the device topic with an empty read. The result has status `ok` for confirmed processing or `error` for an upstream error, with `error_details` when Zigbee2MQTT reports errors per property. Device values arrive on the state topic. Older versions and commands using the actual converter property `transaction` use `/set` or `/get` and return `sent` on handoff. A missing reply after a transaction command was sent returns `unconfirmed` without resending the command. An invalid request returns `invalid`. A missing connection or failed legacy handoff returns `unavailable`. `Z2M_Command` also accepts `request/set` and `request/get`, returning `true` for `ok` or `sent`.
 
 ```php

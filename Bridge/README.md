@@ -82,6 +82,8 @@ Die Bridge merkt sich im Arbeitsspeicher bis zu 512 Gerätezuordnungen und deren
 
 `Z2M_GetCachedAvailability($bridgeID, $gatewayID, $baseTopic, $deviceTopic, $ieee)` liefert bei passender Zuordnung `online` oder `offline`. Bei fehlenden oder widersprüchlichen Daten liefert die Funktion eine leere Zeichenfolge.
 
+`Z2M_UsesLegacyCommandTopics($bridgeID, $gatewayID, $baseTopic)` liefert nur dann `true`, wenn die Bridge für diese Verbindung und dieses Basistopic online ist und eine stabile Zigbee2MQTT-Version bis einschließlich 2.14.4 gemeldet hat. Nach einer Trennung muss die Bridge erneut `bridge/info` empfangen. Das Modul nutzt diese Angabe für bestehende Namen mit der Endung `/request`.
+
 Bei einem verbundenen MQTT 5 Client können Sie in der Bridge **QoS für ausgehende MQTT-Befehle** auf 0, 1 oder 2 stellen und übernehmen. Die Einstellung gilt für die Bridge und alle zugehörigen Modulinstanzen mit demselben MQTT-Splitter und Basistopic. Der Standard ist QoS 0. Bei QoS 1 kann MQTT Nachrichten wiederholt zustellen. Die Broker-Bestätigung bei QoS 1 oder 2 betrifft die Veröffentlichung. Ob Zigbee2MQTT den Befehl ausgeführt hat, meldet Zigbee2MQTT über seine Antwort.
 
 Mit **Ablaufzeit für MQTT-Befehle (0 = aus)** können Sie für dieselben ausgehenden Befehle und Anfragen eine Gültigkeitsdauer in Sekunden einstellen. Der MQTT-5-Broker verwirft wartende Nachrichten, wenn er die Zustellung innerhalb der Frist noch nicht begonnen hat. Bereits zugestellte Befehle werden weiter ausgeführt. Die Voreinstellung `0` sendet ohne Ablaufzeit. Die Einstellung ist bei einem verbundenen MQTT 5 Client verfügbar.

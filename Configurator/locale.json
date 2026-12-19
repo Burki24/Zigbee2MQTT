@@ -1,6 +1,8 @@
 {
     "translations": {
         "de": {
+            "Ambiguous MQTT name \"%s\". Choose a different friendly name in Zigbee2MQTT.": "Der MQTT-Name „%s“ ist mehrdeutig. Bitte in Zigbee2MQTT einen anderen Namen wählen.",
+            "These MQTT names may cause commands to reach the wrong target. Review them before upgrading Zigbee2MQTT.": "Bei diesen MQTT-Namen können Befehle das falsche Ziel erreichen. Bitte die Namen vor einem Zigbee2MQTT-Update prüfen.",
             "Showing local data. Updating in the background.": "Lokale Daten werden angezeigt und im Hintergrund aktualisiert.",
             "Some lists are unavailable or outdated.": "Einige Listen fehlen oder sind veraltet.",
             "Lists are up to date.": "Listen sind aktuell.",

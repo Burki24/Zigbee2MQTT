@@ -19,6 +19,126 @@ class MQTTTransactionLifecycleTest extends TestCase
         parent::setUp();
     }
 
+    #[\PHPUnit\Framework\Attributes\DataProviderExternal(Mqtt5Gateways::class, 'clients')]
+    public function testAmbiguousFriendlyNamesBlockUnconfirmedCommandsOnBothModuleTypes(string $fixture, string $clientModule): void
+    {
+        IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/' . $fixture, '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}');
+        $gateway = IPS_CreateInstance($clientModule);
+        $transport = IPS\InstanceManager::getInstanceInterface($gateway);
+        foreach (['{E5BB36C6-A70B-EB23-3716-9151A09AC8A2}', '{11BF3773-E940-469B-9DD7-FB9ACD7199A2}'] as $module) {
+            $id = IPS_CreateInstance($module);
+            IPS_SetProperty($id, 'MQTTBaseTopic', 'home/request');
+            IPS_SetProperty($id, 'MQTTTopic', 'Room/request');
+            IPS_ApplyChanges($id);
+            IPS_ConnectInstance($id, $gateway);
+            $instance = IPS\InstanceManager::getInstanceInterface($id);
+            (new ReflectionMethod($instance, 'WriteAttributeArray'))->invoke($instance, 'Exposes', [['property' => 'state', 'access' => 5]]);
+            $transport->publications = [];
+            $this->assertFalse(@$instance->SendSetCommand(['state' => 'ON']));
+            $this->assertFalse(@$instance->SendGetCommand());
+            $this->assertFalse(@$instance->ReadValue('state'));
+            $this->assertFalse(@$instance->Command('set/state', '{"state":"ON"}'));
+            $this->assertFalse(@$instance->CommandExt('Room/request/get', '{}'));
+            $this->assertFalse(@$instance->CommandExt('/Room/request/set/state', '{"state":"ON"}'));
+            $this->assertFalse(@$instance->CommandExt('Room/set/Lamp/get', '{}'));
+            $this->assertFalse(@$instance->CommandExt('SymconExtension/request/set', '{}'));
+            $this->assertFalse(@$instance->CommandExt('bridge/request/group/add', '{"friendly_name":"Other/request"}'));
+            $this->assertFalse(@$instance->CommandExt('bridge/request/device/rename', '{"from":"Lamp","to":"Other/request"}'));
+            if ($instance instanceof Zigbee2MQTTDevice) {
+                $this->assertSame('invalid', @$instance->RequestSet(['transaction' => 'user'])['status']);
+                $this->assertSame('unavailable', @$instance->RequestGet(['state' => ''])['status']);
+                $this->assertFalse(@$instance->Command('request/set', '{"state":"ON"}'));
+                $this->assertSame(['home/request/Room/request/request/get'], array_column($transport->publications, 'Topic'));
+                $this->assertSame(['transaction'], array_keys(json_decode(hex2bin($transport->publications[0]['Payload']), true)));
+                $transport->publications = [];
+            }
+            $this->assertSame([], $transport->publications);
+            $this->assertSame('Room/request', IPS_GetProperty($id, 'MQTTTopic'));
+            $this->assertTrue($instance->CommandExt('bridge/request/health_check', '{}'));
+            $this->assertTrue($instance->CommandExt('SymconExtension/request/getDeviceInfo/Room/request', '{}'));
+            $this->assertTrue($instance->CommandExt('SymconExtension/lists/request/getGroups', '{}'));
+            $this->assertTrue($instance->CommandExt('Room/request/Lamp/get', '{}'));
+            $this->assertSame([
+                'home/request/bridge/request/health_check',
+                'home/request/SymconExtension/request/getDeviceInfo/Room/request',
+                'home/request/SymconExtension/lists/request/getGroups',
+                'home/request/Room/request/Lamp/get'
+            ], array_column($transport->publications, 'Topic'));
+
+            IPS_SetProperty($id, 'MQTTTopic', 'Room/Request');
+            IPS_ApplyChanges($id);
+            $transport->publications = [];
+            $this->assertTrue($instance->SendGetCommand());
+            $this->assertTrue($instance->SendSetCommand(['state' => 'OFF']));
+            $this->assertSame(['home/request/Room/Request/get', 'home/request/Room/Request/set'], array_column($transport->publications, 'Topic'));
+        }
+    }
+
+    public function testLegacyRequestSuffixRequiresOnlineStableBridgeOnMatchingConnectionAndBase(): void
+    {
+        IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/DiscoveryMqtt5Client', '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}');
+        $gateway = IPS_CreateInstance('{7B0A22DD-3D1D-4812-A178-64F11B37A17D}');
+        IPS_ApplyChanges($gateway);
+        $transport = IPS\InstanceManager::getInstanceInterface($gateway);
+        $create = static function (string $module, string $topic = '') use ($gateway): int
+        {
+            $id = IPS_CreateInstance($module);
+            IPS_SetProperty($id, 'MQTTBaseTopic', 'home');
+            if ($topic !== '') {
+                IPS_SetProperty($id, 'MQTTTopic', $topic);
+            }
+            IPS_ApplyChanges($id);
+            IPS_ConnectInstance($id, $gateway);
+            return $id;
+        };
+        $bridgeID = $create('{00160D82-9E2F-D1BD-6D0B-952F945332C5}');
+        $bridge = IPS\InstanceManager::getInstanceInterface($bridgeID);
+        $device = IPS\InstanceManager::getInstanceInterface($create('{E5BB36C6-A70B-EB23-3716-9151A09AC8A2}', 'Room/request'));
+        $group = IPS\InstanceManager::getInstanceInterface($create('{11BF3773-E940-469B-9DD7-FB9ACD7199A2}', 'Lights/request'));
+        $report = static function (string $suffix, array $data) use ($bridge): void
+        {
+            $bridge->ReceiveData(json_encode(['Topic' => 'home/bridge/' . $suffix, 'Payload' => bin2hex(json_encode($data))]));
+        };
+        $report('state', ['state' => 'online']);
+        $report('info', ['version' => '2.14.4']);
+        $transport->publications = [];
+        $this->assertTrue($device->SendSetCommand(['state' => 'ON']));
+        $this->assertSame('sent', $device->RequestGet(['state' => ''])['status']);
+        $this->assertSame('sent', $device->RequestSet(['transaction' => 'value'])['status']);
+        $this->assertTrue($device->CommandExt('Room/request/get', '{"state":""}'));
+        $this->assertTrue($group->ReadValue('state'));
+        $this->assertTrue($bridge->RecallScene('Lights/request', 3));
+        $this->assertSame([
+            'home/Room/request/set', 'home/Room/request/get', 'home/Room/request/set',
+            'home/Room/request/get', 'home/Lights/request/get', 'home/Lights/request/set'
+        ], array_column($transport->publications, 'Topic'));
+        $this->assertSame(['transaction' => 'value'], json_decode(hex2bin($transport->publications[2]['Payload']), true));
+        $transport->publications = [];
+        $this->assertFalse(@$bridge->RecallScene('Lights/get/request', 3));
+        $this->assertFalse(@$bridge->CreateGroup('New/request'));
+        $this->assertFalse($bridge->UsesLegacyCommandTopics($gateway + 1, 'home'));
+        $this->assertFalse($bridge->UsesLegacyCommandTopics($gateway, 'other'));
+        $report('info', ['version' => '2.15.0']);
+        $this->assertFalse(@$device->CommandExt('Room/request/get', '{}'));
+        $this->assertSame('invalid', $device->RequestSet(['transaction' => 'value'])['status']);
+        $report('info', ['version' => '2.14.4']);
+        $this->assertTrue($bridge->UsesLegacyCommandTopics($gateway, 'home'));
+        $report('state', ['state' => 'offline']);
+        $report('state', ['state' => 'online']);
+        $this->assertFalse(@$device->ReadValue('state'));
+        $report('info', ['version' => '2.14.4']);
+        $bridge->MessageSink(time(), $bridgeID, FM_DISCONNECT, []);
+        $this->assertFalse(@$device->ReadValue('state'));
+        foreach (['2.14.4-dev', '2.15.0', '2.15.0-rc.1', 'unknown', ''] as $version) {
+            $report('info', ['version' => '2.14.4']);
+            $report('info', ['version' => $version]);
+            $this->assertFalse(@$device->SendSetCommand(['state' => 'OFF']));
+            $this->assertFalse(@$group->ReadValue('state'));
+            $this->assertFalse(@$bridge->RecallScene('Lights/request', 3));
+        }
+        $this->assertSame([], $transport->publications);
+    }
+
     public function testEveryMqttModuleRegistersCounterAndRetainsItAcrossApplyChanges(): void
     {
         foreach ([

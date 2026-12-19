@@ -11,6 +11,7 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## 7.0 compared with dev_V6
 
+- The [configurator](Configurator/README.en.md#configuration-and-everyday-use) warns about ambiguous MQTT names. Existing names such as `Room/request` support confirmed device commands and, on detected stable releases through 2.14.4, classic commands. The module blocks unsafe fallback commands and rejects new ambiguous names. Existing names stay unchanged.
 - Seven dynamic MQTT lists now offer optional read-only report status and count variables. Automations can use **On update** on the report status to handle repeated reports after all list values have been processed.
 - Variable maintenance now protects positions in supported fault, alarm, radar target, feeding schedule, gradient and weather alert lists. It shows why positions or individual fields need review and blocks deletion even through older scan results.
 - The FP400 retries blocked context checks and failed status updates locally. Returning to a previous topic no longer revives an old zone confirmation when a check was temporarily blocked.

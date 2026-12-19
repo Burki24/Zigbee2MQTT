@@ -15,6 +15,12 @@ Create the configurator through [Discovery](../Discovery/README.en.md), then app
 
 ## Configuration and everyday use
 
+**Ambiguous MQTT names.** The configurator lists affected Zigbee2MQTT devices and groups and locally configured topics on the same connection and base topic. Zigbee2MQTT can route `Room/request/set` to `Room` instead of `Room/request`. Avoid the suffix `/request` and the path segments `/set` and `/get`. Names such as `Room/request/Lamp`, `Room/Request` and `request` remain valid.
+
+For existing names ending in `/request`, classic commands and scenes remain available while the matching Bridge is online and reports a stable Zigbee2MQTT version up to and including 2.14.4. The module blocks classic commands to these names on `2.14.4-dev`, 2.15.0 or an unknown version. [Confirmed device commands](../Device/README.en.md) remain available after a successful transaction probe. Embedded `/get` or `/set` segments remain blocked.
+
+The module never renames anything automatically. If needed, rename affected devices or groups manually in Zigbee2MQTT, refresh the lists and check the topic of the existing Symcon instance, scripts and external MQTT subscriptions.
+
 ![Configurator](imgs/configurator.png)
 
 | Control | Meaning |

@@ -2622,6 +2622,28 @@ class BridgeTest extends TestCase
         $this->assertSame('', $bridge->lastTopic);
     }
 
+    public function testAmbiguousFriendlyNamesCannotBeAssignedOrUsedForScenesButCanBeRepaired(): void
+    {
+        $bridge = $this->createBridgeTestDouble(true);
+        foreach (['Room/request', 'Room/request/request', 'Room/set/Lamp', 'Room/get'] as $name) {
+            $this->assertFalse(@$bridge->CreateGroup($name));
+            $this->assertFalse(@$bridge->RenameGroup('Lights', $name));
+            $this->assertFalse(@$bridge->RenameDevice('Lamp', $name));
+            $this->assertFalse(@$bridge->RecallScene('/' . $name . '/', 1));
+            $this->assertFalse(@$bridge->StoreScene($name, 2, 'Evening'));
+            $this->assertSame('', $bridge->lastTopic);
+        }
+
+        $this->assertTrue($bridge->RenameDevice('Room/request', 'Room/request/Lamp'));
+        $this->assertSame('/bridge/request/device/rename', $bridge->lastTopic);
+        $this->assertSame(['from' => 'Room/request', 'to' => 'Room/request/Lamp'], $bridge->lastPayload);
+        $this->assertTrue($bridge->RenameGroup('Room/request', 'Room/Request'));
+        $this->assertSame('/bridge/request/group/rename', $bridge->lastTopic);
+        $this->assertTrue($bridge->CreateGroup('request'));
+        $this->assertTrue($bridge->RecallScene('Room/request/Lamp', 1));
+        $this->assertSame('/Room/request/Lamp/set', $bridge->lastTopic);
+    }
+
     public function testStoreSceneSendsSceneStoreCommand(): void
     {
         $bridge = $this->createBridgeTestDouble(true);

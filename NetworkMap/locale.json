@@ -1,6 +1,7 @@
 {
     "translations": {
         "de": {
+            "Ambiguous MQTT name \"%s\". Choose a different friendly name in Zigbee2MQTT.": "Der MQTT-Name „%s“ ist mehrdeutig. Bitte in Zigbee2MQTT einen anderen Namen wählen.",
             "MQTT Base Topic": "MQTT Basistopic",
             "Weak LQI warning threshold": "LQI-Warnwert für schwache Verbindungen",
             "View": "Ansicht",

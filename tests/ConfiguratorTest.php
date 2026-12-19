@@ -15,6 +15,56 @@ class ConfiguratorTest extends DumpInclude
     private const GROUP_MODULE_ID = '{11BF3773-E940-469B-9DD7-FB9ACD7199A2}';
     private const VIRTUAL_IO_MODULE_ID = '{6179ED6A-FC31-413C-BB8E-1204150CF376}';
 
+    public function testAmbiguousFriendlyNamesAreListedWithoutChangingExistingAssignments(): void
+    {
+        $splitter = IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID);
+        $id = IPS_CreateInstance(self::CONFIGURATOR_MODULE_ID);
+        IPS_SetProperty($id, 'MQTTBaseTopic', 'zigbee2mqtt');
+        IPS_ConnectInstance($id, $splitter);
+        IPS_ApplyChanges($id);
+        $device = $this->CreateConfiguredDevice('zigbee2mqtt', 'Desk/request', $splitter);
+        $this->CreateConfiguredDevice('other', 'Other/request', $splitter);
+        $this->CreateConfiguredDevice('zigbee2mqtt', 'Foreign/request', IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID));
+        $group = IPS_CreateInstance(self::GROUP_MODULE_ID);
+        IPS_SetConfiguration($group, json_encode(['MQTTBaseTopic' => 'zigbee2mqtt', 'MQTTTopic' => 'Lights/request', 'GroupId' => 14]));
+        IPS_ConnectInstance($group, $splitter);
+        IPS_ApplyChanges($group);
+        $configurator = new class($id) extends Zigbee2MQTTConfigurator {
+            protected function HasActiveParent(): bool
+            {
+                return true;
+            }
+
+            protected function ReadPropertyString(string $Name): string
+            {
+                return IPS_GetProperty($this->InstanceID, $Name);
+            }
+        };
+        $configurator->Create();
+        $configurator->Multi_ConfiguratorCache = [
+            'scope'   => [$splitter, 'zigbee2mqtt', false],
+            'devices' => ['list' => [
+                ['friendly_name' => 'Safe/request/Lamp', 'ieeeAddr' => '0x1234', 'type' => 'Router'],
+                ['friendly_name' => 'New/request', 'ieeeAddr' => '0x5678', 'type' => 'Router']
+            ]],
+            'groups'  => ['list' => [['id' => 14, 'friendly_name' => 'Lights/request', 'members' => []]]]
+        ];
+        $form = json_decode($configurator->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
+        $labels = implode("\n", array_column($form['elements'], 'caption'));
+        foreach (['Desk/request', 'Lights/request', 'New/request'] as $name) {
+            $this->assertSame(1, substr_count($labels, $name));
+        }
+        $this->assertStringNotContainsString('Safe/request', $labels);
+        $this->assertStringNotContainsString('Foreign/request', $labels);
+        $this->assertStringNotContainsString('Other/request', $labels);
+        $this->assertSame('Desk/request', IPS_GetProperty($device, 'MQTTTopic'));
+        $this->assertSame('Lights/request', IPS_GetProperty($group, 'MQTTTopic'));
+        foreach ([$device, $group] as $index => $instance) {
+            $rows = array_column($form['actions'][$index]['items'][0]['values'], null, 'topic');
+            $this->assertSame($instance, $rows[IPS_GetProperty($instance, 'MQTTTopic')]['instanceID']);
+        }
+    }
+
     public function testReceiveDataIgnoresIncompleteMqttFrames(): void
     {
         $configuratorID = IPS_CreateInstance(self::CONFIGURATOR_MODULE_ID);

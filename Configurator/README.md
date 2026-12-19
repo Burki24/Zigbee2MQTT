@@ -36,6 +36,12 @@ Mit dieser Instanz werden die Geräte und Gruppen aus Zigbee2MQTT ausgelesen und
 
 ## 3. Verwendung der Instanzen
 
+**Mehrdeutige MQTT-Namen.** Der Konfigurator zeigt betroffene Geräte und Gruppen aus Zigbee2MQTT sowie lokal konfigurierte Topics derselben Installation an. Beispielsweise kann Zigbee2MQTT den Befehl `Raum/request/set` an `Raum` statt an `Raum/request` richten. Vermeide deshalb die Endung `/request` und die Pfadsegmente `/set` und `/get`. Namen wie `Raum/request/Lampe`, `Raum/Request` oder `request` bleiben gültig.
+
+Bei bestehenden Namen mit der Endung `/request` bleiben klassische Befehle und Szenen möglich, solange die passende Bridge online ist und eine stabile Zigbee2MQTT-Version bis einschließlich 2.14.4 meldet. Bei `2.14.4-dev`, 2.15.0 oder unbekannter Version verhindert das Modul den klassischen Versand an solche Namen. [Bestätigte Gerätebefehle](../Device/README.md#bestätigte-gerätebefehle) können nach erfolgreicher Prüfung der Transaktionsunterstützung weiterhin verwendet werden. Eingebettete `/get`- oder `/set`-Segmente bleiben gesperrt.
+
+Das Modul benennt nichts automatisch um. Ändere betroffene Namen bei Bedarf manuell in Zigbee2MQTT, aktualisiere die Listen und prüfe das Topic der vorhandenen Symcon-Instanz sowie Skripte und externe MQTT-Abonnements.
+
 Der Konfigurator liest die von Zigbee2MQTT bereitgestellten Geräte und Gruppen aus und gleicht sie mit den vorhandenen Symcon-Instanzen ab. Voraussetzung ist eine passende [Bridge-Instanz](../Bridge/README.md) mit gleicher MQTT-Verbindung und gleichem MQTT-Basistopic.
 
 Richten Sie die Bridge bei der Ersteinrichtung als eigene Instanz im Symcon-Objektbaum ein. Installieren oder aktualisieren Sie anschließend in der Bridge-Konfiguration die [Symcon-Erweiterung in Zigbee2MQTT](../README.md).

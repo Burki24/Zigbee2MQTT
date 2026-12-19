@@ -13,7 +13,7 @@ All module directories and `actions/` include German and English READMEs coverin
 
 ## Entwicklung und Nachweise / Development and evidence
 
-- [Prüfnachweis / Verification](VERIFICATION.md) – FP400-Praxistests, Erkennen-Migration, Dokumentationsprüfung, Abgleich mit Beta 5.43 und Grenzen der Prüfungen.
+- [Prüfnachweis / Verification](VERIFICATION.md) – dynamische MQTT-Listen, FP400-Praxistests, Erkennen-Migration, Dokumentationsprüfung, Abgleich mit Beta 5.43 und Grenzen der Prüfungen.
 - [Simulator Deutsch](../tests/DeviceSimulator/README.md) / [English simulator guide](../tests/DeviceSimulator/README.en.md): isolierte MQTT-Simulation ohne Funkhardware.
 - [Übersetzungssuche](SymconScripts/FindMissingTranslations.php): bewusst auszuführendes Symcon-Skript, das standardmäßig einen Bericht als Stringvariable unterhalb des Skripts erzeugt. `refreshInstancesBeforeScan` ist standardmäßig aus; die Aktivierung kann Instanzen neu übernehmen und MQTT-Kommunikation auslösen. Nur nach Prüfung der Optionen verwenden.
 
@@ -63,12 +63,28 @@ The translation scanner is a manually executed Symcon script. By default it crea
 
 ## Arbeitspaket 7 – Weitere dynamische Gerätelisten / Work package 7 – Other dynamic device lists
 
-**Offen · Open** · Übernommen aus Teilpaket 6.10g / Moved from subtask 6.10g
+**Abgeschlossen am 19.12.2026 · Completed on 19 December 2026** · [Prüfnachweis / Verification](VERIFICATION.md#dynamische-mqtt-listen)
 
-- [ ] Für weitere Geräte untersuchen, welche Listen einen vollständigen Zustand, Teilmeldungen oder Ereignisse enthalten. Je Liste klären, wie sich verkürzte und leere Listen, Umsortierungen und fehlende Felder auf bestehende Variablen, Archive und Automationen auswirken.
+- [x] **7.1** – Den Prüfauftrag aus 6.10g übernehmen und für Variante E+ vollständige Listen, Teilmeldungen und Ereignisse unterscheiden.
 
-  Identify which lists on other devices represent complete snapshots, partial updates or events. For each list, assess how shorter or empty lists, reordering and omitted fields affect existing variables, archives and automations.
+  Complete the investigation transferred from 6.10g and distinguish full lists, partial reports and events for variant E+.
 
-Die FP400-Regeln gelten weiterhin nur für `native_zones` des FP400. Über eine Erweiterung wird nach der Untersuchung entschieden.
+- [x] **7.2–7.3** – [Regressionstests](../tests/DynamicListTest.php) für verkürzte, leere und umsortierte Listen sowie fehlende Felder ergänzen. Sieben Listen anhand von Gerätemodell und Expose erkennen und gemeinsam auswerten.
 
-The FP400 rules still apply only to `native_zones` on the FP400. The findings will inform any decision to extend support.
+  Add regression tests for shorter, empty and reordered lists and missing fields. Identify seven supported lists by device model and expose and process them through shared logic.
+
+- [x] **7.4** – Entfallene und unbestätigte Listenfelder in der lokalen und zentralen Variablenwartung schützen. IDs, letzte Werte, Archive und Referenzen erhalten.
+
+  Protect missing and unconfirmed fields in local and centralized maintenance. Preserve IDs, last values, archives and references.
+
+- [x] **7.5** – Für [Automationen](../Device/README.md) je Liste zwei optionale, schreibgeschützte Variablen für Meldungsstatus und Anzahl bereitstellen.
+
+  Provide two optional read-only variables per list for [automations](../Device/README.en.md), one for report status and one for count.
+
+- [x] **7.6 und 7.6.1** – Ereignisreihenfolge und Neustartverhalten prüfen. Vier Fehler bei überlappenden Meldungen, Kontextwechseln, Wiederholungen und Alarmen beheben und mit elf zusätzlichen Testfällen absichern.
+
+  Check event order and restart behavior. Fix four issues involving overlapping reports, context changes, retries and alarms and cover them with eleven additional test cases.
+
+- [x] **7.7** – Regression und Dokumentation prüfen. Am FP400 den Übergang von einer unbekannten Liste über ein erkanntes Ziel zur leeren Liste nachweisen und die Prüfgrenzen festhalten.
+
+  Verify regressions and documentation. Confirm the transition from an unknown list to one target and then an empty list on the FP400 and record coverage limits.

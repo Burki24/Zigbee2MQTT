@@ -266,6 +266,23 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
         $IPSDevicesByIEEE = $this->GetIPSInstancesByIEEE(); // ALLE Device-Instanzen mit IEEE holen
         $this->SendDebug('IPS Devices IEEE', json_encode($IPSDevicesByIEEE), 0);
         $IPSDevicesByTopic = $this->GetIPSInstancesByBaseTopic(self::GUID_MODULE_DEVICE, $BaseTopic); // Nur Device-Instanzen mit gleichem BaseTopic holen
+        $IPSGroupByTopic = $this->GetIPSInstancesByBaseTopic(self::GUID_MODULE_GROUP, $BaseTopic);
+        // Include locally configured names even when the network snapshot is stale or already renamed.
+        $ambiguousNames = array_filter(array_unique(array_merge(
+            $IPSDevicesByTopic,
+            $IPSGroupByTopic,
+            array_column($Devices, 'friendly_name'),
+            array_column($Groups, 'friendly_name')
+        )), static fn (mixed $name): bool => \is_string($name) && self::IsAmbiguousFriendlyName($name));
+        if ($ambiguousNames !== []) {
+            $Form['elements'][] = [
+                'type'    => 'Label',
+                'caption' => $this->Translate('These MQTT names may cause commands to reach the wrong target. Review them before upgrading Zigbee2MQTT.')
+            ];
+            foreach ($ambiguousNames as $name) {
+                $Form['elements'][] = ['type' => 'Label', 'caption' => $name];
+            }
+        }
         $this->SendDebug('IPS Devices Topic', json_encode($IPSDevicesByTopic), 0);
         $paths = [];
         $primaryIndex = $this->BuildInstanceIndex($IPSDevicesByIEEE);
@@ -372,7 +389,6 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
         $this->SendDebug('NetworkGroups', 'Count: ' . \count($Groups), 0);
         $IPSGroupById = $this->GetIPSInstancesByGroupId(); // Alle Gruppen Instanzen holen wo BaseTopic und Splitter zu uns passen
         $this->SendDebug('IPS Group Id', json_encode($IPSGroupById), 0);
-        $IPSGroupByTopic = $this->GetIPSInstancesByBaseTopic(self::GUID_MODULE_GROUP, $BaseTopic); // Alle Gruppen Instanzen holen wo das BaseTopic zu uns passt
         $this->SendDebug('IPS Group Topic', json_encode($IPSGroupByTopic), 0);
 
         $paths = [];

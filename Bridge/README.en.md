@@ -33,6 +33,8 @@ The Bridge keeps up to 512 device mappings and their availability in memory usin
 
 `Z2M_GetCachedAvailability($bridgeID, $gatewayID, $baseTopic, $deviceTopic, $ieee)` returns `online` or `offline` for a matching device. Missing or conflicting data returns an empty string.
 
+`Z2M_UsesLegacyCommandTopics($bridgeID, $gatewayID, $baseTopic)` returns `true` only when the Bridge for that connection and base topic is online and has reported a stable Zigbee2MQTT version up to and including 2.14.4. After a disconnect, the Bridge must receive `bridge/info` again. The module uses this check for existing names ending in `/request`.
+
 With an MQTT 5 Client connected, choose **QoS for outgoing MQTT commands** in the Bridge and apply the configuration. The setting is shared by the Bridge and module instances connected to the same MQTT splitter with the same base topic. The default is QoS 0. QoS 1 can deliver a message more than once. QoS 1 and 2 give a broker confirmation for the MQTT publication. Zigbee2MQTT reports the outcome of the command in its response.
 
 Use **MQTT command expiry (0 = off)** to set a lifetime in seconds for those outgoing commands and requests. The MQTT 5 broker drops queued messages whose delivery has yet to start when the interval expires. Commands already delivered continue to run. The default `0` sends messages without an expiry interval. This setting is available with a connected MQTT 5 Client.

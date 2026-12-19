@@ -46,14 +46,29 @@ trait DeviceTransactions
         if ($scope === null || !$this->HasActiveParent()) {
             return ['status' => 'unavailable', 'data' => []];
         }
+        // Appending /request/get or /request/set makes a final /request part of the name.
+        // Embedded /get and /set still split the topic before the intended operation.
+        if (!$this->ValidateFriendlyName($scope['device'], allowRequestSuffix: true)) {
+            return ['status' => 'invalid', 'data' => []];
+        }
 
+        $requestSuffix = str_ends_with($scope['device'], '/request');
+        $legacy = $requestSuffix && $this->HasLegacyCommandBridge();
         // A converter may expose an actual property named "transaction" on the original topics.
-        $supported = !array_key_exists('transaction', $payload) && $this->ProbeDeviceTransactions($scope);
+        $property = array_key_exists('transaction', $payload);
+        if ($requestSuffix && !$legacy && $property) {
+            return ['status' => 'invalid', 'data' => []];
+        }
+        $supported = !$legacy && !$property && $this->ProbeDeviceTransactions($scope);
         if ($this->ReadDeviceTransactionScope() !== $scope || !$this->HasActiveParent()) {
             return ['status' => 'unavailable', 'data' => []];
         }
         $topic = '/' . $scope['device'];
         if (!$supported) {
+            // A failed probe is never evidence that a classic command will reach this device.
+            if ($requestSuffix && (!$legacy || !$this->HasLegacyCommandBridge())) {
+                return ['status' => 'unavailable', 'data' => []];
+            }
             $sent = $this->SendData($topic . '/' . $operation, $payload, 0) === true;
             return ['status' => $sent ? 'sent' : 'unavailable', 'data' => []];
         }

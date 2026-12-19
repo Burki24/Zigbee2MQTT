@@ -56,11 +56,73 @@ trait SendData
     public function CommandExt(string $topic, string $value): bool //ohne MQTTTopic
     {
         $payload = $this->DecodeCommandPayload($value);
-        if ($payload === null) {
+        if ($payload === null || !$this->ValidateBridgeNameChange($topic, $payload)) {
+            return false;
+        }
+        // A raw topic has no separate target. Use RequestGet/RequestSet for confirmed device requests.
+        if (preg_match('~^(?!bridge/)(.+)/(?:get|set)(?:/|\z)~', trim($topic, '/'), $match)
+            && !$this->ValidateClassicCommandTarget($match[1])) {
             return false;
         }
 
         return $this->SendData('/' . $topic, $payload, 0);
+    }
+
+    // Zigbee2MQTT splits at the first /get or /set and consumes an optional /request before it.
+    // Check the friendly name only, never the base topic or a generated request suffix.
+    protected static function IsAmbiguousFriendlyName(string $name, bool $allowRequestSuffix = false): bool
+    {
+        $name = trim($name, '/');
+        return (!$allowRequestSuffix && str_ends_with($name, '/request'))
+            || preg_match('~/(?:get|set)(?:/|\z)~', $name) === 1;
+    }
+
+    protected function ValidateFriendlyName(string $name, bool $allowRequestSuffix = false): bool
+    {
+        if (!self::IsAmbiguousFriendlyName($name, $allowRequestSuffix)) {
+            return true;
+        }
+
+        trigger_error(\sprintf($this->Translate('Ambiguous MQTT name "%s". Choose a different friendly name in Zigbee2MQTT.'), $name), E_USER_NOTICE);
+        return false;
+    }
+
+    protected function ValidateClassicCommandTarget(string $name): bool
+    {
+        $allowRequestSuffix = str_ends_with(trim($name, '/'), '/request') && $this->HasLegacyCommandBridge();
+        return $this->ValidateFriendlyName($name, $allowRequestSuffix);
+    }
+
+    protected function HasLegacyCommandBridge(): bool
+    {
+        if (!isset($this->InstanceID) || !IPS_InstanceExists($this->InstanceID) || !\function_exists('Z2M_UsesLegacyCommandTopics')) {
+            return false;
+        }
+        try {
+            $bridge = $this->FindMatchingBridgeInstanceID();
+            if ($bridge === false) {
+                return false;
+            }
+            $gateway = IPS_GetInstance($this->InstanceID)['ConnectionID'];
+            $base = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
+            return $bridge === $this->InstanceID
+                ? $this->UsesLegacyCommandTopics($gateway, $base)
+                : \Z2M_UsesLegacyCommandTopics($bridge, $gateway, $base) === true;
+        } catch (\Throwable) {
+            // A missing or reloading bridge cannot establish that the old parser is active.
+            return false;
+        }
+    }
+
+    // Only the destination is checked so existing names can still be corrected manually.
+    protected function ValidateBridgeNameChange(string $topic, array $payload): bool
+    {
+        $name = match (trim($topic, '/')) {
+            'bridge/request/device/rename', 'bridge/request/group/rename' => $payload['to'] ?? null,
+            'bridge/request/group/add'                                    => $payload['friendly_name'] ?? null,
+            default                                                       => null
+        };
+        return !\is_string($name) || $this->ValidateFriendlyName($name);
     }
 
     /**
@@ -308,6 +370,9 @@ trait SendData
             null
         );
         if (!\is_string($configuredTopic) || trim($configuredTopic, '/') === '') {
+            return null;
+        }
+        if ($Property === self::MQTT_TOPIC && !$this->ValidateClassicCommandTarget($configuredTopic)) {
             return null;
         }
 

@@ -9,52 +9,42 @@ include_once __DIR__ . '/DumpInclude.php';
  */
 class DevicesTest extends DumpInclude
 {
+    public function testRequestSuffixUsesOnlyCorrelatedDeviceTopics(): void
+    {
+        $device = $this->createTransactionDevice('Room/request');
+        $this->assertSame('ok', $device->RequestSet(['state' => 'ON'], 100)['status']);
+        $this->assertTrue($device->Command('request/get', '{"state":""}'));
+        $this->assertSame('error', $device->RequestSet(['brightness' => 80], 100)['status']);
+        $this->assertSame('invalid', @$device->RequestSet(['transaction' => 'property'])['status']);
+        $this->assertFalse(@$device->SendSetCommand(['state' => 'OFF']));
+        $device->mode = 'timeout';
+        $this->assertSame('unconfirmed', $device->RequestSet(['state' => 'TOGGLE'], 20)['status']);
+        $this->assertSame('unavailable', @$device->RequestGet(['state' => ''], 100)['status']);
+        $this->assertFalse(@$device->Command('request/set', '{"state":"OFF"}'));
+        $this->assertSame([
+            'home/z2m/Room/request/request/get',
+            'home/z2m/Room/request/request/set',
+            'home/z2m/Room/request/request/get',
+            'home/z2m/Room/request/request/set',
+            'home/z2m/Room/request/request/set',
+            'home/z2m/Room/request/request/get'
+        ], array_column($device->published, 0));
+        $this->assertSame(['transaction'], array_keys($device->published[5][1]));
+    }
+
+    public function testEmbeddedCommandSegmentsRemainInvalidEvenForConfirmedRequests(): void
+    {
+        foreach (['Room/get', 'Room/set/Lamp', 'Room/get/request', 'Room/set/request'] as $name) {
+            $device = $this->createTransactionDevice($name);
+            $this->assertSame('invalid', @$device->RequestSet(['state' => 'ON'])['status']);
+            $this->assertSame('invalid', @$device->RequestGet(['state' => ''])['status']);
+            $this->assertSame([], $device->published);
+        }
+    }
+
     public function testDeviceTransactionsRequireTheMatchingResponseAndFallBackOnlyBeforeSending(): void
     {
-        $id = IPS_CreateInstance('{E5BB36C6-A70B-EB23-3716-9151A09AC8A2}');
-        $device = new class($id) extends Zigbee2MQTTDevice {
-            public array $published = [];
-            public string $mode = 'current';
-
-            protected function HasActiveParent(): bool
-            {
-                return true;
-            }
-
-            protected function SendDataToParent(string $data): string
-            {
-                $frame = json_decode($data, true, 512, JSON_THROW_ON_ERROR);
-                $topic = $frame['Topic'];
-                $payload = json_decode(hex2bin($frame['Payload']), true, 512, JSON_THROW_ON_ERROR);
-                $this->published[] = [$topic, $payload];
-                if (!isset($payload['transaction']) || $this->mode === 'legacy' || $this->mode === 'timeout') {
-                    return '';
-                }
-
-                $responseTopic = preg_replace('~/request/(set|get)$~', '/response/$1', $topic);
-                $response = ['transaction' => $payload['transaction'], 'status' => 'ok', 'data' => []];
-                $deliver = function (string $replyTopic, array $reply, bool $retain = false): void
-                {
-                    $this->ReceiveData(json_encode(['Topic' => $replyTopic, 'Payload' => bin2hex(json_encode($reply)), 'Retain' => $retain]));
-                };
-                if (isset($payload['brightness'])) {
-                    $deliver(str_replace('/response/set', '/response/get', $responseTopic), $response);
-                    $deliver($responseTopic, $response, true);
-                    $deliver($responseTopic, ['transaction' => $payload['transaction'] + 1] + $response);
-                    $deliver($responseTopic, ['status' => 'error', 'error_details' => ['brightness' => 'Rejected']] + $response);
-                    $deliver($responseTopic, $response);
-                } else {
-                    $deliver($responseTopic, $response);
-                }
-                return '';
-            }
-        };
-        $device->Create();
-        $device->SetProperty('MQTTBaseTopic', 'home/z2m');
-        $device->SetProperty('MQTTTopic', 'Room/request/Lamp');
-        $device->ApplyChanges();
-        $device->BUFFER_MQTT_SUSPENDED = false;
-
+        $device = $this->createTransactionDevice('Room/request/Lamp');
         $result = $device->RequestSet(['brightness' => 80], 100);
         $this->assertSame('error', $result['status']);
         $this->assertSame(['brightness' => 'Rejected'], $result['error_details']);
@@ -4089,6 +4079,54 @@ class DevicesTest extends DumpInclude
         $this->assertArrayHasKey('wifi_config__enabled', $catalog);
         $this->assertSame([], $this->readStubAttributeArray($iid, 'DisabledVariables'));
         $this->assertSame([], $this->readStubAttributeArray($iid, 'DeletedVariables'));
+    }
+
+    private function createTransactionDevice(string $topic): Zigbee2MQTTDevice
+    {
+        $id = IPS_CreateInstance('{E5BB36C6-A70B-EB23-3716-9151A09AC8A2}');
+        $device = new class($id) extends Zigbee2MQTTDevice {
+            public array $published = [];
+            public string $mode = 'current';
+
+            protected function HasActiveParent(): bool
+            {
+                return true;
+            }
+
+            protected function SendDataToParent(string $data): string
+            {
+                $frame = json_decode($data, true, 512, JSON_THROW_ON_ERROR);
+                $topic = $frame['Topic'];
+                $payload = json_decode(hex2bin($frame['Payload']), true, 512, JSON_THROW_ON_ERROR);
+                $this->published[] = [$topic, $payload];
+                if (!isset($payload['transaction']) || $this->mode === 'legacy' || $this->mode === 'timeout') {
+                    return '';
+                }
+
+                $responseTopic = preg_replace('~/request/(set|get)$~', '/response/$1', $topic);
+                $response = ['transaction' => $payload['transaction'], 'status' => 'ok', 'data' => []];
+                $deliver = function (string $replyTopic, array $reply, bool $retain = false): void
+                {
+                    $this->ReceiveData(json_encode(['Topic' => $replyTopic, 'Payload' => bin2hex(json_encode($reply)), 'Retain' => $retain]));
+                };
+                if (isset($payload['brightness'])) {
+                    $deliver(str_replace('/response/set', '/response/get', $responseTopic), $response);
+                    $deliver($responseTopic, $response, true);
+                    $deliver($responseTopic, ['transaction' => $payload['transaction'] + 1] + $response);
+                    $deliver($responseTopic, ['status' => 'error', 'error_details' => ['brightness' => 'Rejected']] + $response);
+                    $deliver($responseTopic, $response);
+                } else {
+                    $deliver($responseTopic, $response);
+                }
+                return '';
+            }
+        };
+        $device->Create();
+        $device->SetProperty('MQTTBaseTopic', 'home/z2m');
+        $device->SetProperty('MQTTTopic', $topic);
+        $device->ApplyChanges();
+        $device->BUFFER_MQTT_SUSPENDED = false;
+        return $device;
     }
 
     private function readRoomClimateTileData(Zigbee2MQTTDevice $device): array

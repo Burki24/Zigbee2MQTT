@@ -517,6 +517,10 @@ Auch wenn ein Gerät denselben Wert erneut meldet, aktualisiert das Modul die zu
 
 ### Bestätigte Gerätebefehle <!-- omit in toc -->
 
+Für ein Gerät namens `Raum/request` verwenden die folgenden Funktionen und `Z2M_Command` mit `request/set` oder `request/get` nach erfolgreicher Testanfrage die eindeutigen Topics `Raum/request/request/set` und `Raum/request/request/get`. Bleibt die Testanfrage unbeantwortet, erhältst du `unavailable`. Das Modul sendet keinen Ersatzbefehl. Die Geräteeigenschaft `transaction` benötigt den klassischen Versand und liefert bei gesperrtem Versand `invalid`.
+
+Nur wenn die passende Bridge online ist und eine stabile Version bis einschließlich 2.14.4 meldet, verwendet das Modul für diese Endung direkt den klassischen Versand. Das gilt auch für ein frei angegebenes Topic wie `Raum/request/set` in `Z2M_CommandExt`. Bei [Namen mit eingebettetem /get oder /set](../Configurator/README.md#3-verwendung-der-instanzen) liefern beide Anfragefunktionen bereits vor der Testanfrage `invalid`.
+
 ```php
 $result = Z2M_RequestSet(12345, ['brightness' => 80]);
 $result = Z2M_RequestGet(12345, ['state' => ''], 5000);

@@ -39,6 +39,9 @@ trait BridgeRequestHelper
      */
     private function SendCheckedBridgeRequest(string $Topic, array $Payload = [], int $Timeout = 5000): array|false
     {
+        if (!$this->ValidateBridgeNameChange($Topic, $Payload)) {
+            return false;
+        }
         return $this->ValidateCheckedBridgeResponse($Topic, $this->SendData($Topic, $Payload, $Timeout));
     }
 
@@ -124,7 +127,7 @@ trait BridgeRequestHelper
             return false;
         }
 
-        return $this->SendBridgeCommand('/' . $FriendlyName . '/set', $Payload);
+        return $this->ValidateClassicCommandTarget($FriendlyName) && $this->SendBridgeCommand('/' . $FriendlyName . '/set', $Payload);
     }
 
 }

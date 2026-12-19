@@ -8,6 +8,7 @@ declare(strict_types=1);
 trait BridgeConfigurationCommandHelper
 {
     private const ATTRIBUTE_REPORTED_MQTT_PROTOCOL = 'ReportedMqttProtocol';
+    private const LEGACY_COMMAND_SOURCE = 'LegacyCommandSource';
     private const STABLE_RELEASE_URL = 'https://api.github.com/repos/Koenkk/zigbee2mqtt/releases/latest';
     private const STABLE_VERSION_PATTERN = '/^v?([0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9})\z/';
 
@@ -223,6 +224,15 @@ trait BridgeConfigurationCommandHelper
             && \in_array($version, [3, 4, 5], true) ? $version : 0;
     }
 
+    /** Only an online stable release through 2.14.4 can safely address a legacy name ending in /request. */
+    public function UsesLegacyCommandTopics(int $GatewayID, string $BaseTopic): bool
+    {
+        return $GatewayID > 0 && $this->GetBridgeMqttGatewayID() === $GatewayID
+            && $BaseTopic !== '' && $this->ReadPropertyString(self::MQTT_BASE_TOPIC) === $BaseTopic
+            && $this->HasActiveParent() && $this->GetValue('state')
+            && $this->GetBuffer(self::LEGACY_COMMAND_SOURCE) === json_encode([$GatewayID, $BaseTopic]);
+    }
+
     protected function ReadZigbee2MQTTReleaseMetadata(): string|false
     {
         $context = stream_context_create([
@@ -276,6 +286,15 @@ trait BridgeConfigurationCommandHelper
     private function BuildBridgeConnectionStatus(): string
     {
         return $this->Translate($this->HasActiveParent() && $this->GetValue('state') ? 'Online' : 'Offline - version information was last reported');
+    }
+
+    private function RememberCommandParser(array $info, string $baseTopic): void
+    {
+        $version = $info['version'] ?? null;
+        // 2.14.4-dev already interprets /request/set differently from stable 2.14.4.
+        $legacy = \is_string($version) && preg_match(self::STABLE_VERSION_PATTERN, $version, $match)
+            && version_compare($match[1], '2.14.4', '<=');
+        $this->SetBuffer(self::LEGACY_COMMAND_SOURCE, $legacy ? json_encode([$this->GetBridgeMqttGatewayID(), $baseTopic]) : '');
     }
 
     /**

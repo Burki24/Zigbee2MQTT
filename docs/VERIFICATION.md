@@ -1,6 +1,52 @@
 # Dokumentations- und Migrationsnachweis / Verification
 
-Stand **18.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
+Stand **19.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
+
+## Dynamische MQTT-Listen
+
+**Arbeitspaket 7 abgeschlossen · Work package 7 completed** · 19.12.2026 · Symcon 10.0 · Zigbee2MQTT-Modul 7.0 · Symcon Extension 6.14
+
+### Umfang und Kompatibilität
+
+Der aus 6.10g übernommene Auftrag ist mit Variante E+ abgeschlossen. Die [Listendefinitionen](../Device/Helper/DynamicListDefinition.php) prüfen Gerätemodell und Expose gemeinsam. Sie erfassen Tuya-Fehler (`faults`), amina-S-Alarme (`alarms`), Radarziele von Aqara FP400 (`targets`) und Inovelli (`mmwave_targets`), den Aqara-Fütterungsplan (`schedule`), Hue-Farbverläufe (`gradient`) und HALO+-Wetterwarnungen (`weather_alerts_interest`).
+
+Pro Liste lassen sich `<pfad>_report_status` und `<pfad>_count` einzeln als schreibgeschützte Variablen anlegen. Der Status beschreibt die MQTT-Meldung. Die direkte Bestätigung der nativen FP400-Zonen über `native_zones_valid` bleibt getrennt. Bei Umsortierungen folgen bestehende Variablen weiterhin der Listenposition. Die Wartung schützt entfallene und unbestätigte Felder auch bei älteren Suchergebnissen.
+
+### Lokale Regression und Fehlerfälle
+
+Die [Regressionstests](../tests/DynamicListTest.php) prüfen verkürzte und leere Listen, Umsortierungen, fehlende Unterfelder, den Schutz von Archiven und Referenzen sowie das Verhalten nach Verlust der flüchtigen Puffer. Im Vergleich mit und ohne optionale Statusvariablen blieben die bisherigen Schreibvorgänge bei 23 Meldungen über alle sieben Listen gleich.
+
+| Fehlerfall aus 7.6 | Geprüfte Korrektur aus 7.6.1 |
+|---|---|
+| Überlappende Meldungen vermischten Positionswerte. | Die Instanz verarbeitet die Listen nacheinander. Im lokalen Belastungstest kamen 101 Abschlüsse in der erwarteten Reihenfolge an. |
+| Ein Topicwechsel konnte ein veraltetes `reported` hinterlassen. | Die Prüfung vor dem Schreiben verhindert den veralteten Abschluss. Meldungen aus dem vorherigen Kontext verfallen. |
+| Ein ausgefallener Wiederholungsmerker oder Timer verhinderte die Korrektur. | Das Modul prüft beide Schreibzugriffe und holt die Aktualisierung bei Bedarf beim nächsten Kontextabgleich nach. Positionswerte werden dabei nicht erneut geschrieben. |
+| Nach einem Schreibfehler bei `alarm_active` konnte die amina S eine Entwarnung anzeigen. | Der Status wechselt auf `unknown`. Die bisherige Anzahl bleibt bis zur nächsten auswertbaren Meldung erhalten. |
+
+Elf zusätzliche Testfälle sichern die Korrekturen ab. Im Abschlusslauf bestanden 627 PHP-Tests mit 8.587 Assertions und 74 JavaScript-Tests. Der gezielte Lauf in zufälliger Reihenfolge umfasste 118 Tests mit 1.980 Assertions. PHP CS Fixer, JSON- und Dokumentationsprüfung bestanden.
+
+### Praxisprüfung am FP400
+
+**Build 2709 · `69ee390`.** Die zwölf verglichenen Moduldateien stimmten mit dem Entwicklungsstand überein. Beide Bridges meldeten Extension 6.14 als geladen und aktuell. Die für den FP400 zuständige Bridge meldete Zigbee2MQTT 2.14.4-dev, Herdsman 11.4.1 und Converter 26.143.0. Nach dem Anlegen der beiden Statusvariablen blieben IDs, Typen und Aktionen der bisherigen Variablen unverändert. Die Geräteoption `tracking` wurde anschließend separat aktiviert und blieb eingeschaltet.
+
+| Beobachtung | `targets_report_status` | `targets_count` |
+|---|---|---|
+| Vor der ersten Zielliste lösten andere Meldungen keinen Listenabschluss aus. | `unknown` | 0 als Anfangswert |
+| Der Bewegungstest lieferte ein Ziel. | `reported` | 1 |
+| Bei gleichbleibender Anzahl rückte „Aktualisiert“ am Status vor. „Geändert“ blieb gleich. | `reported` | 1, ohne erneuten Schreibzugriff |
+| Nach dem Verlassen traf eine leere Liste ein. Die vier Positionsvariablen blieben erhalten. | `reported` | 0, vor dem Status geschrieben |
+
+In 25 aufeinanderfolgenden Symcon-Protokolleinträgen für den Meldungsstatus gingen jeweils alle vier Positionsschreibvorgänge voraus. Damit ist **Bei Aktualisierung** am Status auch für wiederholte Meldungen belegt. Ein später gestartetes Skript kann bereits die nächste Meldung sehen.
+
+**Prüfgrenzen.** Nur die FP400-Zielliste wurde an echter Hardware geprüft. Die übrigen sechs Listen, konkurrierende Aufrufe, der simulierte Neustart und erzwungene Fehler wurden lokal getestet. Die Produktion wurde weder neu gestartet noch für Fehlerfälle manipuliert. Personenzählung und native Zonen blieben unverändert. Die [Geräteanleitung](../Device/README.md) erläutert die Tracking-Voraussetzung und den Unterschied zwischen Anfangswert und leerer Liste. Bis Build 2711 (`2812755`) änderten sich gegenüber dem Praxisstand nur die beiden Geräteanleitungen und die Versionsmetadaten.
+
+### Work package 7 in English
+
+Variant E+ covers seven MQTT lists. Each offers an optional read-only report status and count. Existing variables retain their positional meaning and maintenance protects missing fields. Direct FP400 zone confirmation remains separate. Eleven additional regression cases cover overlapping reports, context changes, retry setup failures and failed amina S alarm writes. All 627 PHP tests (8,587 assertions) and 74 JavaScript tests passed.
+
+On build 2709, the FP400 started with `unknown` and an initial count of zero. With tracking enabled, movement produced `reported` and one target. In 25 successive updates, all four position fields preceded the status. The unchanged count was not rewritten. An empty list then updated the count to zero before the status. The position variables retained their last values. Tracking remains enabled. See the [device guide](../Device/README.en.md).
+
+Only FP400 targets were tested on hardware. The other six lists, concurrent reports, restart behavior and injected failures were tested locally. Changes through build 2711 were limited to the device guides and version metadata.
 
 ## Aqara FP400
 

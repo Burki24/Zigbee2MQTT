@@ -238,6 +238,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
 
         $BaseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
         if ($this->GetBuffer('AvailabilityBase') !== $BaseTopic) {
+            $this->SetBuffer(self::LEGACY_COMMAND_SOURCE, '');
             $this->ClearAvailabilityCache();
             $this->SetBuffer('AvailabilityBase', $BaseTopic);
         }
@@ -332,6 +333,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
             || ($SenderID === $this->ReadAttributeInteger('ConnectionStatusParentID') && $SenderID > 0 && $Message === IM_CHANGESTATUS)
         ) {
             if ($Message === FM_DISCONNECT || ($Message === IM_CHANGESTATUS && ($Data[0] ?? null) !== IS_ACTIVE)) {
+                $this->SetBuffer(self::LEGACY_COMMAND_SOURCE, '');
                 $this->ClearAvailabilityCache();
             }
             $this->SynchronizeBridgeConnectionMessages();
@@ -837,6 +839,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
             case 'state':
                 if ($ReceiveTopic === $BaseTopic . '/bridge/state' && \in_array($Payload['state'] ?? null, ['online', 'offline'], true)) {
                     if ($Payload['state'] === 'offline') {
+                        $this->SetBuffer(self::LEGACY_COMMAND_SOURCE, '');
                         $this->ClearAvailabilityCache();
                     }
                     $this->SetValue('state', $Payload['state'] === 'online');
@@ -848,6 +851,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
                 if ($ReceiveTopic !== $BaseTopic . '/bridge/info' || !\is_array($Payload)) {
                     break;
                 }
+                $this->RememberCommandParser($Payload, $BaseTopic);
                 $this->RememberReportedMqttProtocol($Payload, $BaseTopic);
                 if (isset($Payload['log_level'])) {
                     $this->SetValue('log_level', $Payload['log_level']);
