@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 include_once __DIR__ . '/stubs/autoload.php';
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 
@@ -45,6 +46,81 @@ class NetworkMapTest extends TestCase
         $finished = $map->readMapAttribute('Scan');
         $map->ReceiveData($response);
         $this->assertSame($finished, $map->readMapAttribute('Scan'));
+    }
+
+    public static function retainedScanReplies(): array
+    {
+        return [
+            'quick scan, cached topology' => [false, true, 'ok'],
+            'full scan, cached topology'  => [true, 1, 'ok'],
+            'quick scan, cached error'    => [false, 1, 'error'],
+            'full scan, cached error'     => [true, true, 'error']
+        ];
+    }
+
+    #[DataProvider('retainedScanReplies')]
+    public function testRetainedReplyWithMatchingIdLeavesScanPending(bool $routes, bool|int $retain, string $status): void
+    {
+        $map = $this->createMapTestDouble();
+        $map->writeMapAttribute('Topology', ['captured_at' => 123, 'nodes' => [], 'links' => []]);
+        $map->publications = ['scan-1'];
+        $this->assertTrue($map->StartNetworkScan($routes));
+        $scan = $map->readMapAttribute('Scan');
+        $export = $map->ExportNetworkMapRaw();
+        $map->updatedFields = [];
+        $map->lastVisualizationValue = null;
+
+        $id = $routes ? (string) $scan['transaction'] : $scan['transaction'];
+        $payload = ['transaction' => $id, 'status' => $status];
+        if ($status === 'ok') {
+            $payload['data'] = ['type' => 'raw', 'value' => ['nodes' => [], 'links' => []], 'routes' => $routes];
+        } else {
+            $payload['error'] = 'cached failure';
+        }
+        $map->ReceiveData(json_encode([
+            'Topic'   => 'zigbee2mqtt/bridge/response/networkmap',
+            'Retain'  => $retain,
+            'Payload' => $routes ? json_encode($payload) : bin2hex(json_encode($payload))
+        ]));
+
+        $this->assertSame($scan, $map->readMapAttribute('Scan'));
+        $this->assertSame($export, $map->ExportNetworkMapRaw());
+        $this->assertSame([], $map->updatedFields);
+        $this->assertNull($map->lastVisualizationValue);
+        $this->assertFalse($map->StartNetworkScan(!$routes));
+
+        $map->publishReasons['scan-1'] = 0;
+        $map->RequestAction('UpdateScanStatus', true);
+        $this->assertTrue($map->readMapAttribute('Scan')['running']);
+        $this->assertSame(0, $map->readMapAttribute('Scan')['broker_reason']);
+
+        $nodes = [['ieeeAddr' => '0x0000000000000001', 'friendlyName' => 'Live router', 'type' => 'Router']];
+        $map->ReceiveData($this->buildRawResponse(['nodes' => $nodes, 'links' => []], $routes));
+        $this->assertFalse($map->readMapAttribute('Scan')['running']);
+        $this->assertSame($scan['transaction'], $map->readMapAttribute('Scan')['transaction']);
+        $this->assertSame('', $map->readMapAttribute('Scan')['error']);
+        $this->assertSame($nodes, $map->readMapAttribute('Topology')['nodes']);
+        $this->assertSame($routes, $map->readMapAttribute('Topology')['routes_included']);
+    }
+
+    public function testLiveScanRepliesAcceptExplicitFalseAndZeroWithStringTransaction(): void
+    {
+        $map = $this->createMapTestDouble();
+        foreach ([false, 0] as $retain) {
+            $this->assertTrue($map->StartNetworkScan(false));
+            $map->ReceiveData(json_encode([
+                'Topic'   => 'zigbee2mqtt/bridge/response/networkmap',
+                'Retain'  => $retain,
+                'Payload' => bin2hex(json_encode([
+                    'transaction' => (string) $map->lastPayload['transaction'],
+                    'status'      => 'error',
+                    'error'       => 'live failure'
+                ]))
+            ]));
+            $scan = $map->readMapAttribute('Scan');
+            $this->assertFalse($scan['running']);
+            $this->assertSame('live failure', $scan['error']);
+        }
     }
 
     public function testLateFailureAfterResetDoesNotStopReplacementScan(): void
