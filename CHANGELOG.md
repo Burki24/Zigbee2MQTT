@@ -12,6 +12,7 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 ## 7.0 gegenüber dev_V6
 
 - Der [Konfigurator](Configurator/README.md#3-verwendung-der-instanzen) warnt vor mehrdeutigen MQTT-Namen. Für bestehende Namen wie `Raum/request` bleiben bestätigte Gerätebefehle und bei erkannter stabiler Version bis 2.14.4 auch klassische Befehle möglich. Das Modul verhindert unsichere Ersatzbefehle und lehnt mehrdeutige neue Namen ab. Bestehende Namen bleiben unverändert.
+- Beim Anlegen von Gruppen und beim Umbenennen prüft die Bridge neue MQTT-Namen auf Konflikte mit bekannten Geräten und Gruppen in beiden Richtungen. Der Konfigurator zeigt beide betroffenen Namen an. Geräte und Gruppen mit dem Topic `0` können wieder Meldungen empfangen.
 - Für sieben dynamische MQTT-Listen kannst du Meldungsstatus und Anzahl einzeln als schreibgeschützte Variablen anlegen. Automationen können über „Bei Aktualisierung“ am Meldungsstatus auch wiederholte Meldungen nach der Verarbeitung aller Listenwerte auswerten.
 - Die Variablen-Wartung schützt jetzt auch Einträge in unterstützten Listen für Fehler, Alarme, Radarziele, Fütterungspläne, Farbverläufe und Wetterwarnungen. Fehlen Positionen oder einzelne Felder, zeigt sie den Prüfgrund an. Der Löschschutz gilt auch für ältere Suchergebnisse.
 - Der FP400 wiederholt blockierte Kontextprüfungen und fehlgeschlagene Statusaktualisierungen lokal. Nach einem Topicwechsel kann eine alte Zonenbestätigung auch bei vorübergehend blockierter Prüfung nicht wieder gültig werden.

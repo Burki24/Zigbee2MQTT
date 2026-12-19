@@ -305,7 +305,7 @@ trait ExposeVariableRegistrationHelper
         $mqttTopic = $this->ReadPropertyString(self::MQTT_TOPIC);
 
         // Erst prüfen ob MQTTTopic gesetzt ist
-        if (empty($mqttTopic)) {
+        if ($mqttTopic === '') {
             $this->SendDebug(__FUNCTION__, 'MQTTTopic nicht gesetzt, überspringe Attribut Prüfung', 0);
             return true;
         }

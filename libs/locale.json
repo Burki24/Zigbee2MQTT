@@ -2,6 +2,8 @@
     "translations": {
         "de": {
             "Ambiguous MQTT name \"%s\". Choose a different friendly name in Zigbee2MQTT.": "Der MQTT-Name „%s“ ist mehrdeutig. Bitte in Zigbee2MQTT einen anderen Namen wählen.",
+            "Invalid or reserved MQTT name. Choose a different friendly name.": "Der MQTT-Name ist ungültig oder reserviert. Bitte einen anderen Namen wählen.",
+            "MQTT name conflicts with an existing device or group. Choose a different friendly name.": "Der MQTT-Name kollidiert mit einem vorhandenen Gerät oder einer Gruppe. Bitte einen anderen Namen wählen.",
             "Device not found. Check topic": "Gerät nicht gefunden. Topic prüfen.",
             "Change IEEE Address": "IEEE-Adresse ändern",
             "Warning!": "Warnung!",

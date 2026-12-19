@@ -7,6 +7,7 @@ namespace Zigbee2MQTT;
 require_once __DIR__ . '/ModuleUpdateGuard.php';
 
 require_once __DIR__ . '/ModuleConstants.php';
+require_once __DIR__ . '/MQTTNameHelper.php';
 
 /**
  * Sendet MQTT-Nachrichten und verwaltet die zugehörigen Request-/Response-Transaktionen.
@@ -17,6 +18,7 @@ require_once __DIR__ . '/ModuleConstants.php';
 trait SendData
 {
     use Constants;
+    use MQTTNameHelper;
 
     private const TRANSACTION_ID_MIN = 1;
     // JSON integers must round-trip exactly through Zigbee2MQTT's JavaScript runtime.
@@ -39,7 +41,7 @@ trait SendData
         }
 
         $configuredTopic = $this->BuildConfiguredMQTTTopic(self::MQTT_TOPIC, $topic);
-        if ($configuredTopic === null) {
+        if ($configuredTopic === null || !$this->ValidateBridgeNameChange($configuredTopic, $payload)) {
             return false;
         }
 
@@ -66,15 +68,6 @@ trait SendData
         }
 
         return $this->SendData('/' . $topic, $payload, 0);
-    }
-
-    // Zigbee2MQTT splits at the first /get or /set and consumes an optional /request before it.
-    // Check the friendly name only, never the base topic or a generated request suffix.
-    protected static function IsAmbiguousFriendlyName(string $name, bool $allowRequestSuffix = false): bool
-    {
-        $name = trim($name, '/');
-        return (!$allowRequestSuffix && str_ends_with($name, '/request'))
-            || preg_match('~/(?:get|set)(?:/|\z)~', $name) === 1;
     }
 
     protected function ValidateFriendlyName(string $name, bool $allowRequestSuffix = false): bool
@@ -112,17 +105,6 @@ trait SendData
             // A missing or reloading bridge cannot establish that the old parser is active.
             return false;
         }
-    }
-
-    // Only the destination is checked so existing names can still be corrected manually.
-    protected function ValidateBridgeNameChange(string $topic, array $payload): bool
-    {
-        $name = match (trim($topic, '/')) {
-            'bridge/request/device/rename', 'bridge/request/group/rename' => $payload['to'] ?? null,
-            'bridge/request/group/add'                                    => $payload['friendly_name'] ?? null,
-            default                                                       => null
-        };
-        return !\is_string($name) || $this->ValidateFriendlyName($name);
     }
 
     /**

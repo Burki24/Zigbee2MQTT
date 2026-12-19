@@ -561,7 +561,7 @@ abstract class ModulBase extends \IPSModuleStrict
         $BaseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
         $MQTTTopic = $this->ReadPropertyString(self::MQTT_TOPIC);
         $this->TraceHelperCall('MQTTHelper', 'ClearTransactionData', fn (): mixed => $this->ClearTransactionData());
-        if (empty($BaseTopic) || empty($MQTTTopic)) {
+        if (empty($BaseTopic) || $MQTTTopic === '') {
             $this->SetStatus(IS_INACTIVE);
             $this->SetReceiveDataFilter('NOTHING_TO_RECEIVE'); //block all
             $this->SetVisualizationType(0);
@@ -1022,7 +1022,7 @@ abstract class ModulBase extends \IPSModuleStrict
             return false;
         }
         $mqttTopic = $this->ReadPropertyString(self::MQTT_TOPIC);
-        if (empty($mqttTopic)) {
+        if ($mqttTopic === '') {
             $this->LogMessage($this->Translate('MQTTTopic not configured.'), KL_WARNING);
             return false;
         }

@@ -520,6 +520,124 @@ final class MQTTCommandRoutingTest extends TestCase
         $this->assertFalse($sent);
     }
 
+    public function testNameAssignmentCoversTypedAndRelativeCommandsWithoutPublishing(): void
+    {
+        $this->inventory([self::A => 'Room', self::B => 'Desk'], [14 => 'Hall']);
+        $bridge = IPS\InstanceManager::getInstanceInterface($this->bridge);
+        $device = IPS\InstanceManager::getInstanceInterface($this->target('bridge'));
+        $group = IPS\InstanceManager::getInstanceInterface($this->target('Hall', true));
+        $this->client->publications = [];
+        $this->assertFalse(@$bridge->RenameDevice('Desk', 'Hall/response'));
+        $this->assertFalse(@$bridge->RenameGroup('Hall', 'Room/availability'));
+        $this->assertFalse(@$bridge->CreateGroup('Desk'));
+        $this->assertFalse(@$device->Command('request/group/add', '{"friendly_name":"Room/availability"}'));
+        $this->assertFalse(@$group->CommandExt('bridge/request/GROUP/RENAME', '{"from":14,"to":"Desk/response"}'));
+        $this->assertSame([], $this->topics());
+    }
+
+    public function testNameAssignmentExcludesOnlyTheActualSourceOfARepair(): void
+    {
+        $this->inventory([self::A => 'Room/response', self::B => 'Desk'], [14 => 'Hall/request']);
+        $bridge = IPS\InstanceManager::getInstanceInterface($this->bridge);
+        $this->client->publications = [];
+        foreach ([
+            ['device/rename', ['from' => 'Desk', 'to' => 'Room']],
+            ['device/rename', ['from' => self::A, 'last' => true, 'to' => 'Room']],
+            ['group/rename', ['from' => 'Room/response', 'to' => 'Room']],
+            ['group/add', ['from' => 'Hall/request', 'friendly_name' => 'Hall']],
+            ['group/add', ['friendly_name' => self::A]],
+            ['group/add', ['friendly_name' => '14']]
+        ] as [$operation, $payload]) {
+            $this->assertFalse(@$bridge->CommandExt('bridge/request/' . $operation, json_encode($payload, JSON_THROW_ON_ERROR)));
+        }
+        $this->assertSame([], $this->topics());
+        foreach ([
+            ['device/rename', ['from' => self::A, 'to' => 'Room']],
+            ['device/rename', ['from' => 'Room/response', 'to' => 'Room']],
+            ['group/rename', ['from' => 14, 'to' => 'Hall']],
+            ['group/rename', ['from' => 'Hall/request', 'to' => 'Hall']]
+        ] as $index => [$operation, $payload]) {
+            $this->assertTrue($bridge->CommandExt('bridge/request/' . $operation, json_encode($payload, JSON_THROW_ON_ERROR)));
+            $this->assertSame($payload, $this->payload($index));
+        }
+    }
+
+    public function testNameAssignmentCannotExemptTwoEntriesWithTheSameOldName(): void
+    {
+        $this->inventory([self::A => 'Room/response', self::B => 'Room/response']);
+        $bridge = IPS\InstanceManager::getInstanceInterface($this->bridge);
+        $this->client->publications = [];
+        $this->assertFalse(@$bridge->CommandExt('bridge/request/device/rename', '{"from":"Room/response","to":"Room"}'));
+        $this->assertSame([], $this->topics());
+    }
+
+    public function testNameAssignmentUsesScopedLocalFallbackOnlyForMissingLists(): void
+    {
+        $this->target('Local', true);
+        $this->instance(self::DEVICE, ['MQTTTopic' => 'Foreign'], 'other');
+        $this->instance(self::GROUP, ['MQTTTopic' => 'Separate', 'GroupId' => 8], 'home', IPS_CreateInstance(self::CLIENT));
+        $this->report('devices', [['ieee_address' => self::A, 'friendly_name' => 'Room', 'type' => 'Router']]);
+        $bridge = IPS\InstanceManager::getInstanceInterface($this->bridge);
+        $this->client->publications = [];
+        $this->assertFalse(@$bridge->CommandExt('bridge/request/group/add', '{"friendly_name":"Local/availability"}'));
+        $this->assertFalse(@$bridge->CommandExt('bridge/request/group/add', '{"friendly_name":"Room/response"}'));
+        $this->assertSame([], $this->topics());
+        $this->report('groups', []);
+        foreach (['Local', 'Foreign', 'Separate', 'room'] as $name) {
+            $this->assertTrue($bridge->CommandExt('bridge/request/group/add', json_encode(['friendly_name' => $name . '/response'], JSON_THROW_ON_ERROR)));
+        }
+    }
+
+    public function testNameAssignmentHandlesWhitespaceReservedPathsAndUnrelatedTopics(): void
+    {
+        $this->inventory([self::A => 'Room']);
+        $bridge = IPS\InstanceManager::getInstanceInterface($this->bridge);
+        $this->client->publications = [];
+        foreach ([null, 0, [], '', "\u{FEFF}bridge", "A/request\u{00A0}", "A\u{FDD0}", "A\u{FFFF}", 'Room/response ',
+            'SymconExtension/request/lamp', 'SymconExtension/response', 'SymconExtension/lists/request/getDevices'] as $name) {
+            $this->assertFalse(@$bridge->CommandExt('bridge/request/group/add', json_encode(['friendly_name' => $name], JSON_THROW_ON_ERROR)));
+        }
+        $this->assertSame([], $this->topics());
+        $this->assertFalse(@$bridge->CommandExt('home/bridge/request/group/add', '{"friendly_name":"bridge"}'));
+        $this->assertTrue($bridge->CommandExt('other/bridge/request/group/add', '{"friendly_name":"bridge"}'));
+        $this->client->publications = [];
+        $this->assertTrue($bridge->CommandExt('bridge/request/group/add', '{"friendly_name":"SymconExtension/other"}'));
+        $this->assertTrue($bridge->CommandExt('bridge/request/group/add', '{"friendly_name":"Room/response/Lamp"}'));
+        $this->assertTrue($bridge->CommandExt('custom/group/add', '{"friendly_name":"bridge"}'));
+        $this->assertSame(['friendly_name' => 'bridge'], $this->payload(2));
+    }
+
+    public function testNameAssignmentWarningsShowBothSidesOnceAndKeepLocalProperties(): void
+    {
+        $this->inventory([self::A => 'Room', self::B => 'Other'], [14 => 'Room/response', 15 => 'Desk/availability']);
+        $id = $this->target('Room');
+        $this->target('Desk', true);
+        $config = IPS\InstanceManager::getInstanceInterface($this->instance(self::CONFIGURATOR));
+        $form = json_decode($config->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
+        $labels = array_column($form['elements'], 'caption');
+        foreach (['Room', 'Room/response', 'Desk', 'Desk/availability'] as $name) {
+            $this->assertCount(1, array_keys($labels, $name, true), $name);
+        }
+        $this->assertNotContains('Other', $labels);
+        $this->assertSame('Room', IPS_GetProperty($id, 'MQTTTopic'));
+        $this->assertSame(self::A, IPS_GetProperty($id, 'IEEE'));
+    }
+
+    public function testNameAssignmentWarningsDistinguishLocalGroupConflictsFromMirroredDevices(): void
+    {
+        $this->inventory([self::A => 'Desk', self::B => 'Hall']);
+        $this->target('Desk');
+        $this->target('Hall', true);
+        $this->instance(self::DEVICE, ['MQTTTopic' => 'Room']);
+        $this->instance(self::GROUP, ['MQTTTopic' => 'Room', 'GroupId' => 15]);
+        $config = IPS\InstanceManager::getInstanceInterface($this->instance(self::CONFIGURATOR));
+        $form = json_decode($config->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
+        $labels = array_column($form['elements'], 'caption');
+        $this->assertNotContains('Desk', $labels);
+        $this->assertCount(1, array_keys($labels, 'Hall', true));
+        $this->assertCount(1, array_keys($labels, 'Room', true));
+    }
+
     public function testPublishedResponseBlocksOnlyTheCollidingClassicCommand(): void
     {
         $this->inventory([self::A => 'Room', self::B => 'Room/response']);

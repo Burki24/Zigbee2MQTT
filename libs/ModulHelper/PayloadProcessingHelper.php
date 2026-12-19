@@ -78,7 +78,7 @@ trait PayloadProcessingHelper
         $baseTopic = $this->ReadPropertyString(self::MQTT_BASE_TOPIC);
         $mqttTopic = $this->ReadPropertyString(self::MQTT_TOPIC);
 
-        if (empty($baseTopic) || empty($mqttTopic)) {
+        if (empty($baseTopic) || $mqttTopic === '') {
             $this->SendDebug(__FUNCTION__, 'BaseTopic oder MQTTTopic ist leer', 0);
             return [false, false];
         }

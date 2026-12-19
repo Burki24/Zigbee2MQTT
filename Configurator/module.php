@@ -268,12 +268,7 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
         $IPSDevicesByTopic = $this->GetIPSInstancesByBaseTopic(self::GUID_MODULE_DEVICE, $BaseTopic); // Nur Device-Instanzen mit gleichem BaseTopic holen
         $IPSGroupByTopic = $this->GetIPSInstancesByBaseTopic(self::GUID_MODULE_GROUP, $BaseTopic);
         // Include locally configured names even when the network snapshot is stale or already renamed.
-        $ambiguousNames = array_filter(array_unique(array_merge(
-            $IPSDevicesByTopic,
-            $IPSGroupByTopic,
-            array_column($Devices, 'friendly_name'),
-            array_column($Groups, 'friendly_name')
-        )), static fn (mixed $name): bool => \is_string($name) && self::IsAmbiguousFriendlyName($name));
+        $ambiguousNames = self::MQTTNameWarnings($Devices, $Groups, $IPSDevicesByTopic, $IPSGroupByTopic);
         if ($ambiguousNames !== []) {
             $Form['elements'][] = [
                 'type'    => 'Label',
@@ -802,7 +797,7 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
         $Devices = [];
         $InstanceIDList = array_filter(IPS_GetInstanceListByModuleID($GUID), [$this, 'FilterInstancesByConnection']);
         foreach ($InstanceIDList as $InstanceID) {
-            if (@IPS_GetProperty($InstanceID, 'MQTTBaseTopic') == $BaseTopic) {
+            if (@IPS_GetProperty($InstanceID, 'MQTTBaseTopic') === $BaseTopic) {
                 $Devices[$InstanceID] = @IPS_GetProperty($InstanceID, self::MQTT_TOPIC);
             }
         }
