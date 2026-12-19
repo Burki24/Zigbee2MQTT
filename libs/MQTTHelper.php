@@ -69,8 +69,7 @@ trait SendData
      * Sendet eine MQTT Nachricht an den Parent.
      * Bei aktivem Timeout wird die Nachtricht mit einer TransactionId versehen,
      * und auf eine eingehende Nachricht mit der entsprechenden TransactionId gewartet.
-     * TransactionId wird nur zur Kommunikation mit dem Bridge Topic, sowie der Extension in Z2M verwendet,
-     * durch die Funktionen UpdateDeviceInfo, getDevices und getGroups
+     * Transaktions-IDs werden für Bridge-, Extension- und bestätigte Geräteanfragen verwendet.
      * @param  string $Topic
      * @param  array $Payload
      * @param  int $Timeout default 5000ms, 0 = senden ohne auf die Antwort zuw arten
@@ -102,16 +101,19 @@ trait SendData
      */
     protected function SendDataQuiet(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
     {
-        set_error_handler(static function (): bool
-        {
-            return true;
-        }, E_USER_NOTICE);
+        return $this->SendWithoutRequestNotice(fn (): array|bool => $this->SendData($Topic, $Payload, $Timeout));
+    }
 
-        try {
-            return $this->SendData($Topic, $Payload, $Timeout);
-        } finally {
-            restore_error_handler();
-        }
+    protected function SendConfirmedDeviceCommand(string $DeviceTopic, string $Operation, array $Payload, int $Timeout): array|false
+    {
+        $result = $this->SendWithoutRequestNotice(fn (): array|bool => $this->SendDataInternal(
+            $DeviceTopic . '/request/' . $Operation,
+            $Payload,
+            $Timeout,
+            false,
+            DeviceResponseTopic: $DeviceTopic . '/response/' . $Operation
+        ));
+        return \is_array($result) ? $result : false;
     }
 
     /**
@@ -207,17 +209,51 @@ trait SendData
     }
 
     /**
+     * Dekodiert Command-Payloads robust, damit oeffentliche Z2M_Command-Aufrufe
+     * bei ungueltigem JSON nicht in einen TypeError laufen.
+     */
+    protected function DecodeCommandPayload(string $value): ?array
+    {
+        $payload = json_decode($value, true);
+        if (\is_array($payload)) {
+            return $payload;
+        }
+
+        trigger_error($this->Translate('Command payload must be a valid JSON object or array.'), E_USER_NOTICE);
+        return null;
+    }
+
+    protected function UpdateDeviceTransaction(string $topic, array $response): bool
+    {
+        return $this->UpdateTransaction($response, $topic);
+    }
+
+    private function SendWithoutRequestNotice(\Closure $request): array|bool
+    {
+        set_error_handler(static function (): bool
+        {
+            return true;
+        }, E_USER_NOTICE);
+
+        try {
+            return $request();
+        } finally {
+            restore_error_handler();
+        }
+    }
+
+    /**
      * Sendet eine MQTT-Nachricht an den Parent und wartet optional auf die Antwort.
      */
-    private function SendDataInternal(string $Topic, array $Payload, int $Timeout, bool $Sensitive, bool $trackPublication = false): array|bool
+    private function SendDataInternal(string $Topic, array $Payload, int $Timeout, bool $Sensitive, bool $trackPublication = false, ?string $DeviceResponseTopic = null): array|bool
     {
         $TransactionId = null;
         $Deadline = $Timeout > 0 ? microtime(true) + ($Timeout / 1000) : null;
         if ($Timeout) {
             $TransactionId = $this->ExecuteWithAvailableInstanceInterface(
-                function () use (&$Payload, $Topic, $Deadline): int|false
+                function () use (&$Payload, $Topic, $Deadline, $DeviceResponseTopic): int|false
                 {
-                    return $this->AddTransaction($Payload, $Topic, $Deadline);
+                    return $this->AddTransaction($Payload, $Topic, $Deadline, $DeviceResponseTopic);
                 },
                 null
             );
@@ -385,21 +421,6 @@ trait SendData
     }
 
     /**
-     * Dekodiert Command-Payloads robust, damit oeffentliche Z2M_Command-Aufrufe
-     * bei ungueltigem JSON nicht in einen TypeError laufen.
-     */
-    private function DecodeCommandPayload(string $value): ?array
-    {
-        $payload = json_decode($value, true);
-        if (\is_array($payload)) {
-            return $payload;
-        }
-
-        trigger_error($this->Translate('Command payload must be a valid JSON object or array.'), E_USER_NOTICE);
-        return null;
-    }
-
-    /**
      * WaitForTransactionEnd
      *
      * Liefert die Antwort aus dem Buffer Multi_TransactionData.
@@ -536,10 +557,10 @@ trait SendData
      * @param  string $Topic Request-Topic zur Zuordnung von Antworten ohne TransactionId
      * @return int|false Erzeugte TransactionId oder false bei belegtem Lock
      */
-    private function AddTransaction(array &$Payload, string $Topic, ?float $Deadline = null): int|false
+    private function AddTransaction(array &$Payload, string $Topic, ?float $Deadline = null, ?string $DeviceResponseTopic = null): int|false
     {
         return $this->ExecuteWithTransactionLock(
-            function () use (&$Payload, $Topic, $Deadline): int
+            function () use (&$Payload, $Topic, $Deadline, $DeviceResponseTopic): int
             {
                 $TransactionData = $this->ReadTransactionData();
                 $TransactionId = $this->FindAvailableTransactionId($TransactionData);
@@ -547,7 +568,8 @@ trait SendData
                     '__meta'   => [
                         'expiresAt'     => $Deadline ?? microtime(true) + 5.0,
                         'requestTopic'  => self::NormalizeTransactionTopic($Topic),
-                        'responseTopic' => self::GetResponseTopicForRequest($Topic)
+                        'responseTopic' => $DeviceResponseTopic ?? self::GetResponseTopicForRequest($Topic),
+                        'deviceRequest' => $DeviceResponseTopic !== null
                     ],
                     '__result' => null
                 ];
@@ -566,7 +588,7 @@ trait SendData
      * @param  array $Data Payload welches im Buffer abgelegt werden soll.
      * @return bool true, wenn eine offene Transaktion gefunden wurde.
      */
-    private function UpdateTransaction(array $Data): bool
+    private function UpdateTransaction(array $Data, ?string $DeviceResponseTopic = null): bool
     {
         $TransactionId = $this->NormalizeTransactionId($Data['transaction'] ?? null);
         if ($TransactionId === null) {
@@ -575,7 +597,7 @@ trait SendData
         }
 
         $Updated = $this->ExecuteWithTransactionLock(
-            function () use ($Data, $TransactionId): bool
+            function () use ($Data, $TransactionId, $DeviceResponseTopic): bool
             {
                 $TransactionData = $this->ReadTransactionData();
                 if (!array_key_exists($TransactionId, $TransactionData)) {
@@ -584,6 +606,13 @@ trait SendData
 
                 $Transaction = $TransactionData[$TransactionId];
                 if (!\is_array($Transaction)) {
+                    return false;
+                }
+                $meta = $Transaction['__meta'] ?? [];
+                $isDevice = $meta['deviceRequest'] ?? false;
+                if ($isDevice !== ($DeviceResponseTopic !== null)
+                    || ($isDevice && (($meta['responseTopic'] ?? '') !== $DeviceResponseTopic
+                        || $this->HasTransactionResult($Transaction)))) {
                     return false;
                 }
 
@@ -634,7 +663,7 @@ trait SendData
                     }
                     $Meta = $Transaction['__meta'] ?? null;
                     $NormalizedId = $this->NormalizeTransactionId($TransactionId);
-                    if (\is_array($Meta) && ($Meta['responseTopic'] ?? '') === $ResponseTopic && $NormalizedId !== null) {
+                    if (\is_array($Meta) && empty($Meta['deviceRequest']) && ($Meta['responseTopic'] ?? '') === $ResponseTopic && $NormalizedId !== null) {
                         $Matches[] = $NormalizedId;
                     }
                 }

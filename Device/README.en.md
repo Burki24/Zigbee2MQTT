@@ -268,7 +268,7 @@ Maintenance blocks deletion of protected variables even through older scan resul
 
 ## PHP functions
 
-`InstanceID` is the device instance ID; `VariableID` identifies an actual child variable. Functions that send MQTT commands normally indicate sending success, not confirmed physical device state. Read requests are asynchronous; values arrive later through MQTT.
+`InstanceID` is the device instance ID; `VariableID` identifies an actual child variable. Functions that send MQTT commands normally indicate sending success, not confirmed physical device state. Regular read requests are asynchronous. Values arrive later through MQTT.
 
 | Signature | Behavior |
 | --- | --- |
@@ -280,6 +280,8 @@ Maintenance blocks deletion of protected variables even through older scan resul
 | `mixed Z2M_ReadValue(int $InstanceID, string $Property)` | Sends a single-property `/get` request; does not synchronously return the measured value. The property must support GET. |
 | `bool Z2M_SendGetCommand(int $InstanceID)` | Requests only properties marked readable in exposes and not filtered; returns false when none exist. |
 | `bool Z2M_SendSetCommand(int $InstanceID, array $Payload)` | Sends a generic JSON `/set` payload. |
+| `array Z2M_RequestSet(int $InstanceID, array $Payload, int $Timeout = 10000)` | Sends a device write and waits for a correlated Zigbee2MQTT response when supported. |
+| `array Z2M_RequestGet(int $InstanceID, array $Payload, int $Timeout = 10000)` | Requests properties and waits for a correlated Zigbee2MQTT response when supported. |
 | `bool Z2M_Command(int $InstanceID, string $Topic, string $Value)` | Sends an object/array JSON payload below this device's topic, e.g. `set`. |
 | `bool Z2M_CommandExt(int $InstanceID, string $Topic, string $Value)` | Sends an object/array JSON payload below the configured base topic, without the device topic. |
 | `bool Z2M_SetColorExt(int $InstanceID, int $Color, int $TransitionTime)` | Sets a native RGB/HS/XY color with an integer transition duration in seconds. Returns false without a native color expose. |
@@ -288,6 +290,8 @@ Maintenance blocks deletion of protected variables even through older scan resul
 | `string Z2M_UIExportDebugData(int $InstanceID)` | Returns a `data:application/json;base64,...` URI containing the support export, not raw JSON. |
 
 `Z2M_WriteValue*` addresses the module action, bypassing a variable's custom action; its Boolean return is not a device acknowledgement. `Command`/`CommandExt` require valid JSON objects or arrays, not scalar values. For `CommandExt(12345, 'Room/Lamp/get', '{"state":""}')`, the final topic is `{BaseTopic}/Room/Lamp/get`.
+
+`Z2M_RequestSet` and `Z2M_RequestGet` use `request/set` and `request/get` after probing the device topic with an empty read. The result has status `ok` for confirmed processing or `error` for an upstream error, with `error_details` when Zigbee2MQTT reports errors per property. Device values arrive on the state topic. Older versions and commands using the actual converter property `transaction` use `/set` or `/get` and return `sent` on handoff. A missing reply after a transaction command was sent returns `unconfirmed` without resending the command. An invalid request returns `invalid`. A missing connection or failed legacy handoff returns `unavailable`. `Z2M_Command` also accepts `request/set` and `request/get`, returning `true` for `ok` or `sent`.
 
 ```php
 RequestAction(12345, true);              // Switch variable ID

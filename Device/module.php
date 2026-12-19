@@ -9,6 +9,7 @@ require_once __DIR__ . '/Helper/DynamicListStatus.php';
 require_once __DIR__ . '/Helper/FP400ZoneDevice.php';
 require_once __DIR__ . '/Helper/FP400ZoneStatus.php';
 require_once __DIR__ . '/Helper/FP400SoftwareZones.php';
+require_once __DIR__ . '/Helper/DeviceTransactions.php';
 
 /**
  * Repräsentiert ein einzelnes Zigbee2MQTT-Gerät in Symcon.
@@ -21,6 +22,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
     use \Zigbee2MQTT\FP400ZoneDevice;
     use \Zigbee2MQTT\FP400ZoneStatus;
     use \Zigbee2MQTT\FP400SoftwareZones;
+    use \Zigbee2MQTT\DeviceTransactions;
 
     private const DEVICE_ROUTING_TABLE = 'DeviceRoutingTable';
     private const DEVICE_OBSERVED_ROUTE = 'DeviceObservedRoute';
@@ -86,6 +88,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
 
         // Führe parent::ApplyChanges zuerst aus
         parent::ApplyChanges();
+        $this->SetBuffer(self::DEVICE_TRANSACTION_SUPPORT, '');
         $this->SynchronizeDynamicListContext();
         $this->SynchronizeFP400ListContext();
         $this->SynchronizeDeviceAvailability();
@@ -497,15 +500,22 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
     protected function GetAdditionalMqttResponseTopics(): array
     {
         $ieee = $this->GetConfiguredIEEE();
-        return $ieee === '' ? [self::ROUTING_TABLE_RESPONSE_TOPIC] : [
+        $routes = $ieee === '' ? [self::ROUTING_TABLE_RESPONSE_TOPIC] : [
             self::ROUTING_TABLE_RESPONSE_TOPIC,
             self::OBSERVED_ROUTE_TOPIC . $ieee,
             self::SYMCON_EXTENSION_RESPONSE . self::FP400_ZONE_QUERY . $ieee
         ];
+        return [...$routes, ...$this->GetDeviceTransactionResponseTopics()];
     }
 
-    protected function HandleAdditionalMqttResponse(string $topic, array $payload): void
+    protected function HandleAdditionalMqttResponse(string $topic, array $payload, bool $retained): void
     {
+        if (\in_array($topic, $this->GetDeviceTransactionResponseTopics(), true)) {
+            if (!$retained && \in_array($payload['status'] ?? null, ['ok', 'error'], true)) {
+                $this->UpdateDeviceTransaction($topic, $payload);
+            }
+            return;
+        }
         if (str_starts_with($topic, self::SYMCON_EXTENSION_RESPONSE . self::FP400_ZONE_QUERY)) {
             $this->ReceiveDirectFP400Zones($payload);
             return;

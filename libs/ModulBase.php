@@ -1101,7 +1101,7 @@ abstract class ModulBase extends \IPSModuleStrict
         return [];
     }
 
-    protected function HandleAdditionalMqttResponse(string $topic, array $payload): void
+    protected function HandleAdditionalMqttResponse(string $topic, array $payload, bool $retained): void
     {
     }
 
@@ -1176,7 +1176,7 @@ abstract class ModulBase extends \IPSModuleStrict
         }
         $topic = '/' . implode('/', $topics);
         if (\in_array($topic, $this->GetAdditionalMqttResponseTopics(), true)) {
-            $this->HandleAdditionalMqttResponse($topic, $payload);
+            $this->HandleAdditionalMqttResponse($topic, $payload, $retained);
             return '';
         }
 

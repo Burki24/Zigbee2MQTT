@@ -9,6 +9,78 @@ include_once __DIR__ . '/DumpInclude.php';
  */
 class DevicesTest extends DumpInclude
 {
+    public function testDeviceTransactionsRequireTheMatchingResponseAndFallBackOnlyBeforeSending(): void
+    {
+        $id = IPS_CreateInstance('{E5BB36C6-A70B-EB23-3716-9151A09AC8A2}');
+        $device = new class($id) extends Zigbee2MQTTDevice {
+            public array $published = [];
+            public string $mode = 'current';
+
+            protected function HasActiveParent(): bool
+            {
+                return true;
+            }
+
+            protected function SendDataToParent(string $data): string
+            {
+                $frame = json_decode($data, true, 512, JSON_THROW_ON_ERROR);
+                $topic = $frame['Topic'];
+                $payload = json_decode(hex2bin($frame['Payload']), true, 512, JSON_THROW_ON_ERROR);
+                $this->published[] = [$topic, $payload];
+                if (!isset($payload['transaction']) || $this->mode === 'legacy' || $this->mode === 'timeout') {
+                    return '';
+                }
+
+                $responseTopic = preg_replace('~/request/(set|get)$~', '/response/$1', $topic);
+                $response = ['transaction' => $payload['transaction'], 'status' => 'ok', 'data' => []];
+                $deliver = function (string $replyTopic, array $reply, bool $retain = false): void
+                {
+                    $this->ReceiveData(json_encode(['Topic' => $replyTopic, 'Payload' => bin2hex(json_encode($reply)), 'Retain' => $retain]));
+                };
+                if (isset($payload['brightness'])) {
+                    $deliver(str_replace('/response/set', '/response/get', $responseTopic), $response);
+                    $deliver($responseTopic, $response, true);
+                    $deliver($responseTopic, ['transaction' => $payload['transaction'] + 1] + $response);
+                    $deliver($responseTopic, ['status' => 'error', 'error_details' => ['brightness' => 'Rejected']] + $response);
+                    $deliver($responseTopic, $response);
+                } else {
+                    $deliver($responseTopic, $response);
+                }
+                return '';
+            }
+        };
+        $device->Create();
+        $device->SetProperty('MQTTBaseTopic', 'home/z2m');
+        $device->SetProperty('MQTTTopic', 'Room/request/Lamp');
+        $device->ApplyChanges();
+        $device->BUFFER_MQTT_SUSPENDED = false;
+
+        $result = $device->RequestSet(['brightness' => 80], 100);
+        $this->assertSame('error', $result['status']);
+        $this->assertSame(['brightness' => 'Rejected'], $result['error_details']);
+        $this->assertSame('ok', $device->RequestGet(['state' => ''], 100)['status']);
+        $this->assertSame('sent', $device->RequestSet(['transaction' => 'device value'], 100)['status']);
+        $device->mode = 'timeout';
+        $this->assertSame('unconfirmed', $device->RequestSet(['state' => 'TOGGLE'], 20)['status']);
+        $device->mode = 'legacy';
+        $this->assertSame('sent', $device->RequestSet(['state' => 'TOGGLE'], 100)['status']);
+        $this->assertSame('sent', $device->RequestGet(['state' => ''], 100)['status']);
+        $this->assertTrue($device->Command('request/get', '{"state":""}'));
+        $this->assertSame([
+            'home/z2m/Room/request/Lamp/request/get',
+            'home/z2m/Room/request/Lamp/request/set',
+            'home/z2m/Room/request/Lamp/request/get',
+            'home/z2m/Room/request/Lamp/set',
+            'home/z2m/Room/request/Lamp/request/set',
+            'home/z2m/Room/request/Lamp/request/get',
+            'home/z2m/Room/request/Lamp/set',
+            'home/z2m/Room/request/Lamp/get',
+            'home/z2m/Room/request/Lamp/get'
+        ], array_column($device->published, 0));
+        $this->assertSame(['transaction' => 'device value'], $device->published[3][1]);
+        $this->assertSame(['state' => 'TOGGLE'], $device->published[6][1]);
+    }
+
     public function testDeviceAndGroupAvailabilityAcceptsLegacyAndJsonStates(): void
     {
         foreach (['{E5BB36C6-A70B-EB23-3716-9151A09AC8A2}', '{11BF3773-E940-469B-9DD7-FB9ACD7199A2}'] as $moduleID) {

@@ -509,7 +509,18 @@ Auch wenn ein Gerät denselben Wert erneut meldet, aktualisiert das Modul die zu
 
 ## 6. PHP-Funktionsreferenz
 
-`InstanzId` bezeichnet die Geräte- bzw. Gruppeninstanz, `VariablenID` dagegen die Statusvariable. Leseanfragen werden asynchron gesendet: Der Rückgabewert ist kein synchron gelesener Messwert; Antworten werden später per MQTT verarbeitet. `Z2M_SendGetCommand` fragt ausschließlich laut Exposes lesbare, nicht gefilterte Eigenschaften ab und liefert `false`, wenn keine vorhanden sind. `Z2M_WriteValue*` ruft die Modulaktion unter Umgehung einer benutzerdefinierten Variablenaktion auf; der Rückgabewert bestätigt nicht den physischen Gerätezustand. `Z2M_Command` und `Z2M_CommandExt` erwarten JSON-Objekte oder JSON-Arrays, keine skalaren JSON-Werte.
+`InstanzId` bezeichnet die Geräte- bzw. Gruppeninstanz, `VariablenID` dagegen die Statusvariable. Herkömmliche Leseanfragen werden asynchron gesendet: Der Rückgabewert ist kein synchron gelesener Messwert; Antworten werden später per MQTT verarbeitet. `Z2M_SendGetCommand` fragt ausschließlich laut Exposes lesbare, nicht gefilterte Eigenschaften ab und liefert `false`, wenn keine vorhanden sind. `Z2M_WriteValue*` ruft die Modulaktion unter Umgehung einer benutzerdefinierten Variablenaktion auf; der Rückgabewert bestätigt nicht den physischen Gerätezustand. `Z2M_Command` und `Z2M_CommandExt` erwarten JSON-Objekte oder JSON-Arrays, keine skalaren JSON-Werte.
+
+### Bestätigte Gerätebefehle <!-- omit in toc -->
+
+```php
+$result = Z2M_RequestSet(12345, ['brightness' => 80]);
+$result = Z2M_RequestGet(12345, ['state' => ''], 5000);
+```
+
+Die Gerätefunktionen warten standardmäßig bis zu 10 Sekunden auf die Antwort zu `request/set` bzw. `request/get`. Das dritte Argument setzt die Wartezeit in Millisekunden. `status` ist `ok` bei bestätigter Verarbeitung und `error` bei einem von Zigbee2MQTT gemeldeten Fehler. `error_details` kann die Fehler je Eigenschaft enthalten. Die tatsächlichen Gerätewerte kommen weiterhin über das Zustandstopic. `Z2M_Command` akzeptiert auch die beiden Request-Topics und liefert `true` für `ok` oder `sent`.
+
+Eine leere Leseanfrage prüft vorab, ob das Gerätetopic Transaktionen unterstützt. Bei älteren Zigbee2MQTT-Versionen sendet das Modul über `/set` oder `/get` und gibt `sent` zurück, sobald der Befehl übergeben wurde. Auch die tatsächliche Geräteeigenschaft `transaction` verwendet diese Topics. Steht die Antwort auf einen bereits gesendeten Transaktionsbefehl aus, lautet der Status `unconfirmed` und das Modul sendet keinen zweiten Befehl. `invalid` bezeichnet eine ungültige Anfrage, `unavailable` eine fehlende Verbindung oder einen fehlgeschlagenen Legacy-Versand.
 
 ### FP400-Gerätezonen direkt lesen <!-- omit in toc -->
 
