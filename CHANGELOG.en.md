@@ -85,6 +85,8 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## Fixes
 
+- Device instances preserve known Boolean mappings and protect historical variables after device updates. For selected devices, retired write actions and conflicting multi-channel commands are blocked. Existing Yale lock actions and unresolved Sunricher mappings require review.
+- On the Yale ZYA-C4-MOD-S, retained actions no longer update `action` again. Two identical actions received in separate regular messages still trigger two updates.
 - Overlapping MQTT list reports no longer mix positional values. A device or topic change keeps the previous report invalid.
 - A failed `alarm_active` write on the amina S no longer signals a false all-clear. The module also recovers missed status updates when retry setup fails.
 - Devices and groups reuse translations and metadata within a single call. State tiles display the final state of each MQTT report. Variable writes and individual button presses are preserved.

@@ -9,6 +9,7 @@ require_once __DIR__ . '/ModuleUpdateGuard.php';
 require_once __DIR__ . '/ModuleConstants.php';
 require_once __DIR__ . '/MQTTNameHelper.php';
 require_once __DIR__ . '/MQTTRoutingHelper.php';
+require_once __DIR__ . '/DeviceCompatibility.php';
 
 /**
  * Sendet MQTT-Nachrichten und verwaltet die zugehörigen Request-/Response-Transaktionen.
@@ -360,6 +361,11 @@ trait SendData
      */
     private function SendDataInternal(string $Topic, array $Payload, int $Timeout, bool $Sensitive, bool $trackPublication = false, ?string $DeviceResponseTopic = null, ?\Closure $canPublish = null): array|bool
     {
+        // Die ursprüngliche Nutzlast prüfen, bevor das Transportfeld transaction ergänzt wird.
+        if (preg_match('~/(?:set|get)(?:/|$)~', $Topic) && ($Payload !== [] || $DeviceResponseTopic === null)) {
+            $previousCheck = $canPublish;
+            $canPublish = fn (): bool => ($previousCheck === null || $previousCheck()) && $this->CheckCompatibilityRoute($Topic, $Payload);
+        }
         $TransactionId = null;
         $Deadline = $Timeout > 0 ? microtime(true) + ($Timeout / 1000) : null;
         if ($Timeout) {
@@ -375,6 +381,7 @@ trait SendData
             }
         }
 
+        $Sensitive = $Sensitive || isset($Payload['state']['code']) || isset($Payload['code']);
         $DebugMethod = $Sensitive ? 'SendSensitiveData' : 'SendData';
         $this->SendDebug($DebugMethod . ':Topic', $Topic, 0);
         $this->SendLimitedDebug($DebugMethod . ':Payload', $Sensitive ? '[redacted]' : json_encode($Payload), 0);

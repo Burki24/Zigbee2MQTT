@@ -1,0 +1,1237 @@
+<?php
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/stubs/autoload.php';
+require_once __DIR__ . '/../Device/module.php';
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\TestCase;
+use Zigbee2MQTT\Maintenance\StaleVariableCleanupHelper;
+
+/** Nur der Geräteabruf ist synthetisch. Der MQTT-Client zeichnet auch Transaktionsproben auf. */
+final class CompatibilityDevice extends Zigbee2MQTTDevice
+{
+    public array $definition = [];
+    public array $writes = [];
+    public ?Closure $afterWrite = null;
+    public bool $interruptAfterExposes = false;
+
+    public function replaceCompatibilityRecord(string $raw): void
+    {
+        $this->WriteAttributeString('DeviceCompatibility', $raw);
+    }
+
+    public function setModel(string $model): void
+    {
+        $this->WriteAttributeString('Model', $model);
+    }
+
+    public function restartWithEmptyBuffers(): void
+    {
+        foreach ($this->GetBufferList() as $name) {
+            $this->SetBuffer($name, '');
+        }
+        $this->BUFFER_PROCESSING_MIGRATION = false;
+        $this->ApplyChanges();
+        $this->BUFFER_MQTT_SUSPENDED = false;
+    }
+
+    public function protect(int $variableID): void
+    {
+        $this->RegisterReference($variableID);
+    }
+
+    public function primary(): array
+    {
+        return $this->BuildSecurityTileData()['primary'];
+    }
+
+    protected function WriteAttributeString(string $Name, string $Value): bool
+    {
+        if ($this->interruptAfterExposes && $Name === 'DeviceCompatibility' && str_contains($Value, '"pending":false')) {
+            $this->interruptAfterExposes = false;
+            return false;
+        }
+        return parent::WriteAttributeString($Name, $Value);
+    }
+
+    protected function LoadDeviceInfo(): array
+    {
+        return $this->definition;
+    }
+
+    protected function SetValue(string $ident, mixed $value): bool
+    {
+        $ok = parent::SetValue($ident, $value);
+        if ($ok) {
+            $this->writes[] = $ident;
+            if ($this->afterWrite !== null) {
+                ($this->afterWrite)($ident);
+            }
+        }
+        return $ok;
+    }
+}
+
+#[Group('device-compatibility')]
+final class DeviceCompatibilityTest extends TestCase
+{
+    private const IEEE = '0x00124b0000000001';
+    private int $id;
+    private int $gateway;
+    private CompatibilityDevice $device;
+    private DiscoveryMqtt5Client $client;
+
+    protected function setUp(): void
+    {
+        IPS\Kernel::reset();
+        IPS\ModuleLoader::loadLibrary(__DIR__ . '/../library.json');
+        IPS\ModuleLoader::loadLibrary(__DIR__ . '/stubs/CoreStubs/library.json');
+        IPS\ModuleLoader::loadLibrary(__DIR__ . '/stubs/IOStubs/library.json');
+        IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/DiscoveryMqtt5Client', '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}');
+        $this->gateway = IPS_CreateInstance('{7B0A22DD-3D1D-4812-A178-64F11B37A17D}');
+        IPS_ApplyChanges($this->gateway);
+        $this->client = IPS\InstanceManager::getInstanceInterface($this->gateway);
+        $bridge = IPS_CreateInstance('{00160D82-9E2F-D1BD-6D0B-952F945332C5}');
+        IPS_SetProperty($bridge, 'MQTTBaseTopic', 'lab');
+        IPS_SetProperty($bridge, 'MQTTPublishQoS', 1);
+        IPS_ApplyChanges($bridge);
+        IPS_ConnectInstance($bridge, $this->gateway);
+        $this->id = IPS\ObjectManager::registerObject(1);
+        $module = IPS\ModuleLoader::getModule('{E5BB36C6-A70B-EB23-3716-9151A09AC8A2}');
+        IPS\InstanceManager::createInstance($this->id, array_replace($module, ['Class' => CompatibilityDevice::class]));
+        $this->device = IPS\InstanceManager::getInstanceInterface($this->id);
+        IPS_SetProperty($this->id, 'MQTTBaseTopic', 'lab');
+        IPS_SetProperty($this->id, 'MQTTTopic', 'Desk');
+        IPS_ApplyChanges($this->id);
+        IPS_ConnectInstance($this->id, $this->gateway);
+        $this->device->BUFFER_MQTT_SUSPENDED = false;
+        $this->client->publications = [];
+        $this->client->onTrackedPublish = function (string $reference, array $request): void
+        {
+            $operation = array_keys($request) === ['transaction'] ? 'get' : 'set';
+            $this->receive(['transaction' => $request['transaction'], 'status' => 'ok', 'data' => []], false, '/response/' . $operation);
+        };
+    }
+
+    public static function sunricherModels(): iterable
+    {
+        yield 'Geräteformular' => ['SR-ZG9092A', false];
+        yield 'Bridge' => ['SR-ZG9095B', true];
+    }
+
+    #[DataProvider('sunricherModels')]
+    #[Group('ap9-regression')]
+    public function testExistingBooleanKeepsItsDirectionAcrossMigrationAndRollback(string $model, bool $bridge): void
+    {
+        $this->install($model, self::childLock(true));
+        $id = $this->variable('child_lock');
+        foreach ([true, false, false, true] as $legacy) {
+            $this->device->writes = [];
+            $this->refresh(self::childLock($legacy), $bridge);
+            $this->device->restartWithEmptyBuffers();
+            $this->assertSame([], $this->device->writes);
+            $this->assertSame($id, $this->variable('child_lock'));
+            foreach (['UNLOCK' => true, 'LOCK' => false] as $token => $expected) {
+                $this->receive(['child_lock' => $token]);
+                $this->assertSame($expected, GetValue($id), $token);
+            }
+        }
+        $this->assertSilent();
+    }
+
+    #[DataProvider('sunricherModels')]
+    #[Group('ap9-regression')]
+    public function testOldAutomationCannotReverseItsCommandAfterRefresh(string $model, bool $bridge): void
+    {
+        $this->install($model, self::childLock(true));
+        $id = $this->variable('child_lock');
+        RequestAction($id, true);
+        $this->assertPublish(['child_lock' => 'UNLOCK']);
+        $this->refresh(self::childLock(), $bridge);
+        RequestAction($id, true);
+        $this->assertPublish(['child_lock' => 'UNLOCK']);
+        $this->device->WriteValueBoolean('child_lock', false);
+        $this->assertPublish(['child_lock' => 'LOCK']);
+    }
+
+    #[Group('ap9-regression')]
+    public function testUnknownHistoricalPolarityDoesNotAuthorizeBooleanWrite(): void
+    {
+        // Bestandsvariable ohne frühere Definition oder belegte Polarität.
+        $id = IPS_CreateVariable(VARIABLETYPE_BOOLEAN);
+        IPS_SetParent($id, $this->id);
+        IPS_SetIdent($id, 'child_lock');
+        SetValue($id, true);
+        $this->install('SR-ZG9092A', self::childLock());
+        $this->assertSame($id, $this->variable('child_lock'));
+        $this->assertTrue($this->device->WriteValueBoolean('child_lock', false));
+        $this->assertSilent();
+        $this->assertTrue(GetValue($id));
+        $this->device->WriteValueString('child_lock', 'LOCK');
+        $this->assertPublish(['child_lock' => 'LOCK']);
+    }
+
+    public function testFailedRefreshAndRepeatedReportsPreserveUserSettings(): void
+    {
+        $this->install('SR-ZG9095B', self::childLock());
+        $id = $this->variable('child_lock');
+        $action = IPS_CreateScript(0);
+        IPS_SetVariableCustomAction($id, $action);
+        $presentation = ['PRESENTATION' => VARIABLE_PRESENTATION_LEGACY, 'PROFILE' => '~Switch'];
+        IPS_SetVariableCustomPresentation($id, $presentation);
+        $this->receive(['child_lock' => 'LOCK']);
+        $this->device->writes = [];
+        unset($this->device->definition['exposes']);
+        $this->assertSame('unavailable', $this->device->UpdateDeviceVariables($this->gateway, 'lab')['status']);
+        $this->refresh(self::childLock(), true);
+        $this->device->restartWithEmptyBuffers();
+        $this->assertSame([], $this->device->writes);
+        $this->assertSame($id, $this->variable('child_lock'));
+        $this->assertTrue(GetValue($id));
+        $this->assertSame($presentation, IPS_GetVariable($id)['VariableCustomPresentation']);
+        $this->assertSame($action, IPS_GetVariable($id)['VariableCustomAction']);
+        $this->receive(['child_lock' => 'LOCK']);
+        $this->receive(['child_lock' => 'LOCK']);
+        $this->assertSame(['child_lock', 'child_lock'], $this->device->writes);
+        $this->assertSilent();
+    }
+
+    public function testFloorSensorIsIndependentAndProgramPresetRemainsWritable(): void
+    {
+        $this->installMoes();
+        $this->refresh(self::moes(true));
+        $floor = $this->variable('floor_temperature');
+        $air = $this->variable('local_temperature');
+        $this->assertFalse(HasAction($floor));
+        $this->receive(['floor_temperature' => 27, 'local_temperature' => 20]);
+        $this->device->writes = [];
+        foreach (['IN', 'AL', 'OU'] as $mode) {
+            $this->receive(['sensor' => $mode]);
+            RequestAction($this->variable('sensor'), $mode);
+            $this->assertPublish(['sensor' => $mode]);
+        }
+        $this->receive(['floor_temperature' => null]);
+        $this->assertSame(['sensor', 'sensor', 'sensor'], $this->device->writes);
+        $this->assertEquals(27, GetValue($floor));
+        $this->assertEquals(20, GetValue($air));
+        RequestAction($this->variable('preset'), 'program');
+        $this->assertPublish(['preset' => 'program']);
+    }
+
+    public function testOtherMoesVariantKeepsItsSchedule(): void
+    {
+        $this->installMoes(false);
+        RequestAction($this->variable('program__weekdays_p1_hour'), 6);
+        $this->assertPublish(['program' => ['weekdays_p1_hour' => 6]]);
+        RequestAction($this->variable('max_temperature_limit'), 45);
+        $this->assertPublish(['max_temperature_limit' => 45]);
+    }
+
+    #[Group('ap9-regression')]
+    public function testAllObsoleteMoesActionsAreDisabledWithoutDeletingTheirObjects(): void
+    {
+        $this->installMoes();
+        $keys = ['max_temperature_limit'];
+        foreach (self::moes(false)[2]['features'] as $feature) {
+            $keys[] = 'program__' . $feature['property'];
+        }
+        $ids = array_map($this->variable(...), $keys);
+        $this->assertCount(37, array_filter($ids, 'HasAction'));
+        $this->refresh(self::moes(true), true);
+        $this->device->restartWithEmptyBuffers();
+        $this->assertSame($ids, array_map($this->variable(...), $keys));
+        $this->assertSame([], array_values(array_filter($keys, fn ($key) => HasAction($this->variable($key)))));
+        $this->refresh(self::moes(false));
+        $this->assertSame($ids, array_map($this->variable(...), $keys));
+        $this->assertCount(37, array_filter($ids, 'HasAction'));
+    }
+
+    #[Group('ap9-regression')]
+    public function testCachedScheduleCannotRefreshRetiredFields(): void
+    {
+        $this->installMoes();
+        $this->receive(['program' => ['weekdays_p1_hour' => 7], 'max_temperature_limit' => 45]);
+        $this->refresh(self::moes(true));
+        $this->device->writes = [];
+        $this->receive(['program' => ['weekdays_p1_hour' => 9], 'max_temperature_limit' => 55, 'floor_temperature' => 26], true);
+        $this->assertSame(['floor_temperature'], $this->device->writes);
+        $this->assertEquals(7, GetValue($this->variable('program__weekdays_p1_hour')));
+        $this->assertEquals(45, GetValue($this->variable('max_temperature_limit')));
+    }
+
+    public static function blockedRoutes(): iterable
+    {
+        foreach (['RequestAction', 'WriteValueInteger', 'SendSetCommand', 'Command', 'CommandExt', 'RequestSet', 'request/set'] as $route) {
+            yield $route => [$route];
+        }
+    }
+
+    #[Group('ap9-regression')]
+    #[DataProvider('blockedRoutes')]
+    public function testRetiredScheduleIsRejectedBeforeAnyPublication(string $route): void
+    {
+        $this->installMoes();
+        $this->refresh(self::moes(true));
+        $payload = ['sensor' => 'AL', 'program' => ['weekdays_p1_hour' => 6]];
+        $json = json_encode($payload, JSON_THROW_ON_ERROR);
+        $result = match ($route) {
+            'RequestAction'     => $this->device->RequestAction('program__weekdays_p1_hour', 6),
+            'WriteValueInteger' => $this->device->WriteValueInteger('max_temperature_limit', 55),
+            'SendSetCommand'    => $this->device->SendSetCommand($payload),
+            'Command'           => $this->device->Command('set', $json),
+            'CommandExt'        => $this->device->CommandExt('Desk/set', $json),
+            'RequestSet'        => $this->device->RequestSet($payload, 500),
+            'request/set'       => $this->device->Command('request/set', $json)
+        };
+        $this->assertSilent();
+        $this->assertSame([], $this->device->writes);
+        $this->assertSame(match ($route) {
+            'RequestAction'     => null,
+            'WriteValueInteger' => true,
+            'RequestSet'        => ['status' => 'invalid', 'data' => []],
+            default             => false
+        }, $result);
+    }
+
+    public static function lockCommands(): iterable
+    {
+        yield 'verriegeln' => [true, 'LOCK'];
+        yield 'entriegeln' => [false, 'UNLOCK'];
+        yield 'explizit verriegeln' => ['LOCK', 'LOCK'];
+        yield 'explizit entriegeln' => ['UNLOCK', 'UNLOCK'];
+    }
+
+    #[DataProvider('lockCommands')]
+    #[Group('ap9-regression')]
+    public function testNewYaleUsesLockTokensWithoutOptimisticConfirmation(bool|string $value, string $token): void
+    {
+        $this->installYale();
+        $id = $this->variable('state');
+        RequestAction($id, $value);
+        $this->assertPublish(['state' => $token]);
+        $this->assertSame(0, IPS_GetVariable($id)['VariableUpdated']);
+        $this->assertSame(0, IPS_GetVariable($this->variable('lock_state'))['VariableUpdated']);
+    }
+
+    #[Group('ap9-regression')]
+    public function testExistingYaleCannotStartUnlockingUntilExplicitlyEnabled(): void
+    {
+        $id = IPS_CreateVariable(VARIABLETYPE_BOOLEAN);
+        IPS_SetParent($id, $this->id);
+        IPS_SetIdent($id, 'state');
+        SetValue($id, true);
+        $this->installYale();
+        $this->assertSame($id, $this->variable('state'));
+        $this->device->WriteValueBoolean('state', false);
+        $this->assertSilent();
+        $this->assertTrue(GetValue($id));
+        $this->assertTrue($this->device->SendSetCommand(['state' => 'LOCK']));
+        $this->assertPublish(['state' => 'LOCK']);
+    }
+
+    #[Group('ap9-regression')]
+    public function testYaleRejectsTheBatteryEndpoint(): void
+    {
+        $this->installYale();
+        $ok = $this->device->Command('196/set', '{"state":"UNLOCK"}');
+        $this->assertSilent();
+        $this->assertFalse($ok);
+    }
+
+    public function testYaleDistinguishesBlockedBoltFromUnlockAndRetainsRepeatedActions(): void
+    {
+        $this->installYale();
+        $this->receive(['state' => 'LOCK', 'lock_state' => 'locked']);
+        $this->assertTrue(GetValue($this->variable('state')));
+        $this->receive(['state' => 'UNLOCK', 'lock_state' => 'not_fully_locked', 'alarm' => 'deadbolt_jammed']);
+        $this->assertFalse(GetValue($this->variable('state')));
+        $this->assertSame('not_fully_locked', GetValue($this->variable('lock_state')));
+        $this->assertFalse(HasAction($this->variable('lock_state')));
+        $this->device->writes = [];
+        $this->receive(['action' => 'auto_lock']);
+        $this->receive(['action' => 'auto_lock']);
+        $this->assertSame(['action', 'action'], $this->device->writes);
+        $this->assertSilent();
+    }
+
+    #[Group('ap9-regression')]
+    public function testYaleActionIsLastEvenWhenListedFirst(): void
+    {
+        $this->installYale();
+        $this->receive(['action' => 'auto_lock', 'state' => 'LOCK', 'lock_state' => 'locked']);
+        $this->assertSame(['lock_state', 'state', 'action'], $this->device->writes);
+    }
+
+    #[Group('ap9-regression')]
+    public function testRetainedYaleActionCannotReplayAnEvent(): void
+    {
+        $this->installYale();
+        $this->receive(['action' => 'unlock', 'lock_state' => 'unlocked', 'state' => 'UNLOCK'], true);
+        $this->assertSame(['lock_state', 'state'], $this->device->writes);
+        $this->assertSame(0, IPS_GetVariable($this->variable('action'))['VariableUpdated']);
+    }
+
+    public function testYaleTimeoutNeverRetriesOrUpdatesTheBolt(): void
+    {
+        $this->installYale();
+        $this->client->onTrackedPublish = function (string $reference, array $request): void
+        {
+            if (array_keys($request) === ['transaction']) {
+                $this->receive($request + ['status' => 'ok', 'data' => []], false, '/response/get');
+            }
+        };
+        $result = $this->device->RequestSet(['state' => 'LOCK'], 50);
+        $this->assertSame(['lab/Desk/request/get', 'lab/Desk/request/set'], array_column($this->client->publications, 'Topic'));
+        $this->assertSame('unconfirmed', $result['status']);
+        $this->assertSame([], $this->device->writes);
+    }
+
+    public static function sonoffFirmware(): iterable
+    {
+        foreach (['S60ZBTPF', 'S60ZBTPG'] as $model) {
+            foreach ([['2.1.3', false], ['2.1.4', true], ['2.1.10', true], [null, true], [null, false], ['unknown', false]] as [$firmware, $exposed]) {
+                yield $model . ' ' . ($firmware ?? 'missing') . ($exposed ? ' exposed' : ' absent') => [$model, $firmware, $exposed];
+            }
+        }
+    }
+
+    #[DataProvider('sonoffFirmware')]
+    public function testPlugUsesActualExposeWithoutGuessingFromCache(string $model, ?string $firmware, bool $exposed): void
+    {
+        $this->install($model, self::plug($exposed), $firmware === null ? [] : ['softwareBuildID' => $firmware]);
+        $this->receive(['child_lock' => 'LOCK'], true);
+        if ($exposed) {
+            $id = $this->variable('child_lock');
+            $this->assertTrue(GetValue($id));
+            RequestAction($id, false);
+            $this->assertPublish(['child_lock' => 'UNLOCK']);
+        } else {
+            $this->assertFalse(@IPS_GetObjectIDByIdent('child_lock', $this->id));
+        }
+        RequestAction($this->variable('state'), false);
+        $this->assertPublish(['state' => 'OFF']);
+    }
+
+    #[Group('ap9-regression')]
+    public function testOlderPlugFirmwareWithContradictoryExposeCannotWrite(): void
+    {
+        $this->install('S60ZBTPG', self::plug(true), ['softwareBuildID' => '2.1.3']);
+        $this->device->WriteValueBoolean('child_lock', true);
+        $this->assertSilent();
+    }
+
+    #[Group('ap9-regression')]
+    public function testRetiredPlugLockRemainsHistoricalUntilItReturns(): void
+    {
+        $this->install('S60ZBTPF', self::plug(true), ['softwareBuildID' => '2.1.4']);
+        $id = $this->variable('child_lock');
+        $this->receive(['child_lock' => 'LOCK']);
+        unset($this->device->definition['softwareBuildID']);
+        $this->refresh(self::plug(false));
+        $this->device->restartWithEmptyBuffers();
+        $this->receive(['child_lock' => 'UNLOCK'], true);
+        $this->assertSame($id, $this->variable('child_lock'));
+        $this->assertFalse(HasAction($id));
+        $this->assertTrue(GetValue($id));
+        $this->assertSilent();
+        RequestAction($this->variable('state'), true);
+        $this->assertPublish(['state' => 'ON']);
+        $this->refresh(self::plug(true));
+        $this->assertSame($id, $this->variable('child_lock'));
+        RequestAction($id, false);
+        $this->assertPublish(['child_lock' => 'UNLOCK']);
+    }
+
+    public static function modernSwitches(): iterable
+    {
+        foreach ([
+            'TS0601_switch_4_gang_1' => 4, 'TS0601_switch_4_gang_2' => 4,
+            'TS0601_switch_5_gang'   => 5, 'TS0601_switch_6_gang' => 6,
+            'TS0601_switch_8'        => 8, 'TS0601_switch_8_2' => 8,
+            'TS0601_switch_10'       => 10, 'TS0601_switch_12' => 12, 'ZMS-206EU-3' => 3
+        ] as $model => $channels) {
+            yield $model => [$model, $channels];
+        }
+    }
+
+    public static function legacySwitches(): iterable
+    {
+        yield '2' => ['TS0601_switch_2_gang', 2];
+        yield '3' => ['TS0601_switch_3_gang', 3];
+        yield '4' => ['TS0601_switch', 4];
+    }
+
+    #[DataProvider('modernSwitches')]
+    #[DataProvider('legacySwitches')]
+    public function testSingleChannelRoundTripAndEchoIsolation(string $model, int $channels): void
+    {
+        $keys = $this->installSwitch($model, $channels);
+        foreach ($keys as $key) {
+            $id = $this->variable($key);
+            foreach (['ON' => true, 'OFF' => false] as $token => $value) {
+                RequestAction($id, $value);
+                $this->assertPublish([$key => $token]);
+                $this->device->writes = [];
+                $this->receive([$key => $token]);
+                $this->assertSame([$key], $this->device->writes);
+                $this->assertSame($value, GetValue($id));
+            }
+        }
+        $this->device->writes = [];
+        $this->receive(['state_l2_l1' => 'ON'], true);
+        $this->assertSame([], $this->device->writes);
+        $this->assertFalse(@IPS_GetObjectIDByIdent('state_l2_l1', $this->id));
+        $this->receive(['state_l2_l1' => 'ON', 'state_l2' => 'OFF']);
+        $this->receive(['state_l2' => 'OFF', 'state_l2_l1' => 'ON']);
+        $this->assertSame(['state_l2', 'state_l2'], $this->device->writes);
+        $this->assertFalse(GetValue($this->variable('state_l2')));
+        $this->assertSilent();
+    }
+
+    #[DataProvider('modernSwitches')]
+    public function testModernPairsRemainOneUnmodifiedCommand(string $model, int $channels): void
+    {
+        $keys = $this->installSwitch($model, $channels);
+        foreach ($keys as $first) {
+            foreach (array_diff($keys, [$first]) as $second) {
+                $payload = [$first => 'ON', $second => 'OFF'];
+                $this->assertTrue($this->device->SendSetCommand($payload));
+                $this->assertPublish($payload);
+            }
+        }
+    }
+
+    #[DataProvider('legacySwitches')]
+    #[Group('ap9-regression')]
+    public function testLegacyPairsCannotPartiallySwitch(string $model, int $channels): void
+    {
+        $keys = $this->installSwitch($model, $channels);
+        $accepted = [];
+        foreach ($keys as $first) {
+            foreach (array_diff($keys, [$first]) as $second) {
+                if ($this->device->SendSetCommand([$first => 'ON', $second => 'OFF'])) {
+                    $accepted[] = [$first, $second];
+                }
+            }
+        }
+        $this->assertSame([], $accepted);
+        $this->assertSilent();
+    }
+
+    public static function unsafeSwitchCommands(): iterable
+    {
+        yield 'echo overrides OFF' => ['TS0601_switch_8', ['state_l1' => 'ON', 'state_l2' => 'OFF', 'state_l2_l1' => 'ON']];
+        yield 'echo first' => ['TS0601_switch_8', ['state_l2_l1' => 'ON', 'state_l2' => 'OFF', 'state_l1' => 'ON']];
+        yield 'partial command' => ['TS0601_switch_8', ['state_l1' => 'ON', 'state_l2' => 'OFF', 'state_l3_l2' => 'ON']];
+        yield 'global first' => ['ZMS-206EU-3', ['state' => 'OFF', 'state_l2' => 'ON']];
+        yield 'channel first' => ['ZMS-206EU-3', ['state_l2' => 'ON', 'state' => 'OFF']];
+    }
+
+    #[DataProvider('unsafeSwitchCommands')]
+    #[Group('ap9-regression')]
+    public function testContradictorySwitchCommandsAreRejectedAsAWhole(string $model, array $payload): void
+    {
+        $this->installSwitch($model, $model === 'ZMS-206EU-3' ? 3 : 8);
+        $ok = $this->device->SendSetCommand($payload);
+        $this->assertSilent();
+        $this->assertFalse($ok);
+    }
+
+    #[Group('ap9-regression')]
+    public function testUnknownEchoActionReturnsWithoutTypeErrorOrSideEffects(): void
+    {
+        $this->installSwitch('TS0601_switch_8', 8);
+        try {
+            $this->device->RequestAction('state_l2_l1', true);
+        } catch (TypeError $error) {
+            $this->fail('Undeclared endpoint must be rejected before variable registration. ' . $error->getMessage());
+        }
+        $this->assertSilent();
+        $this->assertFalse(@IPS_GetObjectIDByIdent('state_l2_l1', $this->id));
+    }
+
+    public function testExplicitCompositeEndpointAndForeignTopicRemainUsable(): void
+    {
+        $this->installSwitch('TS0601_switch_8', 8, ['l2_l1']);
+        $this->receive(['state_l2_l1' => 'ON']);
+        $id = $this->variable('state_l2_l1');
+        $this->assertTrue(GetValue($id));
+        RequestAction($id, false);
+        $this->assertPublish(['state_l2_l1' => 'OFF']);
+        $this->assertTrue($this->device->Command('l2/set', '{"state":"ON"}'));
+        $this->assertPublish(['state' => 'ON'], 'lab/Desk/l2/set');
+        $this->assertTrue($this->device->CommandExt('Other/set', '{"state_l2_l1":"ON"}'));
+        $this->assertPublish(['state_l2_l1' => 'ON'], 'lab/Other/set');
+    }
+
+    #[Group('ap9-regression')]
+    public function testEndpointTopicAndPropertyMustAgree(): void
+    {
+        $this->installSwitch('TS0601_switch_8', 8);
+        $ok = $this->device->Command('l1/set', '{"state_l2":"ON"}');
+        $this->assertSilent();
+        $this->assertFalse($ok);
+    }
+
+    #[Group('ap9-regression')]
+    public function testStringOffCannotBecomeOn(): void
+    {
+        $this->installSwitch('TS0601_switch_8', 8);
+        $this->assertTrue($this->device->WriteValueString('state_l2', 'OFF'));
+        $this->assertPublish(['state_l2' => 'OFF']);
+    }
+
+    #[Group('ap9-regression')]
+    public function testUndeclaredToggleCannotBecomeOn(): void
+    {
+        $this->installSwitch('TS0601_switch_8', 8);
+        $this->device->WriteValueString('state_l2', 'TOGGLE');
+        $this->assertSilent();
+    }
+
+    public function testFirstOpenAndRepeatedContactAreUpdatesOnly(): void
+    {
+        $this->install('ZD2-EN', self::door(true));
+        $id = $this->variable('contact');
+        $this->assertFalse(HasAction($id));
+        $this->assertSame(0, IPS_GetVariable($id)['VariableUpdated']);
+        $this->receive(['contact' => false]);
+        $this->receive(['contact' => false]);
+        $this->assertGreaterThan(0, IPS_GetVariable($id)['VariableUpdated']);
+        $this->assertSame(0, IPS_GetVariable($id)['VariableChanged']);
+        $this->receive(['contact' => null]);
+        $this->receive(['tamper' => true]);
+        $this->assertSame(['contact', 'contact', 'tamper'], $this->device->writes);
+        $this->receive(['contact' => true]);
+        $this->assertGreaterThan(0, IPS_GetVariable($id)['VariableChanged']);
+        $this->assertFalse(@IPS_GetObjectIDByIdent('alarm', $this->id));
+        $this->assertFalse($this->device->SendGetCommand());
+        $this->assertSilent();
+    }
+
+    public static function contactReports(): iterable
+    {
+        yield 'open' => [['contact' => false]];
+        yield 'closed' => [['contact' => true]];
+        yield 'stale alarm first' => [['alarm' => false, 'contact' => false]];
+        yield 'stale alarm last' => [['contact' => true, 'alarm' => true]];
+        yield 'matching alarm first' => [['alarm' => true, 'contact' => false]];
+    }
+
+    #[DataProvider('contactReports')]
+    #[Group('ap9-regression')]
+    public function testContactDrivesTheOldAlarmExactlyOncePerMessage(array $payload): void
+    {
+        $this->install('ZD1-EN', self::door(false));
+        $alarm = $this->variable('alarm');
+        $this->receive(['alarm' => $payload['contact']]);
+        $this->device->writes = [];
+        $this->refresh(self::door(true), true);
+        $this->device->restartWithEmptyBuffers();
+        $this->assertSame([], $this->device->writes);
+        $this->assertSame($alarm, $this->variable('alarm'));
+        $this->assertFalse(HasAction($alarm));
+        $this->receive($payload);
+        $this->receive($payload);
+        $this->assertSame(['contact', 'alarm', 'contact', 'alarm'], $this->device->writes);
+        $this->assertSame($payload['contact'], GetValue($this->variable('contact')));
+        $this->assertSame(!$payload['contact'], GetValue($alarm));
+        $this->assertSilent();
+    }
+
+    #[Group('ap9-regression')]
+    public function testRetainedAndObsoleteFieldsCannotClearHistoricalAlarm(): void
+    {
+        $this->install('ZD1-EN', self::door(false));
+        $this->receive(['alarm' => true]);
+        $this->refresh(self::door(true));
+        $this->device->writes = [];
+        $this->receive(['contact' => true, 'alarm' => false], true);
+        $this->receive(['alarm' => false]);
+        $this->assertNotContains('alarm', $this->device->writes);
+        $this->assertTrue(GetValue($this->variable('alarm')));
+    }
+
+    #[Group('ap9-regression')]
+    public function testInvalidContactOrAlarmCannotFabricateAnAllClear(): void
+    {
+        $this->install('ZD1-EN', self::door(false));
+        $this->receive(['alarm' => true]);
+        $this->device->writes = [];
+        $this->receive(['alarm' => 'unknown']);
+        $this->refresh(self::door(true));
+        foreach (['OPEN', 'CLOSED', 'unknown', 0, 1, null] as $value) {
+            $this->receive(['contact' => $value]);
+        }
+        $this->receive(['tamper' => true, 'battery_low' => true]);
+        $this->assertSame(['tamper', 'battery_low'], $this->device->writes);
+        $this->assertTrue(GetValue($this->variable('alarm')));
+    }
+
+    #[Group('ap9-regression')]
+    public function testRollbackCannotHideAnAlarmBehindAStaleClosedContact(): void
+    {
+        $this->install('ZD1-EN', self::door(false));
+        $this->refresh(self::door(true));
+        $this->receive(['contact' => true]);
+        $this->refresh(self::door(false));
+        $this->receive(['alarm' => true]);
+        $primary = $this->device->primary();
+        $this->assertSame('alarm', $primary['ident']);
+        $this->assertSame('alert', $primary['level']);
+    }
+
+    #[Group('ap9-regression')]
+    public function testClosedContactCannotHideTamper(): void
+    {
+        $this->install('ZD2-EN', self::door(true));
+        $this->receive(['contact' => true, 'tamper' => true]);
+        $this->assertSame('alert', $this->device->primary()['level']);
+    }
+
+    public function testSirenAndIndependentAlarmDoNotFollowContact(): void
+    {
+        $this->install('ZR1-EN', self::door(false));
+        $this->receive(['alarm' => true]);
+        $this->receive(['contact' => true]);
+        $this->assertSame(['alarm'], $this->device->writes);
+        $this->assertTrue(GetValue($this->variable('alarm')));
+        $this->assertFalse(@IPS_GetObjectIDByIdent('contact', $this->id));
+    }
+
+    public function testForeignContactCanHaveAnIndependentAlarm(): void
+    {
+        $this->install('ExternalSensor', [...self::door(true), self::binary('alarm')]);
+        $this->receive(['alarm' => true, 'contact' => true]);
+        $this->receive(['contact' => false]);
+        $this->assertSame(['alarm', 'contact', 'contact'], $this->device->writes);
+        $this->assertTrue(GetValue($this->variable('alarm')));
+    }
+
+    public function testMismatchedBridgeReplyDoesNotReplaceDeviceDefinition(): void
+    {
+        IPS_SetProperty($this->id, 'IEEE', self::IEEE);
+        IPS_ApplyChanges($this->id);
+        $this->device->BUFFER_MQTT_SUSPENDED = false;
+        $this->install('ZD1-EN', self::door(false));
+        $alarm = $this->variable('alarm');
+        $this->device->definition['ieeeAddr'] = '0x00124b0000000002';
+        $this->device->definition['exposes'] = self::door(true);
+        $this->assertSame('address_mismatch', $this->device->UpdateDeviceVariables($this->gateway, 'lab')['status']);
+        $this->assertFalse(@IPS_GetObjectIDByIdent('contact', $this->id));
+        $this->receive(['alarm' => true]);
+        $this->assertTrue(GetValue($alarm));
+        $this->assertSilent();
+    }
+
+    public function testSecondReportDuringAWriteCannotInterleaveContactAndTamper(): void
+    {
+        $this->install('ZD2-EN', self::door(true));
+        $this->device->afterWrite = function (): void
+        {
+            $this->device->afterWrite = null;
+            $this->receive(['contact' => true, 'tamper' => false]);
+        };
+        $this->receive(['contact' => false, 'tamper' => true]);
+        $this->assertSame(['contact', 'tamper', 'contact', 'tamper'], $this->device->writes);
+        $this->assertTrue(GetValue($this->variable('contact')));
+        $this->assertFalse(GetValue($this->variable('tamper')));
+    }
+
+    #[Group('ap9-regression')]
+    public function testDefinitionChangeDuringProbeCannotForwardRetiredChildLock(): void
+    {
+        $this->install('S60ZBTPG', self::plug(true), ['softwareBuildID' => '2.1.4']);
+        $this->client->onTrackedPublish = function (string $reference, array $request): void
+        {
+            if (array_keys($request) === ['transaction']) {
+                unset($this->device->definition['softwareBuildID']);
+                $this->refresh(self::plug(false), true);
+                $this->receive($request + ['status' => 'ok', 'data' => []], false, '/response/get');
+            } else {
+                $this->receive(['transaction' => $request['transaction'], 'status' => 'ok', 'data' => []], false, '/response/set');
+            }
+        };
+        $result = $this->device->RequestSet(['child_lock' => 'UNLOCK'], 500);
+        $this->assertSame(['lab/Desk/request/get'], array_column($this->client->publications, 'Topic'));
+        $this->assertNotContains($result['status'], ['ok', 'sent']);
+    }
+
+    public function testArchiveAndReferenceSurviveRemovalAndBufferLoss(): void
+    {
+        $this->install('ZD1-EN', self::door(false));
+        $alarm = $this->variable('alarm');
+        $archive = IPS_CreateInstance('{43192F0B-135B-4CE7-A0A7-1475603F3060}');
+        AC_SetLoggingStatus($archive, $alarm, true);
+        $this->device->protect($alarm);
+        $this->receive(['alarm' => true]);
+        $this->refresh(self::door(true));
+        $this->assertNotDeletable('alarm');
+        $this->device->restartWithEmptyBuffers();
+        $this->assertNotDeletable('alarm');
+        $this->assertSame($alarm, $this->variable('alarm'));
+        $this->assertTrue(AC_GetLoggingStatus($archive, $alarm));
+        $this->assertContains($alarm, IPS_GetReferenceList($this->id));
+    }
+
+    #[Group('ap9-regression')]
+    public function testAlarmWithoutRegisteredReferencesIsProtectedEvenAfterCacheLoss(): void
+    {
+        $this->install('ZD1-EN', self::door(false));
+        $alarm = $this->variable('alarm');
+        $this->receive(['alarm' => false]);
+        $this->refresh(self::door(true));
+        $this->device->restartWithEmptyBuffers();
+        $this->assertSame($alarm, $this->variable('alarm'));
+        $this->assertNotDeletable('alarm');
+    }
+
+    #[Group('ap9-regression')]
+    public function testPreexistingRawEchoVariableIsProtectedAndReadOnly(): void
+    {
+        $this->installSwitch('TS0601_switch_8', 8);
+        $id = IPS_CreateVariable(VARIABLETYPE_STRING);
+        IPS_SetParent($id, $this->id);
+        IPS_SetIdent($id, 'state_l2_l1');
+        $this->receive(['state_l2_l1' => 'ON']);
+        $this->device->restartWithEmptyBuffers();
+        $this->assertSame($id, $this->variable('state_l2_l1'));
+        $this->assertFalse(HasAction($id));
+        $this->assertNotDeletable('state_l2_l1');
+    }
+
+    #[Group('ap9-regression')]
+    public function testManuallyCreatedEchoHasNoDirectWritePath(): void
+    {
+        $this->installSwitch('TS0601_switch_8', 8);
+        $id = IPS_CreateVariable(VARIABLETYPE_STRING);
+        IPS_SetParent($id, $this->id);
+        IPS_SetIdent($id, 'state_l2_l1');
+        $this->device->RequestAction('state_l2_l1', true);
+        $this->assertSilent();
+    }
+
+    #[Group('ap9-regression')]
+    public function testEchoCannotBeCreatedFromVariableSelection(): void
+    {
+        $this->installSwitch('TS0601_switch_8', 8);
+        $this->receive(['state_l2_l1' => 'OFF']);
+        $this->device->RequestAction('RefreshVariableSelection', true);
+        $this->device->RequestAction('ToggleVariableCreation', 'state_l2_l1');
+        $this->assertFalse(@IPS_GetObjectIDByIdent('state_l2_l1', $this->id));
+    }
+
+    public function testManuallyDeselectedBatteryWarningIsNotRecreatedOnRefresh(): void
+    {
+        $this->install('ZD1-EN', self::door(false));
+        $id = $this->variable('battery_low');
+        $this->device->RequestAction('ToggleVariableCreation', 'battery_low');
+        if (IPS_VariableExists($id)) {
+            IPS_DeleteVariable($id);
+        }
+        $this->refresh(self::door(true));
+        $this->receive(['battery_low' => true]);
+        $this->assertFalse(@IPS_GetObjectIDByIdent('battery_low', $this->id));
+    }
+
+    public function testYalePartialReportCannotInventDetailedUnlock(): void
+    {
+        $this->installYale();
+        $this->receive(['state' => 'UNLOCK', 'lock_state' => 'not_fully_locked']);
+        $this->device->writes = [];
+        $this->receive(['state' => 'UNLOCK']);
+        $this->assertSame(['state'], $this->device->writes);
+        $this->assertSame('not_fully_locked', GetValue($this->variable('lock_state')));
+        $this->assertSilent();
+    }
+
+    #[Group('ap9-regression')]
+    public function testMalformedLockReportCannotClearAConfirmedState(): void
+    {
+        $this->installYale();
+        $this->receive(['state' => 'LOCK', 'lock_state' => 'locked']);
+        $this->device->writes = [];
+        $this->receive(['state' => 'unknown', 'lock_state' => 'missing']);
+        $this->assertSame([], $this->device->writes);
+        $this->assertTrue(GetValue($this->variable('state')));
+        $this->assertSame('locked', GetValue($this->variable('lock_state')));
+    }
+
+    #[Group('ap9-regression')]
+    public function testExplicitSwitchTokenIsNotALockCommand(): void
+    {
+        $this->installYale();
+        $this->device->WriteValueString('state', 'OFF');
+        $this->assertSilent();
+    }
+
+    #[Group('ap9-regression')]
+    public function testUnreportedContactIsNeitherSafeNorOpen(): void
+    {
+        $this->install('ZD2-EN', self::door(true));
+        $this->assertSame(0, IPS_GetVariable($this->variable('contact'))['VariableUpdated']);
+        $this->assertNotContains($this->device->primary()['level'], ['alert', 'safe']);
+    }
+
+    public function testRejectedPartialWriteDoesNotRepeatSuccessfulChannels(): void
+    {
+        $this->installSwitch('TS0601_switch_8', 8);
+        $this->client->onTrackedPublish = function (string $reference, array $request): void
+        {
+            if (array_keys($request) === ['transaction']) {
+                $this->receive($request + ['status' => 'ok', 'data' => []], false, '/response/get');
+                return;
+            }
+            $this->receive([
+                'transaction' => $request['transaction'], 'status' => 'error', 'data' => [],
+                'error'       => 'Rejected', 'error_details' => ['state_l2' => 'Rejected']
+            ], false, '/response/set');
+        };
+        $response = $this->device->RequestSet(['state_l1' => 'ON', 'state_l2' => 'OFF'], 500);
+        $this->assertSame('error', $response['status']);
+        $this->assertSame(['state_l2' => 'Rejected'], $response['error_details']);
+        $this->assertSame(['lab/Desk/request/get', 'lab/Desk/request/set'], array_column($this->client->publications, 'Topic'));
+        $this->assertSame([], $this->device->writes);
+    }
+
+    public function testCorrectedChildLockRoundTripsBooleanAndExplicitTokens(): void
+    {
+        $this->install('SR-ZG9092A', self::childLock());
+        $id = $this->variable('child_lock');
+        foreach (['LOCK' => true, 'UNLOCK' => false] as $token => $value) {
+            $this->receive(['child_lock' => $token]);
+            $this->assertSame($value, GetValue($id));
+            RequestAction($id, $value);
+            $this->assertPublish(['child_lock' => $token]);
+            $this->assertTrue($this->device->WriteValueString('child_lock', $token));
+            $this->assertPublish(['child_lock' => $token]);
+        }
+    }
+
+    public function testRequestSetReachesTheSameRecipientAfterTheProbe(): void
+    {
+        $this->install('SR-ZG9092A', self::childLock());
+        $result = $this->device->RequestSet(['child_lock' => 'LOCK'], 500);
+        $this->assertSame(['lab/Desk/request/get', 'lab/Desk/request/set'], array_column($this->client->publications, 'Topic'));
+        $this->assertSame('ok', $result['status']);
+    }
+
+    #[Group('ap9-core')]
+    public function testIncompleteMigrationBlocksBothPathsUntilSuccessfulRetry(): void
+    {
+        $this->install('SR-ZG9092A', self::childLock(true));
+        $id = $this->variable('child_lock');
+        $this->device->definition['exposes'] = self::childLock();
+        $this->device->interruptAfterExposes = true;
+        $this->assertSame('error', $this->device->UpdateDeviceVariables($this->gateway, 'lab')['status']);
+        $this->device->restartWithEmptyBuffers();
+        $this->assertSame('unavailable', $this->device->RequestSet(['child_lock' => 'LOCK'], 500)['status']);
+        $this->assertFalse($this->device->Command('set', '{"child_lock":"LOCK"}'));
+        $this->assertSilent();
+        $this->refresh(self::childLock(), true);
+        $this->assertSame($id, $this->variable('child_lock'));
+        RequestAction($id, true);
+        $this->assertPublish(['child_lock' => 'UNLOCK']);
+    }
+
+    #[Group('ap9-core')]
+    public function testCorruptedRecordCannotGrantBooleanWriteOrConsumeRetainedDefinition(): void
+    {
+        $this->install('SR-ZG9095B', self::childLock(true));
+        $id = $this->variable('child_lock');
+        $this->device->replaceCompatibilityRecord('{"version":1,"revision":"invalid"}');
+        $this->device->restartWithEmptyBuffers();
+        $this->receive(['exposes' => self::childLock(), 'child_lock' => 'LOCK'], true);
+        $this->device->WriteValueBoolean('child_lock', true);
+        $this->assertSame(0, IPS_GetVariable($id)['VariableUpdated']);
+        $this->assertSame(self::childLock(true), $this->device->GetVariableMaintenanceInputs()['Exposes']);
+        $this->assertSilent();
+    }
+
+    #[Group('ap9-core')]
+    public function testInvalidRefreshAndRetainedMetadataCannotReactivateRetiredControl(): void
+    {
+        $this->install('S60ZBTPF', self::plug(true));
+        $this->refresh(self::plug(false));
+        $this->device->definition['exposes'] = [];
+        $this->assertNotSame('ok', $this->device->UpdateDeviceVariables($this->gateway, 'lab')['status']);
+        $this->receive(['exposes' => self::plug(true), 'child_lock' => 'LOCK', 'state' => 'ON'], true);
+        $this->assertFalse(HasAction($this->variable('child_lock')));
+        $this->assertTrue(GetValue($this->variable('state')));
+        $this->assertSame(['state'], $this->device->writes);
+        $this->assertFalse($this->device->CommandExt('Desk/set', '{"child_lock":"LOCK"}'));
+        $this->assertSilent();
+    }
+
+    #[Group('ap9-core')]
+    public function testMetadataRefreshPreservesRawCacheAndBooleanPolarity(): void
+    {
+        $this->install('SR-ZG9092A', self::childLock(true));
+        $this->refresh(self::childLock());
+        $this->receive(['child_lock' => 'UNLOCK', 'unrelated' => 'sentinel']);
+        $data = $this->device->GetVariableMaintenanceInputs();
+        $this->assertTrue(GetValue($this->variable('child_lock')));
+        $this->assertSame('UNLOCK', $data['LastPayload']['child_lock']);
+        $this->assertStringNotContainsString('sentinel', json_encode($data['DeviceCompatibility'], JSON_THROW_ON_ERROR));
+        $this->refresh(self::childLock(), true);
+        $this->assertSame($data['DeviceCompatibility'], $this->device->GetVariableMaintenanceInputs()['DeviceCompatibility']);
+    }
+
+    #[Group('ap9-core')]
+    public function testForeignInstanceCannotBypassRetirementThroughCommandExt(): void
+    {
+        $this->installMoes();
+        $this->refresh(self::moes(true));
+        $other = IPS_CreateInstance('{E5BB36C6-A70B-EB23-3716-9151A09AC8A2}');
+        IPS_SetProperty($other, 'MQTTBaseTopic', 'lab');
+        IPS_SetProperty($other, 'MQTTTopic', 'Other');
+        IPS_ApplyChanges($other);
+        IPS_ConnectInstance($other, $this->gateway);
+        $sender = IPS\InstanceManager::getInstanceInterface($other);
+        $this->client->publications = [];
+        $this->assertFalse($sender->CommandExt('Desk/set', '{"max_temperature_limit":50}'));
+        $this->assertSilent();
+        $this->assertTrue($sender->CommandExt('Desk/set', '{"sensor":"AL"}'));
+        $this->assertPublish(['sensor' => 'AL']);
+    }
+
+    #[Group('ap9-core')]
+    public function testOldMaintenanceSelectionCannotDeleteRetiredVariable(): void
+    {
+        $this->install('ZD1-EN', self::door(false));
+        $alarm = $this->variable('alarm');
+        $scan = ['clearCandidates' => [['variableID' => $alarm, 'instanceID' => $this->id]]];
+        $this->refresh(self::door(true));
+        $result = StaleVariableCleanupHelper::DeleteSelected($scan, [$alarm]);
+        $this->assertSame([], $result['deleted']);
+        $this->assertSame($alarm, $this->variable('alarm'));
+    }
+
+    #[Group('ap9-core')]
+    public function testChangedGatewayScopeCannotReuseWritePermission(): void
+    {
+        $this->install('S60ZBTPG', self::plug(true));
+        IPS_SetProperty($this->id, 'MQTTBaseTopic', 'lab2');
+        IPS_ApplyChanges($this->id);
+        $this->client->publications = [];
+        $this->assertFalse($this->device->SendSetCommand(['child_lock' => 'UNLOCK']));
+        $this->assertSilent();
+    }
+
+    #[Group('ap9-core')]
+    public function testReadOnlyAndNonGettableFieldsAreRejectedBeforeProbe(): void
+    {
+        $this->install('ZD2-EN', self::door(true));
+        $this->assertSame('invalid', $this->device->RequestGet(['contact' => ''], 500)['status']);
+        $this->assertSame('invalid', $this->device->RequestSet(['contact' => true], 500)['status']);
+        $this->assertFalse($this->device->ReadValue('contact'));
+        $this->assertSilent();
+    }
+
+    #[Group('ap9-core')]
+    public function testDetectedIeeeAliasCannotBypassRetirement(): void
+    {
+        $this->install('S60ZBTPF', self::plug(true));
+        $this->refresh(self::plug(false));
+        $this->assertFalse($this->device->CommandExt(self::IEEE . '/set', '{"child_lock":"LOCK"}'));
+        $this->assertSilent();
+        $this->assertTrue($this->device->CommandExt(self::IEEE . '/set', '{"state":"OFF"}'));
+        $this->assertPublish(['state' => 'OFF'], 'lab/' . self::IEEE . '/set');
+    }
+
+    #[Group('ap9-core')]
+    public function testMalformedScheduleRejectsWholeCommandButOnlyInvalidReportFields(): void
+    {
+        $this->installMoes(false);
+        foreach (['weekdays_p1_hour' => '6', 'unexpected' => 6] as $property => $value) {
+            $payload = ['sensor' => 'AL', 'program' => ['sunday_p1_hour' => 8, $property => $value]];
+            $this->assertSame('invalid', $this->device->RequestSet($payload, 500)['status']);
+            $this->assertFalse($this->device->SendSetCommand($payload));
+        }
+        $this->assertSilent();
+        $this->receive(['program' => ['weekdays_p1_hour' => '6', 'sunday_p1_hour' => 8]]);
+        $this->assertSame(['program__sunday_p1_hour'], $this->device->writes);
+        $this->assertEquals(8, GetValue($this->variable('program__sunday_p1_hour')));
+    }
+
+    #[Group('ap9-core')]
+    public function testInvalidMeasurementCannotOverwriteLastTemperature(): void
+    {
+        $this->install('BHT-002', self::moes(true));
+        $this->receive(['floor_temperature' => 24.5]);
+        $this->device->writes = [];
+        $this->receive(['floor_temperature' => false, 'local_temperature' => 19]);
+        $this->assertSame(['local_temperature'], $this->device->writes);
+        $this->assertEquals(24.5, GetValue($this->variable('floor_temperature')));
+    }
+
+    #[Group('ap9-core')]
+    public function testChangedPropertyTypeCannotGrantWriteAccess(): void
+    {
+        $this->install('S60ZBTPF', self::plug(false));
+        $this->device->definition['exposes'][] = ['type' => 'text', 'property' => 'child_lock', 'name' => 'child_lock', 'access' => 7];
+        $this->assertNotSame('ok', $this->device->UpdateDeviceVariables($this->gateway, 'lab')['status']);
+        $this->assertFalse($this->device->SendSetCommand(['child_lock' => 'LOCK']));
+        $this->assertSilent();
+    }
+
+    #[Group('ap9-core')]
+    public function testFormCannotReplaceDefinitionWithAnotherDevice(): void
+    {
+        IPS_SetProperty($this->id, 'IEEE', self::IEEE);
+        IPS_ApplyChanges($this->id);
+        $this->device->BUFFER_MQTT_SUSPENDED = false;
+        $this->install('S60ZBTPG', self::plug(false));
+        $this->device->definition['ieeeAddr'] = '0x00124b0000000002';
+        $this->refresh(self::plug(true));
+        $this->assertSame(self::plug(false), $this->device->GetVariableMaintenanceInputs()['Exposes']);
+        $this->assertFalse($this->device->CommandExt('Desk/set', '{"child_lock":"LOCK"}'));
+        $this->assertSilent();
+    }
+
+    private static function binary(string $property, mixed $on = true, mixed $off = false, int $access = 1): array
+    {
+        return ['type' => 'binary', 'name' => $property, 'property' => $property, 'access' => $access, 'value_on' => $on, 'value_off' => $off];
+    }
+
+    private function install(string $model, array $exposes, array $info = []): void
+    {
+        $this->device->setModel($model);
+        $this->device->definition = $info + ['model' => $model, 'ieeeAddr' => self::IEEE];
+        $this->refresh($exposes);
+        $this->client->publications = [];
+        $this->device->writes = [];
+    }
+
+    private function refresh(array $exposes, bool $viaBridge = false): void
+    {
+        $this->device->definition['exposes'] = $exposes;
+        if ($viaBridge) {
+            $this->assertSame('ok', $this->device->UpdateDeviceVariables($this->gateway, 'lab')['status']);
+        } else {
+            $this->device->RequestAction('UpdateInfo', true);
+        }
+    }
+
+    private function receive(array $payload, bool $retained = false, string $suffix = ''): void
+    {
+        $this->device->ReceiveData(json_encode([
+            'Topic'   => 'lab/Desk' . $suffix,
+            'Retain'  => $retained,
+            'Payload' => bin2hex(json_encode($payload, JSON_THROW_ON_ERROR))
+        ], JSON_THROW_ON_ERROR));
+    }
+
+    private function variable(string $ident): int
+    {
+        $id = @IPS_GetObjectIDByIdent($ident, $this->id);
+        $this->assertIsInt($id, $ident);
+        return $id;
+    }
+
+    private function assertPublish(array $expected, string $topic = 'lab/Desk/set'): void
+    {
+        $this->assertSame([$topic], array_column($this->client->publications, 'Topic'));
+        $this->assertSame($expected, json_decode(hex2bin($this->client->publications[0]['Payload']), true, flags: JSON_THROW_ON_ERROR));
+        $this->client->publications = [];
+    }
+
+    private function assertSilent(): void
+    {
+        $this->assertSame([], $this->client->publications, 'Keine MQTT-Probe und kein Befehl erlaubt');
+    }
+
+    private static function moes(bool $floor): array
+    {
+        $sensor = ['type' => 'enum', 'name' => 'sensor', 'property' => 'sensor', 'values' => ['IN', 'AL', 'OU'], 'access' => 3];
+        $climate = ['type' => 'climate', 'features' => [
+            ['name' => 'local_temperature', 'property' => 'local_temperature', 'type' => 'numeric', 'unit' => '°C', 'access' => 1],
+            ['name' => 'current_heating_setpoint', 'property' => 'current_heating_setpoint', 'type' => 'numeric', 'unit' => '°C', 'access' => 3],
+            ['name' => 'preset', 'property' => 'preset', 'type' => 'enum', 'values' => ['hold', 'program'], 'access' => 3]
+        ]];
+        if ($floor) {
+            return [$sensor, $climate, ['name' => 'floor_temperature', 'property' => 'floor_temperature', 'type' => 'numeric', 'unit' => '°C', 'access' => 1]];
+        }
+        $features = [];
+        foreach (['weekdays', 'saturday', 'sunday'] as $day) {
+            foreach (range(1, 4) as $period) {
+                foreach (['hour' => 'h', 'minute' => 'm', 'temperature' => '°C'] as $field => $unit) {
+                    $key = $day . '_p' . $period . '_' . $field;
+                    $features[] = ['name' => $key, 'property' => $key, 'type' => 'numeric', 'unit' => $unit, 'access' => 3];
+                }
+            }
+        }
+        return [$sensor, $climate,
+            ['name' => 'program', 'property' => 'program', 'type' => 'composite', 'access' => 3, 'features' => $features],
+            ['name' => 'max_temperature_limit', 'property' => 'max_temperature_limit', 'type' => 'numeric', 'unit' => '°C', 'access' => 3]
+        ];
+    }
+
+    private function installMoes(bool $floorVariant = true): void
+    {
+        $this->install('BHT-002', self::moes(false), ['manufacturerName' => $floorVariant ? '_TZE284_ye5jkfsb' : '_TZE200_ye5jkfsb']);
+    }
+
+    private function installYale(): void
+    {
+        $this->install('ZYA-C4-MOD-S', [
+            ['type' => 'lock', 'features' => [
+                self::binary('state', 'LOCK', 'UNLOCK', 7),
+                ['type' => 'enum', 'name' => 'lock_state', 'property' => 'lock_state', 'values' => ['not_fully_locked', 'locked', 'unlocked'], 'access' => 1]
+            ]],
+            ['name' => 'action', 'property' => 'action', 'type' => 'enum', 'values' => ['lock', 'unlock', 'auto_lock'], 'access' => 1]
+        ], ['manufacturerName' => 'Yale', 'modelID' => 'Cap', 'endpoints' => [
+            1   => ['clusters' => ['input' => ['closuresDoorLock', 'genPowerCfg']]],
+            196 => ['clusters' => ['input' => ['genPowerCfg']]]
+        ]]);
+    }
+
+    private static function plug(bool $lock): array
+    {
+        $switch = ['type' => 'switch', 'features' => [self::binary('state', 'ON', 'OFF', 7)]];
+        return $lock ? [$switch, ...self::childLock()] : [$switch];
+    }
+
+    private function installSwitch(string $model, int $channels, array $extra = []): array
+    {
+        $features = $model === 'ZMS-206EU-3' ? self::plug(false) : [];
+        $keys = [];
+        foreach (array_merge(array_map(fn ($n) => 'l' . $n, range(1, $channels)), $extra) as $endpoint) {
+            $key = 'state_' . $endpoint;
+            $keys[] = $key;
+            $features[] = ['type' => 'switch', 'endpoint' => $endpoint, 'features' => [
+                ['name' => 'state', 'endpoint' => $endpoint] + self::binary($key, 'ON', 'OFF', $model === 'ZMS-206EU-3' ? 7 : 3)
+            ]];
+        }
+        $this->install($model, $features);
+        return $keys;
+    }
+
+    private static function door(bool $contact): array
+    {
+        return [
+            $contact ? self::binary('contact', false, true) : self::binary('alarm'),
+            self::binary('tamper'), self::binary('battery_low')
+        ];
+    }
+
+    private function assertNotDeletable(string $key): void
+    {
+        $scan = StaleVariableCleanupHelper::ScanInstance($this->id);
+        $this->assertSame([], $scan['errors']);
+        foreach (array_merge($scan['reviewCandidates'], $scan['clearCandidates']) as $row) {
+            if ($row['ident'] === $key) {
+                $this->assertTrue($row['protected'], $key . ' is a deletion candidate');
+            }
+        }
+        $this->variable($key);
+    }
+
+    private static function childLock(bool $legacy = false): array
+    {
+        return [self::binary('child_lock', $legacy ? 'UNLOCK' : 'LOCK', $legacy ? 'LOCK' : 'UNLOCK', 7)];
+    }
+}

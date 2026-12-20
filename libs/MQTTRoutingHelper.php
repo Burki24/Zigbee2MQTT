@@ -102,6 +102,89 @@ trait MQTTRoutingHelper
         return !str_ends_with($topic, $suffix) || !isset($routes['targets'][substr($topic, 0, -\strlen($suffix))])
             || !\in_array($payload['state'] ?? null, ['online', 'offline'], true);
     }
+    /** Vergleicht den tatsächlichen Empfänger einschließlich freier Topics und IEEE-Aliase. */
+    private function CheckCompatibilityRoute(string $topic, array $payload): bool
+    {
+        $topic = trim($topic, '/');
+        if (str_starts_with($topic, 'bridge/') || str_starts_with($topic, 'SymconExtension/')
+            || !preg_match('~^(.+?)/(get|set)(?:/(.+))?$~D', $topic, $parts)) {
+            return true;
+        }
+        [, $target, $operation] = $parts;
+        if (isset($parts[3])) {
+            $payload = [$parts[3] => $payload];
+        }
+        if (str_ends_with($target, '/request') && !$this->HasLegacyCommandBridge()) {
+            $target = substr($target, 0, -8);
+        }
+        $local = $this instanceof \Zigbee2MQTTDevice ? trim($this->ReadPropertyString(self::MQTT_TOPIC), '/') : '';
+        if ($local === $target) {
+            $policy = $this->DevicePolicy();
+            if ($policy && ($policy['scope']['ieee'] ?? '') !== '') {
+                $recipient = $this->ConfiguredMQTTRecipient($local, $this->ReadMQTTRoutes());
+                if (!$recipient || ($recipient['id'] !== '' && $recipient['id'] !== $policy['scope']['ieee'])) {
+                    return false;
+                }
+            }
+            return $this->CheckDevicePolicy($policy, $operation, $payload, '');
+        }
+        $routes = $this->ReadMQTTRoutes();
+        $endpoint = '';
+        if (!isset($routes['targets'][$target]) && ($slash = strrpos($target, '/')) !== false) {
+            $parent = substr($target, 0, $slash);
+            if ($parent === $local || isset($routes['targets'][$parent]) || self::IsMQTTIEEEAddress($parent)) {
+                $endpoint = substr($target, $slash + 1);
+                $target = $parent;
+            }
+        }
+        $recipient = $routes['targets'][$target] ?? null;
+        if (($recipient['kind'] ?? '') === 'groups') {
+            return true;
+        }
+        $ieee = $recipient['id'] ?? (self::IsMQTTIEEEAddress($target) ? strtolower($target) : '');
+        $name = $recipient['name'] ?? $target;
+        if ($local !== '' && $ieee !== '') {
+            $own = $this->DevicePolicy();
+            if (($own['scope']['ieee'] ?? '') === $ieee) {
+                return $this->CheckDevicePolicy($own, $operation, $payload, $endpoint);
+            }
+        }
+        foreach ($this->LocalMQTTRecipients(self::GUID_MODULE_DEVICE) as [, $id, $configured, $owner]) {
+            $selectedEndpoint = $endpoint;
+            $resolveDetectedIEEE = $ieee !== '' && $id === '' && self::IsMQTTIEEEAddress($target) && $name !== $configured;
+            if (!$resolveDetectedIEEE && $name !== $configured && !($ieee !== '' && strtolower($id) === $ieee)) {
+                if ($recipient !== null || $endpoint !== '' || !str_starts_with($target, $configured . '/')) {
+                    continue;
+                }
+                $selectedEndpoint = substr($target, \strlen($configured) + 1);
+                if (str_contains($selectedEndpoint, '/')) {
+                    continue;
+                }
+            }
+            try {
+                $policy = $owner === $this->InstanceID ? $this->DevicePolicy() : (Z2M_GetVariableMaintenanceInputs($owner)['DeviceCompatibility'] ?? []);
+            } catch (\Throwable) {
+                return false;
+            }
+            if ($resolveDetectedIEEE && ($policy['scope']['ieee'] ?? '') !== $ieee) {
+                continue;
+            }
+            if (!$this->CheckDevicePolicy($policy, $operation, $payload, $selectedEndpoint)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private function CheckDevicePolicy(array $policy, string $operation, array $payload, string $endpoint): bool
+    {
+        $reason = DeviceCompatibility::RejectReason($policy, $operation, $payload, $endpoint);
+        if ($reason === null) {
+            return true;
+        }
+        $this->SendDebug(__FUNCTION__, $reason, 0);
+        return false;
+    }
 
     private static function MatchesMQTTRecipient(array $routes, string $topic, string $kind, string $id): bool
     {

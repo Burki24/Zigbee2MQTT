@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace Zigbee2MQTT\Maintenance;
 
+require_once dirname(__DIR__) . '/DeviceCompatibility.php';
+
+use Zigbee2MQTT\DeviceCompatibility;
+
 /**
  * Ermittelt Zigbee2MQTT-Variablen, die nicht mehr durch Exposes oder Payload-Daten belegt sind.
  */
@@ -127,7 +131,8 @@ final class StaleVariableCleanupHelper
                     }
 
                     $ident = (string) ($object['ObjectIdent'] ?? '');
-                    if ($ident === '' || self::IsAlwaysKeepIdent($ident)) {
+                    if ($ident === '' || self::IsAlwaysKeepIdent($ident)
+                        || DeviceCompatibility::ProtectedIdent($debugData['DeviceCompatibility'] ?? [], $ident)) {
                         ++$keptCount;
                         continue;
                     }
@@ -303,6 +308,21 @@ final class StaleVariableCleanupHelper
             if ($parentID <= 0 || ($ownerInstanceID > 0 && $parentID !== $ownerInstanceID)) {
                 $skipped[] = ['variableID' => $variableID, 'reason' => 'Variable ist kein direktes Kind dieser Instanz.'];
                 continue;
+            }
+
+            // Ein bereits geöffneter Suchlauf kann älter als die letzte Expose-Aktualisierung sein.
+            if (IPS_InstanceExists($parentID) && IPS_GetInstance($parentID)['ModuleInfo']['ModuleID'] === self::DEVICE_MODULE_ID) {
+                try {
+                    $current = Z2M_GetVariableMaintenanceInputs($parentID);
+                    $key = (string) ($variable['ObjectIdent'] ?? '');
+                    if (DeviceCompatibility::ProtectedIdent($current['DeviceCompatibility'] ?? [], $key)) {
+                        $skipped[] = ['variableID' => $variableID, 'reason' => 'Protected compatibility variable.'];
+                        continue;
+                    }
+                } catch (\Throwable) {
+                    $skipped[] = ['variableID' => $variableID, 'reason' => 'Device definition unavailable.'];
+                    continue;
+                }
             }
 
             if (isset($row['listStatus']) || self::IsProtectedListField($parentID, (string) ($variable['ObjectIdent'] ?? ''))) {

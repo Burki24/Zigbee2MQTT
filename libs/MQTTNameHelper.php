@@ -222,7 +222,7 @@ trait MQTTNameHelper
                 continue;
             }
             $id = @IPS_GetProperty($instance, $device ? 'IEEE' : 'GroupId');
-            yield [$device, $id ? (string) $id : '', @IPS_GetProperty($instance, self::MQTT_TOPIC)];
+            yield [$device, $id ? (string) $id : '', @IPS_GetProperty($instance, self::MQTT_TOPIC), $instance];
         }
     }
 }

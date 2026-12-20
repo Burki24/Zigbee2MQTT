@@ -86,6 +86,8 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## Fixes
 
+- Die Geräteinstanz erhält bekannte Boolean-Zuordnungen und schützt historische Variablen nach einem Geräteupdate. Für ausgewählte Geräte werden entfallene Schreibaktionen und widersprüchliche Mehrkanalbefehle gesperrt. Bestehende Yale-Schlossaktionen und ungeklärte Sunricher-Zuordnungen benötigen eine Prüfung.
+- Beim Yale ZYA-C4-MOD-S lösen mit Retain zugestellte Aktionen keine erneute Aktualisierung von `action` aus. Zwei regulär empfangene gleichlautende Aktionen bleiben zwei Aktualisierungen.
 - Überlappende MQTT-Listenmeldungen vermischen keine Positionswerte mehr. Nach einem Geräte- oder Topicwechsel bleibt der alte Meldungsstatus ungültig.
 - Bei der amina S verhindert ein fehlgeschlagener Schreibzugriff auf `alarm_active` eine falsche Entwarnung. Das Modul holt ausgefallene Statusaktualisierungen auch nach einem Fehler beim Einrichten der Wiederholung nach.
 - Geräte und Gruppen verwenden Übersetzungen und Metadaten innerhalb eines Aufrufs erneut. Zustandskacheln zeigen pro MQTT-Meldung den Endstand. Alle Variablenupdates und einzelnen Tastenimpulse bleiben erhalten.

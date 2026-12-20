@@ -56,7 +56,6 @@ trait DeviceCommandHelper
             return false;
         }
 
-        $this->SendDebug(__FUNCTION__ . ' :: ' . __LINE__ . ' :: zu sendendes Payload: ', json_encode($Payload), 0);
         return $this->SendData($Topic, $Payload, 0);
     }
 
@@ -70,7 +69,6 @@ trait DeviceCommandHelper
             return false;
         }
 
-        $this->SendDebug(__FUNCTION__ . ' :: ' . __LINE__ . ' :: zu sendendes Payload: ', json_encode($Payload), 0);
         return $this->SendData($Topic, $Payload, 0);
     }
 

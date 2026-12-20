@@ -513,6 +513,15 @@ Auch wenn ein Gerät denselben Wert erneut meldet, aktualisiert das Modul die zu
 
 ## 6. PHP-Funktionsreferenz
 
+**Kompatibilität nach Geräteupdates**
+
+Bei den unterstützten Sunricher-Thermostaten, Moes BHT-002, Yale ZYA-C4-MOD-S, SONOFF S60ZBTPF/S60ZBTPG, TS0601-Mehrkanalschaltern, ZMS-206EU-3 und IMOU-Türkontakten prüft das Modul ausgewählte Eigenschaften zusätzlich. Aktualisieren Sie nach einem Converter- oder Firmwarewechsel die Geräteinformationen. Eine fehlgeschlagene oder unterbrochene Aktualisierung erteilt keine neue Schreibberechtigung. Wiederholen Sie den Abruf mit der richtigen Gerätezuordnung.
+
+- Entfallene Variablen behalten ihre ID und ihren letzten Wert. Die Variablenauswahl kennzeichnet betroffene Einträge als „Historisch oder ungeprüft“. Ein alter Wert belegt keinen aktuellen Gerätezustand.
+- Bei „Schreibzugriff prüfen“ ist der typisierte Schreibweg möglicherweise gesperrt. Die bisherige Boolean-Richtung einer Sunricher-Kindersicherung bleibt bei belegter Zuordnung erhalten. Unklare Schaltzuordnungen und bestehende Yale-Schlossaktionen bleiben bis zur Klärung gesperrt. Prüfen Sie vorhandene Skripte vor jeder Umstellung.
+- Fehlerhafte Mehrkanalaufträge werden insgesamt abgelehnt. Senden Sie bei älteren TS0601-Schaltern die Kanäle einzeln und beim ZMS-206EU-3 den Gesamtschalter getrennt von Einzelkanälen. Das Modul teilt Befehle nicht automatisch auf.
+- Die Prüfung erfasst auch freie MQTT-Befehle für zugeordnete Geräte. Bei Anfragen mit Rückmeldung wird die Definition vor der Probe und beim Versand geprüft. Das Debugprotokoll nennt den Grund einer Sperre. Direkte Veröffentlichungen externer Skripte außerhalb des Moduls sind davon unabhängig.
+
 `InstanzId` ist die Geräteinstanz. `RequestAction` erhält dagegen die ID der Variablen und führt deren hinterlegte Aktion aus.
 
 | Befehlsweg | Bedeutung der Rückgabe |
@@ -698,7 +707,7 @@ Bei der [Wiederherstellung](../FP400ZoneEditor/README.md#ausgewählte-gerätezon
    mixed Z2M_ReadValue(int $InstanzId, string $Property);
    ```
 
-   Die Funktion sendet die angegebene Eigenschaft mit einer leeren Zeichenfolge an `/get`. Sie prüft weder die Exposes noch die Filterliste. Wählen Sie eine Eigenschaft, die das Ziel lesen kann.
+   Die Funktion sendet die angegebene Eigenschaft mit einer leeren Zeichenfolge an `/get`. Für Eigenschaften mit Kompatibilitätsprüfung muss das Expose den Lesezugriff erlauben. Die Filterliste wird dabei nicht ausgewertet.
 
    **Beispiel:**
 

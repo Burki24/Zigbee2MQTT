@@ -44,6 +44,11 @@ trait DeviceTransactions
         if ($payload === [] || array_is_list($payload) || $timeout <= 0) {
             return ['status' => 'invalid', 'data' => []];
         }
+        $policy = $this->DevicePolicy();
+        if (($reason = DeviceCompatibility::RejectReason($policy, $operation, $payload)) !== null) {
+            $this->SendDebug(__FUNCTION__, $reason, 0);
+            return ['status' => !empty($policy['blocked']) ? 'unavailable' : 'invalid', 'data' => []];
+        }
         $scope = $this->ReadDeviceTransactionScope();
         if ($scope === null || !$this->HasActiveParent()) {
             return ['status' => 'unavailable', 'data' => []];
@@ -156,6 +161,7 @@ trait DeviceTransactions
             'session'       => $this->GetBuffer(self::DEVICE_TRANSACTION_SESSION),
             'bridge'        => $bridge,
             'bridgeSession' => $session['id'],
+            'definition'    => $this->DevicePolicy()['revision'] ?? '',
             'identity'      => $recipient['id'],
             'response'      => $recipient['name'],
             'legacy'        => $session['legacy']

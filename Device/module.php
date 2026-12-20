@@ -10,6 +10,7 @@ require_once __DIR__ . '/Helper/FP400ZoneDevice.php';
 require_once __DIR__ . '/Helper/FP400ZoneStatus.php';
 require_once __DIR__ . '/Helper/FP400SoftwareZones.php';
 require_once __DIR__ . '/Helper/DeviceTransactions.php';
+require_once __DIR__ . '/Helper/DeviceCompatibilityState.php';
 
 /**
  * Repräsentiert ein einzelnes Zigbee2MQTT-Gerät in Symcon.
@@ -23,6 +24,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
     use \Zigbee2MQTT\FP400ZoneStatus;
     use \Zigbee2MQTT\FP400SoftwareZones;
     use \Zigbee2MQTT\DeviceTransactions;
+    use \Zigbee2MQTT\DeviceCompatibilityState;
 
     private const DEVICE_ROUTING_TABLE = 'DeviceRoutingTable';
     private const DEVICE_OBSERVED_ROUTE = 'DeviceObservedRoute';
@@ -52,6 +54,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
         $this->RegisterPropertyString(self::PROPERTY_ROOM_CLIMATE_PRIMARY, '');
         $this->RegisterAttributeString('IEEE', '');
         $this->RegisterAttributeString('Model', '');
+        $this->RegisterAttributeString(self::COMPATIBILITY_ATTRIBUTE, '');
         $this->RegisterAttributeString('Icon', '');
         $this->RegisterAttributeArray(self::DEVICE_ROUTING_TABLE, []);
         $this->RegisterAttributeArray(self::DEVICE_OBSERVED_ROUTE, []);
@@ -89,6 +92,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
 
         // Führe parent::ApplyChanges zuerst aus
         parent::ApplyChanges();
+        $this->InitializeDeviceCompatibility();
         $this->ResetDeviceTransactionSession();
         $this->SynchronizeDynamicListContext();
         $this->SynchronizeFP400ListContext();
@@ -447,8 +451,11 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
     {
         $this->detectedIEEEFormValue = '';
 
-        // Aufruf der Methode aus der ModulBase-Klasse
+        $scope = IPS_InstanceExists($this->InstanceID) ? $this->CompatibilityScope() : null;
         $Result = $this->LoadDeviceInfo();
+        if ($scope !== null && (!IPS_InstanceExists($this->InstanceID) || $scope !== $this->CompatibilityScope())) {
+            return false;
+        }
         if (!$Result) {
             return false;
         }
@@ -464,6 +471,12 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
 
         $currentIEEE = $this->ReadPropertyString('IEEE');
         $detectedIEEE = trim((string) $Result['ieeeAddr']);
+        if ($currentIEEE !== '' && strcasecmp(trim($currentIEEE), $detectedIEEE) !== 0
+            && ($this->ReadAttributeString(self::COMPATIBILITY_ATTRIBUTE) !== ''
+                || \Zigbee2MQTT\DeviceCompatibility::Supports((string) ($Result['model'] ?? '')))) {
+            $this->SendDebug(__FUNCTION__, 'Device address mismatch', 0);
+            return false;
+        }
         if ($currentIEEE === '' && $detectedIEEE !== '') {
             $this->detectedIEEEFormValue = $detectedIEEE;
         }
@@ -481,7 +494,12 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
             return false;
         }
 
-        $this->ApplyDeviceVariableDefinitions($Result, true);
+        try {
+            $this->ApplyDeviceVariableDefinitions($Result, true);
+        } catch (\RuntimeException $error) {
+            $this->SendDebug(__FUNCTION__, $error->getMessage(), 0);
+            return false;
+        }
         return true;
     }
 
@@ -591,7 +609,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
         );
     }
 
-    private function ApplyDeviceVariableDefinitions(array $Result, bool $refreshEndpoints): void
+    private function ApplyCurrentExposes(array $Result, bool $refreshEndpoints): void
     {
         $deviceOptions = \is_array($Result['options'] ?? null) ? $Result['options'] : [];
         $definitionOptions = \is_array($Result['definition_options'] ?? null) ? $Result['definition_options'] : [];

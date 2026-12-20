@@ -137,6 +137,9 @@ trait VariableCatalogHelper
             return false;
         }
 
+        if ($enabled && $this instanceof \Zigbee2MQTTDevice && DeviceCompatibility::ProtectedIdent($this->DevicePolicy(), $ident)) {
+            return false;
+        }
         if ($enabled) {
             $this->RemoveVariableFromAttributeList(self::ATTRIBUTE_DISABLED_VARIABLES, $ident);
             $this->RemoveVariableFromAttributeList(self::ATTRIBUTE_DELETED_VARIABLES, $ident);
@@ -189,6 +192,7 @@ trait VariableCatalogHelper
             }
         }
 
+        $policy = $this instanceof \Zigbee2MQTTDevice ? $this->DevicePolicy() : [];
         $rows = [];
         foreach ($catalog as $ident => $entry) {
             if (!\is_array($entry)) {
@@ -196,7 +200,16 @@ trait VariableCatalogHelper
             }
 
             $ident = (string) $ident;
-            $rows[] = $this->BuildVariableSelectionFormRow($ident, $entry, $presentationMigrationByIdent[$ident] ?? null, $flags[$ident] ?? []);
+            $row = $this->BuildVariableSelectionFormRow($ident, $entry, $presentationMigrationByIdent[$ident] ?? null, $flags[$ident] ?? []);
+            if (DeviceCompatibility::ProtectedIdent($policy, $ident)) {
+                $row['state'] = $this->Translate('Historical or unverified');
+                $row['action'] = '';
+            } elseif (!empty($policy['fields'][$ident]['conflict'])
+                || ($ident === 'state' && $policy && $policy['model'] === 'ZYA-C4-MOD-S' && ($policy['original']['state']['existing'] ?? true))
+                || ($ident === 'child_lock' && $policy && empty($policy['original']['child_lock']['tokens']))) {
+                $row['state'] = $this->Translate('Check write access');
+            }
+            $rows[] = $row;
         }
 
         return $rows;

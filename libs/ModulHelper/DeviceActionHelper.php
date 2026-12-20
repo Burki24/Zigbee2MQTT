@@ -81,6 +81,12 @@ trait DeviceActionHelper
         if ($this->IsLocalStatusIdent($ident) || ($ident === self::TIMER_TARGET_VALID && !$this->HasExposeProperty($ident))) {
             return false;
         }
+        if ($this instanceof \Zigbee2MQTTDevice) {
+            $result = $this->HandleCompatibilityAction($ident, $value);
+            if ($result !== null) {
+                return $result;
+            }
+        }
         $identifyResult = $this->HandleIdentifyEnumAction($ident, $value);
         if ($identifyResult !== null) {
             return $identifyResult;

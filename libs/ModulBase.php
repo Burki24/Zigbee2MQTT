@@ -683,7 +683,7 @@ abstract class ModulBase extends \IPSModuleStrict
      */
     public function RequestAction(string $Ident, mixed $Value): void
     {
-        $this->SendDebug(__FUNCTION__, 'Aufgerufen für Ident: ' . $Ident . ' mit Wert: ' . json_encode($Value), 0);
+        $this->SendDebug(__FUNCTION__, 'Aufgerufen für Ident: ' . $Ident, 0);
 
         $result = $this->TraceHelperCall(
             'DeviceActionHelper',
@@ -1134,6 +1134,9 @@ abstract class ModulBase extends \IPSModuleStrict
             'LastPayload'   => $this->lastPayload,
             'LatestPayload' => $this->latestPayload
         ];
+        if ($this instanceof \Zigbee2MQTTDevice && ($policy = $this->DevicePolicy())) {
+            $data['DeviceCompatibility'] = $policy;
+        }
         $lists = $this->GetDynamicListMaintenanceData($data['LastPayload'], $data['Exposes']);
         if ($this instanceof \Zigbee2MQTTDevice && ($ids = $this->GetListStatusIDs()) !== []) {
             $data['ListStatusIDs'] = $ids;

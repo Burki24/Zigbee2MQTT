@@ -2,6 +2,8 @@
     "translations": {
         "de": {
             "Zigbee2MQTT Device": "Zigbee2MQTT Gerät",
+            "Historical or unverified": "Historisch oder ungeprüft",
+            "Check write access": "Schreibzugriff prüfen",
             "IEEE Address": "IEEE-Adresse",
             "Device not found. Check topic": "Gerät nicht gefunden. Topic prüfen.",
             "Show missing translations": "Zeige fehlende Übersetzungen",

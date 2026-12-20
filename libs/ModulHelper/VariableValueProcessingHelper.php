@@ -343,6 +343,12 @@ trait VariableValueProcessingHelper
         }
 
         if (\is_string($value)) {
+            if ($ident === 'child_lock' && $this instanceof \Zigbee2MQTTDevice) {
+                $tokens = $this->DevicePolicy()['original'][$ident]['tokens'] ?? [];
+                if (\in_array($value, $tokens, true)) {
+                    return $value === $tokens[0];
+                }
+            }
             $exposeValue = $this->getBooleanValueFromExpose($ident, $value);
             if ($exposeValue !== null) {
                 return $exposeValue;

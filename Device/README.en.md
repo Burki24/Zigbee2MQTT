@@ -272,6 +272,15 @@ Maintenance blocks deletion of protected variables even through older scan resul
 
 ## PHP functions
 
+**Compatibility after device updates**
+
+For supported Sunricher thermostats, Moes BHT-002, Yale ZYA-C4-MOD-S, SONOFF S60ZBTPF/S60ZBTPG, TS0601 multi-channel switches, ZMS-206EU-3 and IMOU door contacts, the module checks selected properties. Refresh device information after a firmware or converter change. A failed or interrupted refresh grants no new write permission. Verify the device assignment and repeat the refresh.
+
+- Retired variables keep their IDs and last values. Variable selection marks affected entries as “Historical or unverified”. An old value cannot confirm the current device state.
+- “Check write access” indicates a possible restriction on typed actions. The original Sunricher child lock Boolean mapping is preserved when established. Unclear mappings and existing Yale lock actions stay blocked until resolved. Review existing scripts before changing their behavior.
+- Conflicting multi-channel commands are rejected in full. Send one channel at a time for older TS0601 switches. For ZMS-206EU-3, send the global command separately from individual channels. Commands are never split automatically.
+- The checks also cover free MQTT commands addressed to mapped devices. For confirmed requests the module checks the definition before probing and again at publication. The debug log gives the reason for a rejection. Direct publications made outside the module are independent.
+
 `InstanceID` is the device instance ID; `VariableID` identifies an actual child variable. Functions that send MQTT commands normally indicate sending success, not confirmed physical device state. Regular read requests are asynchronous. Values arrive later through MQTT.
 
 | Signature | Behavior |
@@ -281,7 +290,7 @@ Maintenance blocks deletion of protected variables even through older scan resul
 | `bool Z2M_WriteValueInteger(int $InstanceID, string $Ident, int $Value)` | Calls the module action for an integer ident. |
 | `bool Z2M_WriteValueFloat(int $InstanceID, string $Ident, float $Value)` | Calls the module action for a float ident. |
 | `bool Z2M_WriteValueString(int $InstanceID, string $Ident, string $Value)` | Calls the module action for a string ident, e.g. `identify`. |
-| `mixed Z2M_ReadValue(int $InstanceID, string $Property)` | Sends the named property with an empty string to `/get` without checking exposes or filters. Choose a property the target can read. |
+| `mixed Z2M_ReadValue(int $InstanceID, string $Property)` | Sends the named property with an empty string to `/get`. Properties covered by compatibility checks require GET access. This call does not check the filter list. |
 | `bool Z2M_SendGetCommand(int $InstanceID)` | Requests only properties marked readable in exposes and not filtered; returns false when none exist. |
 | `bool Z2M_SendSetCommand(int $InstanceID, array $Payload)` | Sends a generic JSON `/set` payload. |
 | `array Z2M_RequestSet(int $InstanceID, array $Payload, int $Timeout = 10000)` | Sends a device write and waits for a correlated Zigbee2MQTT response when supported. |

@@ -298,6 +298,20 @@ trait PayloadProcessingHelper
      */
     private function processPayload(array $payload, ?string $rawPayload = null, bool $retained = false): void
     {
+        if ($this instanceof \Zigbee2MQTTDevice && $this->DevicePolicy()) {
+            $this->WithCompatibilityLock(function () use ($payload, $rawPayload, $retained): void
+            {
+                $values = $this->CompatibleReport($payload, $retained, $this->DevicePolicy());
+                unset($values['exposes']);
+                $this->processDeviceLists($values, $rawPayload, $retained);
+            });
+            return;
+        }
+        $this->processDeviceLists($payload, $rawPayload, $retained);
+    }
+
+    private function processDeviceLists(array $payload, ?string $rawPayload, bool $retained): void
+    {
         if ($this instanceof \Zigbee2MQTTDevice && $rawPayload !== null && DynamicListDefinition::IsRelevant($payload)) {
             $this->RunListPayload($payload, fn (array $values) => $this->processSinglePayload($values, $rawPayload, $retained));
             return;
