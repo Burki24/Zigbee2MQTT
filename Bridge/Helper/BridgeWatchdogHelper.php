@@ -111,6 +111,11 @@ trait BridgeWatchdogHelper
                 unset($state['transaction'], $state['deadline'], $state['nextProbe'], $state['reportedState']);
                 $notification = $this->ReportWatchdogFailure($state, self::WATCHDOG_MQTT_DOWN, $now);
             } else {
+                $session = $this->TransactionScope();
+                if (($state['session'] ?? null) !== $session) {
+                    unset($state['transaction'], $state['deadline'], $state['nextProbe']);
+                    $state['session'] = $session;
+                }
                 if (($state['deadline'] ?? PHP_INT_MAX) <= $now) {
                     unset($state['transaction'], $state['deadline']);
                     $reason = ($state['reportedState'] ?? '') === 'offline' ? self::WATCHDOG_Z2M_OFFLINE : self::WATCHDOG_NO_RESPONSE;
@@ -133,7 +138,8 @@ trait BridgeWatchdogHelper
         }
 
         $this->NotifyWatchdog($notification);
-        if ($transaction !== null && $state['scope'] === $this->GetWatchdogScope() && $this->ReadPropertyBoolean('WatchdogEnabled')) {
+        if ($transaction !== null && $state['scope'] === $this->GetWatchdogScope()
+            && $state['session'] === $this->TransactionScope() && $this->ReadPropertyBoolean('WatchdogEnabled')) {
             $this->SendBridgeCommand('/bridge/request/health_check', ['transaction' => $transaction]);
         }
     }
@@ -176,6 +182,7 @@ trait BridgeWatchdogHelper
             $state = $this->ReadAttributeArray(self::WATCHDOG);
             $now = $this->getTime();
             if (($state['scope'] ?? null) !== $this->GetWatchdogScope() || !$this->HasActiveParent()
+                || ($state['session'] ?? null) !== $this->TransactionScope()
                 || ($state['transaction'] ?? null) !== $transaction || $now >= $state['deadline']) {
                 return;
             }

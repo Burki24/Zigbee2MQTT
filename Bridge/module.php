@@ -844,7 +844,8 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
             case 'state':
                 if ($ReceiveTopic === $BaseTopic . '/bridge/state' && \in_array($Payload['state'] ?? null, ['online', 'offline'], true)) {
                     // Ein gespeichertes Offline darf sperren, ein gespeichertes Online nie freigeben.
-                    if ($Payload['state'] === 'offline' || empty($Buffer['Retain'])) {
+                    $observe = $Payload['state'] === 'offline' || empty($Buffer['Retain']);
+                    if ($observe) {
                         $this->UpdateCommandSession('state', $Payload['state']);
                     }
                     if ($Payload['state'] === 'offline') {
@@ -852,7 +853,9 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
                     }
                     $this->SetValue('state', $Payload['state'] === 'online');
                     $this->UpdateBridgeVersionFormFields();
-                    $this->ObserveWatchdogBridgeState($Payload['state']);
+                    if ($observe) {
+                        $this->ObserveWatchdogBridgeState($Payload['state']);
+                    }
                 }
                 break;
             case 'info':

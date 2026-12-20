@@ -309,6 +309,30 @@ final class MQTTConcurrencyTest extends TestCase
     }
 
     #[DataProvider('lateReplies')]
+    public function testInterruptedRequestRejectsOldResponsesAcrossABridgeRestart(bool $extension, bool $withID): void
+    {
+        $instance = $extension ? $this->device : $this->bridge;
+        $request = $extension ? '/SymconExtension/request/getDeviceInfo/Desk' : '/bridge/request/options';
+        $response = $extension ? 'home/SymconExtension/response/getDeviceInfo/Desk' : self::OPTIONS;
+        $stale = $extension ? ['exposes' => []] : self::OK;
+        $fresh = $extension ? ['exposes' => [['property' => 'state']]] : self::ERROR;
+        $this->receive($this->bridge, 'home/bridge/state', ['state' => 'online']);
+        [$old, $oldID] = $this->start(fn () => @$this->send($instance, $request, 150));
+        $this->receive($this->bridge, 'home/bridge/state', ['state' => 'offline']);
+        $this->receive($this->bridge, 'home/bridge/state', ['state' => 'online']);
+        $reply = ($withID ? ['transaction' => $oldID] : []) + $stale;
+        $this->receive($instance, $response, $reply);
+        $this->assertFalse($this->finish($old));
+
+        [$next, $newID] = $this->start(fn () => $this->send($instance, $request));
+        $this->receive($instance, $response, $reply);
+        $this->receive($instance, $response, ['transaction' => $newID] + $fresh);
+        $this->assertEquals($fresh, $this->finish($next));
+        $this->assertSame([], $this->pending($instance));
+        $this->assertSame(array_fill(0, 2, 'home' . $request), $this->topics());
+    }
+
+    #[DataProvider('lateReplies')]
     public function testLateResponseCannotCompleteTheImmediateReplacementRequest(bool $extension, bool $withID): void
     {
         $instance = $extension ? $this->device : $this->bridge;
@@ -527,6 +551,27 @@ final class MQTTConcurrencyTest extends TestCase
         $this->assertSame([['state', true], ['state', true], ['state', false]], $this->device->writes);
         $this->assertSame($state, IPS_GetObjectIDByIdent('state', $this->deviceID));
         $this->assertSame($action, IPS_GetVariable($state)['VariableCustomAction']);
+        $this->assertSame([self::GET, self::SET], $this->topics());
+    }
+
+    public function testReconnectReadReportsCannotCompleteAPendingToggle(): void
+    {
+        $state = $this->switches();
+        $this->answerProbes();
+        [$write, $id] = $this->start(fn () => $this->command('set', 'TOGGLE'));
+        foreach (['offline', 'online', 'online'] as $status) {
+            $this->receive($this->device, 'home/Desk/availability', ['state' => $status]);
+        }
+        $this->report(['state' => 'ON']);
+        $this->report(['brightness' => 80]);
+        $this->report(['color_temp' => 250]);
+        $this->assertTrue(GetValue($state));
+        $this->assertNull($this->pending($this->device)[$id]['__result']);
+        $this->answer('set', $id, self::ERROR);
+        $this->assertEquals(self::ERROR, $this->finish($write));
+        $this->assertSame([
+            ['device_status', false], ['device_status', true], ['device_status', true], ['state', true]
+        ], $this->device->writes);
         $this->assertSame([self::GET, self::SET], $this->topics());
     }
 

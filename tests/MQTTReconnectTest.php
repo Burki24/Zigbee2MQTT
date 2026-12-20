@@ -761,6 +761,189 @@ final class MQTTReconnectTest extends TestCase
         $this->assertSame(90, $variable['VariableChanged']);
     }
 
+    public static function reconnectVersions(): iterable
+    {
+        yield '2.14.4' => [self::STABLE];
+        yield '2.14.4-dev' => [self::DEV];
+    }
+
+    #[DataProvider('reconnectVersions')]
+    public function testDeviceReconnectReportsNeverConfirmOrReplayAnAction(string $version): void
+    {
+        $this->enableWatchdog();
+        $this->online($version);
+        $this->inventory();
+        $this->respond();
+        $expected = $version === self::STABLE ? ['home/Desk/set'] : [self::GET, self::SET];
+        $this->assertSame($version === self::STABLE ? 'sent' : 'ok', $this->device->RequestSet(['state' => 'TOGGLE'], 500)['status']);
+        $id = IPS_GetObjectIDByIdent('state', $this->deviceID);
+        $this->assertFalse(GetValue($id));
+
+        $this->client->onTrackedPublish = null;
+        $expected[] = 'home/bridge/request/health_check';
+        $this->bridge->RequestAction('CheckWatchdog', true);
+        // Reihenfolge der Converter-Abfragen ohne reale Wartezeit. Dazwischen darf der Bridge-Timer laufen.
+        foreach (['offline', 'online', 'online'] as $state) {
+            foreach ([$this->bridge, $this->device] as $receiver) {
+                $this->receive($receiver, 'home/Desk/availability', ['state' => $state]);
+            }
+        }
+        foreach ([['state' => 'ON'], ['brightness' => 127], ['color_temp' => 250]] as $report) {
+            $this->receive($this->device, 'home/Desk', $report);
+            $this->bridge->RequestAction('CheckWatchdog', true);
+        }
+        $this->assertSame('online', $this->availability());
+        $this->assertTrue(GetValue($id));
+        $this->assertSame($id, IPS_GetObjectIDByIdent('state', $this->deviceID));
+        $this->assertSame($expected, $this->topics());
+        $this->assertSame(0, GetValue(IPS_GetObjectIDByIdent('watchdog_last_contact', $this->bridgeID)));
+    }
+
+    public function testAvailabilityDuringParentOutageCannotPopulateTheRecoveredCache(): void
+    {
+        $this->inventory();
+        $this->parentStatus(IS_INACTIVE);
+        $this->receive($this->bridge, 'home/Desk/availability', ['state' => 'online']);
+        $this->parentStatus(IS_ACTIVE);
+        $this->assertSame('', $this->availability());
+        $this->receive($this->bridge, 'home/Desk/availability', ['state' => 'offline']);
+        $this->assertSame('offline', $this->availability());
+        $this->assertSame([], $this->topics());
+    }
+
+    public function testAvailabilityAfterBridgeOfflineNeedsANewReport(): void
+    {
+        $this->online(self::STABLE);
+        $this->inventory();
+        $this->report('state', ['state' => 'offline']);
+        $this->report('state', ['state' => 'online'], true);
+        $this->receive($this->bridge, 'home/Desk/availability', ['state' => 'online'], true);
+        $this->online(self::STABLE);
+        $this->assertSame('', $this->availability());
+        $this->receive($this->bridge, 'home/Desk/availability', ['state' => 'online'], true);
+        $this->assertSame('online', $this->availability());
+    }
+
+    public function testWatchdogRetainedOnlineCannotCancelAPendingProbe(): void
+    {
+        $this->enableWatchdog();
+        $this->bridge->RequestAction('CheckWatchdog', true);
+        $this->report('state', ['state' => 'online'], true);
+        $this->bridge->RequestAction('CheckWatchdog', true);
+        $this->assertSame(['home/bridge/request/health_check'], $this->topics());
+        $this->report('response/health_check', ['transaction' => $this->payload(0)['transaction'], 'status' => 'ok', 'data' => ['healthy' => true]]);
+        $this->assertGreaterThan(0, GetValue(IPS_GetObjectIDByIdent('watchdog_last_contact', $this->bridgeID)));
+    }
+
+    public static function interruptedSessions(): iterable
+    {
+        yield 'short outage' => ['parent'];
+        yield 'same splitter' => ['bridge'];
+        yield 'version change' => ['version'];
+        yield 'Zigbee2MQTT restart' => ['restart'];
+    }
+
+    #[DataProvider('interruptedSessions')]
+    public function testWatchdogNeedsAFreshResponseAfterAChange(string $interrupt): void
+    {
+        $this->enableWatchdog();
+        $this->online(self::STABLE);
+        $this->client->publications = [];
+        $contact = IPS_GetObjectIDByIdent('watchdog_last_contact', $this->bridgeID);
+        $this->bridge->RequestAction('CheckWatchdog', true);
+        $healthy = ['status' => 'ok', 'data' => ['healthy' => true]];
+        $old = $this->payload(0)['transaction'];
+        $this->changeSession($interrupt);
+        $this->report('response/health_check', ['transaction' => $old] + $healthy);
+        $this->assertSame(0, GetValue($contact));
+        $this->bridge->RequestAction('CheckWatchdog', true);
+        $this->assertSame(array_fill(0, 2, 'home/bridge/request/health_check'), $this->topics());
+        $fresh = $this->payload(1)['transaction'];
+        $this->assertNotSame($old, $fresh);
+        $this->report('response/health_check', ['transaction' => $fresh] + $healthy, true);
+        $this->assertSame(0, GetValue($contact));
+        $this->report('response/health_check', ['transaction' => $fresh] + $healthy);
+        $this->assertGreaterThan(0, GetValue($contact));
+        $this->assertFalse(GetValue(IPS_GetObjectIDByIdent('watchdog_alarm', $this->bridgeID)));
+    }
+
+    public static function scanInterruptions(): iterable
+    {
+        yield from self::interruptedSessions();
+        yield 'map reconnect' => ['map'];
+        yield 'map parent status' => ['status'];
+        yield 'map base topic' => ['base'];
+        yield 'restart loses volatile state' => ['buffer'];
+    }
+
+    #[\PHPUnit\Framework\Attributes\RunInSeparateProcess]
+    #[DataProvider('scanInterruptions')]
+    public function testRawScanCannotSurviveAChangeOrRepeatItself(string $interrupt): void
+    {
+        if (!defined('INSTANCE_VISUALIZATION_TYPE_HTML_FULLSCREEN')) {
+            define('INSTANCE_VISUALIZATION_TYPE_HTML_FULLSCREEN', 2);
+        }
+        $this->online(self::STABLE);
+        $id = $this->instance('{C07834E7-9821-218C-C3EC-A4A87FFB8D7D}', []);
+        $map = IPS\InstanceManager::getInstanceInterface($id);
+        IPS_ApplyChanges($id);
+        $read = new ReflectionMethod($map, 'ReadAttributeArray');
+        $this->client->publications = [];
+        $this->assertTrue($map->StartNetworkScan(false));
+        $response = [
+            'status'      => 'ok',
+            'transaction' => $this->payload(0)['transaction'],
+            'data'        => ['type' => 'raw', 'routes' => false, 'value' => ['nodes' => [], 'links' => []]]
+        ];
+        $this->online(self::STABLE);
+        $this->report('info', ['version' => self::DEV], true);
+        $this->receive($this->bridge, 'home/Desk/availability', ['state' => 'offline']);
+        $this->receive($this->bridge, 'home/Desk/availability', ['state' => 'online']);
+        $this->receive($map, 'home/bridge/response/networkmap', $response);
+        $before = $map->ExportNetworkMapRaw();
+        $this->assertFalse(json_decode($before, true, 512, JSON_THROW_ON_ERROR)['routes_included']);
+        $this->assertTrue($map->StartNetworkScan(true));
+        $this->assertGreaterThan($response['transaction'], $this->payload(1)['transaction']);
+        $response['transaction'] = $this->payload(1)['transaction'];
+        $response['data']['routes'] = true;
+        $this->client->confirmations['publish-2'] = ['PacketId' => 2, 'ReasonCode' => 0];
+        $map->RequestAction('UpdateScanStatus', true);
+        $this->assertTrue($read->invoke($map, 'Scan')['running']);
+        switch ($interrupt) {
+            case 'map':
+                $this->reconnect($id, $this->gateway);
+                break;
+            case 'status':
+                $map->MessageSink(time(), $this->gateway, IM_CHANGESTATUS, [IS_INACTIVE]);
+                $map->MessageSink(time(), $this->gateway, IM_CHANGESTATUS, [IS_ACTIVE]);
+                $map->RequestAction('UpdateScanStatus', true);
+                $this->assertFalse($read->invoke($map, 'Scan')['running']);
+                break;
+            case 'base':
+                foreach (['other', 'home'] as $base) {
+                    IPS_SetProperty($id, 'MQTTBaseTopic', $base);
+                    IPS_ApplyChanges($id);
+                }
+                break;
+            case 'buffer':
+                (new ReflectionMethod($map, 'SetBuffer'))->invoke($map, 'ScanSession', '');
+                break;
+            default:
+                $this->changeSession($interrupt);
+        }
+        $this->receive($map, 'home/bridge/response/networkmap', $response);
+        $map->RequestAction('UpdateScanStatus', true);
+        $this->assertSame($before, $map->ExportNetworkMapRaw());
+        $this->assertFalse($read->invoke($map, 'Scan')['running']);
+        $this->assertNotSame('', $read->invoke($map, 'Scan')['error']);
+        $this->assertCount(2, $this->topics());
+        $this->assertTrue($map->StartNetworkScan(false));
+        $this->assertGreaterThan($response['transaction'], $this->payload(2)['transaction']);
+        $this->receive($map, 'home/bridge/response/networkmap', $response);
+        $this->assertTrue($read->invoke($map, 'Scan')['running']);
+        $this->assertCount(3, $this->topics());
+    }
+
     // Direkt aus JSON, damit {} und Objekte mit numerischen Schlüsseln erhalten bleiben.
     private function rawInventory(string $kind, string $json, bool $retained = false): void
     {
@@ -769,6 +952,24 @@ final class MQTTReconnectTest extends TestCase
             'Payload' => bin2hex($json),
             'Retain'  => $retained
         ], JSON_THROW_ON_ERROR));
+    }
+
+    private function enableWatchdog(): void
+    {
+        IPS_DisconnectInstance($this->bridgeID);
+        IPS_SetProperty($this->bridgeID, 'WatchdogEnabled', true);
+        IPS_SetProperty($this->bridgeID, 'WatchdogDelay', 0);
+        IPS_ApplyChanges($this->bridgeID);
+        IPS_ConnectInstance($this->bridgeID, $this->gateway);
+        $this->bridge->MessageSink(time(), $this->bridgeID, FM_CONNECT, []);
+    }
+
+    private function changeSession(string $interrupt): void
+    {
+        if ($interrupt !== 'version') {
+            $this->interrupt($interrupt);
+        }
+        $this->online($interrupt === 'version' ? self::DEV : self::STABLE);
     }
 
     private function inventory(): void

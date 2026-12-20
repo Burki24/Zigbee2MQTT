@@ -80,6 +80,8 @@
             "Network scan already running": "Netzwerkanalyse läuft bereits",
             "Wait for the current scan to finish or reset its status.": "Warten Sie auf den Abschluss der laufenden Analyse oder setzen Sie deren Status zurück.",
             "Network scan failed": "Netzwerkanalyse fehlgeschlagen",
+            "No transaction IDs available": "Keine Transaktions-IDs verfügbar",
+            "MQTT session changed during network scan.": "Die MQTT-Sitzung hat sich während der Netzwerkanalyse geändert.",
             "Network scan running for %s (%s)": "Netzwerkanalyse läuft seit %s (%s)",
             "with routes": "mit Routen",
             "without routes": "ohne Routen",

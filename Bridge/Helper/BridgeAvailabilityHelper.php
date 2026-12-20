@@ -105,6 +105,9 @@ trait BridgeAvailabilityHelper
         }
         try {
             $source = $this->NetworkSource();
+            if (!$this->HasActiveParent() || $this->ReadCommandSession($source['connection'], $source['base_topic'])['state'] === 'offline') {
+                return;
+            }
             $cache = $this->ReadAvailabilityCache($source);
             if (!isset($cache['devices']) && $this->ReadCurrentNetworkSource(self::ATTRIBUTE_NETWORK_SOURCE, $source) !== null) {
                 $cache['devices'] = $this->AvailabilityDevices($this->ReadAttributeArray(self::ATTRIBUTE_NETWORK_DEVICES));

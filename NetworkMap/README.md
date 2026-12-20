@@ -162,6 +162,8 @@ Verwenden Sie die Instanz-ID der Netzwerkkarte. `Z2M_StartNetworkScan` meldet mi
 
 **Antworten auf den RAW-Scan.** Während des Scans prüft die Instanz auf `bridge/response/networkmap` unter dem aktuellen Basistopic die Scan-ID als Ganzzahl oder gleichlautende Ziffernfolge. Antworten mit gesetztem Retain-Flag werden auch bei passender ID ignoriert. So bleibt der Scan offen und die gespeicherte Topologie erhalten. Fehlt das Feld `Retain` oder hat es den Wert `false` oder `0`, verarbeitet die Instanz die Antwort wie bisher. Nur `status = ok` mit `data.type = raw` und auswertbarem `data.value` ersetzt die Topologie. Ein anderer Status beendet den Scan mit einem Fehler. Bleibt die Antwort aus, können Sie den lokalen Status zurücksetzen.
 
+**Unterbrochener Scan.** Eine getrennte MQTT-Verbindung, ein Wechsel des Basistopics oder ein Neustart macht den laufenden Scan ungültig. Bei zugeordneter Bridge gilt das auch für einen Wechsel der Zigbee2MQTT-Sitzung oder -Version. Die Instanz meldet den Fehler bei der nächsten Prüfung oder Antwort, auch wenn der Broker die Anfrage bereits angenommen hat. Die letzte gespeicherte Topologie bleibt erhalten. Der Scan in Zigbee2MQTT kann noch laufen. Warten Sie dessen Ende ab, bevor Sie bei Bedarf manuell einen neuen Scan starten. Das Modul wiederholt den Scan nicht automatisch.
+
 **Routen einer einzelnen Verbindung.** Die gezielte Aktualisierung im Formular verwendet `bridge/request/action` mit `action = raw`. Jede Seite benötigt ihre eigene Zeichenfolge als Transaktions-ID auf `bridge/response/action`. Für alle Seiten zusammen gelten 60 Sekunden.
 
 ## Weitere Informationen

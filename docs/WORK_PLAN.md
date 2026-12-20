@@ -1,6 +1,6 @@
 # Arbeitsplan nach Arbeitspaket 9
 
-**Stand 20.12.2026 · Modul 7.0 Build 2759 · `Symcon-9.1_MQTT5`**
+**Stand 20.12.2026 · Modul 7.0 Build 2760 · `Symcon-9.1_MQTT5`**
 
 Die [Abschlussnachweise](VERIFICATION.md) decken die Empfänger- und Transaktionsprüfung aus Arbeitspaket 8 sowie die Gerätemigrationen und die Zemismart-Kacheln aus Arbeitspaket 9 ab. Der Schreibtest für Datenpunkt 13 bleibt zurückgestellt. Er ist keine Voraussetzung für die folgenden Arbeiten.
 
@@ -49,6 +49,10 @@ Die [Abschlussprüfung](VERIFICATION.md) umfasst die Extension-Antworten, den Gr
 
 Der [Prüfnachweis](VERIFICATION.md) erfasst die zwölf Änderungen, die lokale Absicherung und die Praxisgrenzen. Die Gruppenprüfung nach dem Update von Arbeitspaket 10 ist erfolgt. Bei Übernahme der noch offenen Vorschläge für IMOU, Legrand, AVATTO und Tuya den endgültigen Converter gegen die gespeicherten Testfälle prüfen. Die Freigabe einer Ventilaktion und ein aktives Aufwecken des Zählers bleiben außerhalb dieses Pakets.
 
-## 12 · Wiederverbindung und Versionswechsel · gezielte Regression
+## 12 · Wiederverbindung und Versionswechsel · abgeschlossen
 
 Die [geänderte Verzögerung nach Wiederverbindung](https://github.com/Koenkk/zigbee2mqtt/pull/34060) mit Watchdog, Verfügbarkeit, verspäteten Antworten und RAW-Netzwerkkarte abgleichen. Vor einem Versionswechsel die vorhandenen Tests aus Arbeitspaket 8 gegen den tatsächlich veröffentlichten Stand wiederholen. Keine doppelte Befehlsausführung, keine Bestätigung aus alten MQTT-Meldungen und keine unbegründete Wiederholung eines Scans.
+
+### Ergebnis und Wiedervorlage
+
+Der [Prüfnachweis](VERIFICATION.md#wiederverbindung-und-versionswechsel) vergleicht 2.14.4 und den geprüften Entwicklungsstand. Die schnelleren Lesezugriffe nach einer Gerätemeldung erfordern keine Anpassung der Symcon-Timer. Offene Anfragen, der Watchdog, der Verfügbarkeitsspeicher und RAW-Scans sind gegen Sitzungswechsel abgesichert. Vor der nächsten Umstellung den veröffentlichten Tag einschließlich der tatsächlich enthaltenen Änderungen erneut mit der MQTT-Testgruppe aus Arbeitspaket 8 prüfen.

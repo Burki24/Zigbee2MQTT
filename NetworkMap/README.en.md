@@ -114,6 +114,8 @@ Use the Network Map instance ID. `Z2M_StartNetworkScan` returns `true` on local 
 
 **RAW scan replies.** During a scan, the instance checks the scan ID on `bridge/response/networkmap` under the current base topic as an integer or the same sequence of digits. The instance ignores retained replies even if the ID matches. The scan stays open and the stored topology remains intact. If `Retain` is absent, `false` or `0`, the instance processes the reply as before. Only `status = ok` with `data.type = raw` and usable `data.value` replaces the topology. Any other status ends the scan with an error. If no reply arrives, you can reset the local status.
 
+**Interrupted scan.** A lost MQTT connection, a change of base topic or a restart invalidates the pending scan. With a matching Bridge instance, a change of its Zigbee2MQTT session or version also invalidates the scan. The instance reports an error on the next check or reply, even if the broker already accepted the request. The last saved topology remains available. The remote scan may still be running. Wait for it to finish before starting a new scan manually. The module never repeats the scan automatically.
+
 **Refreshing routes for one link.** The form requests individual routing tables through `bridge/request/action` with `action = raw`. Each page requires its own matching string transaction ID on `bridge/response/action`. All pages share a 60-second deadline.
 
 [Library documentation](../README.en.md) · [Changelog](../CHANGELOG.en.md) · [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)

@@ -37,7 +37,7 @@ If several Bridges match the same network, the module blocks device and group sw
 
 Until the next valid report, commands from automations still use the previous inventory to verify recipients. A recent rename or reassignment may go undetected. Check the assignment in the configurator after such changes. Compact OTA lists without IEEE addresses cannot replace known device assignments.
 
-The Bridge keeps up to 512 device mappings and their availability in memory using messages already received through the gateway. This also works with native MQTT gateways. No additional subscription is required. After a disconnect, a base topic change or a restart, incoming messages repopulate the cache.
+The Bridge keeps up to 512 device mappings and their availability in memory using messages already received through the gateway. This also works with native MQTT gateways. No additional subscription is required. After a disconnect, a base topic change or a restart, incoming messages repopulate the cache. While the MQTT parent is disconnected or Zigbee2MQTT has reported offline, device availability reports do not repopulate this cache.
 
 `Z2M_GetCachedAvailability($bridgeID, $gatewayID, $baseTopic, $deviceTopic, $ieee)` returns `online` or `offline` for a matching device. Missing or conflicting data returns an empty string.
 
@@ -89,6 +89,7 @@ For requests that wait for a reply, the module can track an MQTT 5 confirmation 
 **Matching replies**
 
 - For requests that wait, the first valid reply recorded before the deadline on the expected response topic for the same instance, connection and base topic wins. Later replies cannot change that result. Retained replies are ignored.
+- After a disconnect, a Zigbee2MQTT restart or a change of the reported version, replies from the previous session cannot complete pending Bridge or Extension requests. When a request times out, the short guard against ambiguous replies without an ID still applies after reconnecting to the same network. A timeout does not tell you whether the device acted. Check the current state before repeating an action such as `TOGGLE`.
 - The module assigns `transaction`. It accepts the matching positive integer or its decimal string without leading zeros. A present but incorrect or invalid ID, including `null`, never allows topic-only matching. [Device transactions](../Device/README.en.md#confirmed-device-commands) always require a matching ID.
 - Replies on `bridge/response/…` must carry status `ok` or `error`. Contradictory success replies containing errors are ignored. Symcon Extension replies use the format of the requested operation.
 - Only if the `transaction` field is absent can a legacy Bridge or Extension reply complete a single matching pending request. Multiple matching requests prevent this fallback. A timeout starts a five-second protection period for that response topic on the same connection. Follow-up requests started during this period require an ID until completion. Other topics remain available. Once the period ends, a late reply without an ID can be mistaken for a reply to a new request.
@@ -206,6 +207,8 @@ Send a Zigbee 3.0 install code once, or optionally save it with a label in the B
 Enable **Zigbee2MQTT Watchdog** in the Bridge configuration to monitor its MQTT gateway and base topic. The default check interval and alarm delay are both 30 seconds. When Zigbee2MQTT does not answer a [health check](https://www.zigbee2mqtt.io/guide/usage/mqtt_topics_and_messages.html#zigbee2mqttbridgerequesthealth_check) within 10 seconds, the alarm delay starts when the timeout is detected. For a reported offline state or an MQTT disconnect, the delay starts when the Bridge detects that condition.
 
 The watchdog uses a separate string transaction ID starting with `symcon-watchdog-` for each check. It requires a timely reply on `bridge/response/health_check` with that ID, `status = ok` and a Boolean `data.healthy`. A value of `false` means that the Bridge responded and reported a problem. Replies without an ID never qualify here.
+
+A change of session invalidates the pending check. The next watchdog tick can issue a fresh check when MQTT is connected. A retained `online` message cannot cancel a pending check or clear an alarm. A device reconnect can produce several state reports in quick succession. These reports update the device variables and do not count as a watchdog reply.
 
 - **Watchdog status** shows the cause, such as a disconnected MQTT gateway, Zigbee2MQTT reporting offline, or a failed health check.
 - **Watchdog alarm** remains active throughout an outage, even if the cause changes. You can also use this variable in your own automations.

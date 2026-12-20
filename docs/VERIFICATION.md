@@ -2,6 +2,37 @@
 
 Stand **20.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
 
+## Wiederverbindung und Versionswechsel
+
+**Arbeitspaket 12 · 20.12.2026 · Modul 7.0 Build 2760**
+
+Ausgangsstand `277e089`. [Änderung 34060](https://github.com/Koenkk/zigbee2mqtt/pull/34060) verkürzt die Pause zwischen den Lesezugriffen nach der Wiederanmeldung eines Zigbee-Geräts. Die [Hilfsfunktion](https://github.com/Koenkk/zigbee2mqtt/blob/62eabeff0240671ca6f56c4b0786bc71dad178d4/lib/util/utils.ts) erwartet Sekunden. Die Änderung betrifft weder den MQTT-Verbindungsaufbau noch die Zeitvorgaben für Symcon-Anfragen.
+
+### Abgleich der Leseroutine
+
+Die jeweilige Originalfunktion `retrieveState` lief isoliert mit simulierter Uhr, zusammengefassten Anmeldungen und einem Test-Converter. Die Zeitpunkte beziehen sich auf die letzte Anmeldung bei sofortiger Rückkehr der Leseaufrufe. In realen Geräten kommt deren Laufzeit hinzu.
+
+| Zigbee2MQTT | Pause | Zustand | Helligkeit | Farbe oder Farbtemperatur |
+|---|---:|---:|---:|---:|
+| [2.14.4](https://github.com/Koenkk/zigbee2mqtt/blob/2.14.4/lib/extension/availability.ts) | 500 s | 2 s | 502 s | 1.002 s |
+| [2.14.4-dev, 62eabeff](https://github.com/Koenkk/zigbee2mqtt/blob/62eabeff0240671ca6f56c4b0786bc71dad178d4/lib/extension/availability.ts) | 250 ms | 2 s | 2,25 s | 2,5 s |
+
+In beiden Ständen genügte bei bekanntem Zustand `OFF` die erste Abfrage. Bei `ON` folgte nach einem simulierten Lesefehler der Helligkeit weiterhin die gemeinsame Abfrage für Farbe und Farbtemperatur. Die Modulprüfung spielt die Meldungen ohne reale Wartezeit ein. Aus dem zeitlichen Abstand allein lässt sich keine Befehlsbestätigung ableiten.
+
+### Fehlernachweise und Kompatibilität
+
+| Bereich | Ergebnis |
+|---|---|
+| Geräte und Automationen | Die Folge offline, online, online aktualisiert den Gerätestatus dreimal. Die Zustandsmeldung aktualisiert die bestehende Variable. Ein offener Schaltbefehl erhält weiterhin sein eigenes Ergebnis. Auf beiden Befehlswegen wurde `TOGGLE` genau einmal veröffentlicht. |
+| Verfügbarkeit | Während einer Unterbrechung eingetroffene Meldungen konnten nach der Rückkehr noch als aktuell erscheinen. Die Bridge verwirft sie bei inaktivem MQTT-Client oder gemeldetem Bridge-Ausfall. Nach Wiederverbindung bleiben gültige Verfügbarkeitsmeldungen mit Retain-Flag zulässig. |
+| Bridge und Extension | Vor der Korrektur bestätigten verspätete Antworten mit und ohne ID noch offene Anfragen nach einem Bridge-Neustart. Die Zuordnung prüft jetzt die Sitzung. Die bestehende Sperrfrist für Antworten ohne ID bleibt bei gleichem Client, Basistopic und Antworttopic über einen Verbindungswechsel hinweg wirksam. |
+| Watchdog | Eine alte positive Antwort konnte nach einer kurzen Unterbrechung oder einem Versionswechsel den letzten Kontakt aktualisieren. Erst eine passende neue Antwort bestätigt den Kontakt. Ein gespeichertes `online` unterbricht die offene Prüfung nicht. Alarmhistorie und Verzögerung bleiben erhalten. |
+| RAW-Netzwerkkarte | Eine alte Antwort mit passender ID konnte nach der Wiederverbindung die Topologie ersetzen. Der Scan prüft jetzt auch die flüchtige Sitzung. Die fortlaufende ID bleibt über einen Reset hinweg eindeutig. Auch bei bereits bestätigter MQTT-Veröffentlichung bleibt die letzte Karte erhalten. Ein neuer Scan erfordert einen manuellen Start. Die separate Bridge-Variable für eingehende Netzwerkkarten bleibt eine passive Anzeige. |
+
+**Lokale Abschlussprüfung.** 22 zusätzliche Fälle in [MQTTReconnectTest](../tests/MQTTReconnectTest.php) und [MQTTConcurrencyTest](../tests/MQTTConcurrencyTest.php). Der vollständige Lauf einschließlich Arbeitspaket 8 bestand mit 1.184 PHP-Tests und 14.478 Assertions. Alle 85 JavaScript-Tests, StylePHP, PHP-Syntax, JSON und Dokumentationsprüfung bestanden.
+
+**Prüfgrenze und Wiedervorlage.** Die isolierte Leseroutine und die Modulprüfungen mit MQTT-Testclient ersetzen keinen Test des vollständigen Zigbee2MQTT-Dienstes mit Funkgeräten. Es gab keine produktive Unterbrechung und keinen realen Scan. Vor dem nächsten Versionswechsel den veröffentlichten Tag, die tatsächlich enthaltenen Converter und den Befehlsparser abgleichen. Die PHP-Tests mit dem Filter `MQTT|BridgeTest|NetworkMapTest|AvailabilityTest` und anschließend die vollständige Suite erneut ausführen.
+
 ## Weitere Geräte und Ereignisse
 
 **Arbeitspaket 11 · 20.12.2026 · Modul 7.0 Build 2759**

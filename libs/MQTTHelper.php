@@ -638,7 +638,7 @@ trait SendData
 
     /**
      * Vergibt IDs monoton und ohne Wiederverwendung, auch nach Timeout oder Neustart.
-     * Der Aufrufer haelt bereits den TransactionData-Lock. Der persistente Zaehler
+     * Der Aufrufer serialisiert die Vergabe pro Instanz. Der persistente Zaehler
      * wird vor dem Pufferzugriff fortgeschrieben, damit auch Schreibfehler keine ID freigeben.
      */
     private function FindAvailableTransactionId(array $TransactionData, bool $connected): int
@@ -703,7 +703,7 @@ trait SendData
             function () use (&$Payload, $Topic, $Deadline, $DeviceResponseTopic): int
             {
                 $TransactionData = $this->ReadTransactionData();
-                $scope = $this->TransactionScope();
+                $scope = $this->TransactionScope($DeviceResponseTopic !== null);
                 $TransactionId = $this->FindAvailableTransactionId($TransactionData, ($scope[0] ?? 0) > 0);
                 $responseTopic = $DeviceResponseTopic ?? self::GetResponseTopicForRequest($Topic);
                 $TransactionData[$TransactionId] = [
@@ -754,7 +754,7 @@ trait SendData
                 }
                 $meta = $Transaction['__meta'] ?? [];
                 if ($this->HasTransactionResult($Transaction) || ($meta['deviceRequest'] ?? false) !== $device
-                    || (isset($meta['scope']) && $meta['scope'] !== $this->TransactionScope())
+                    || (isset($meta['scope']) && $meta['scope'] !== $this->TransactionScope($device))
                     || ($ResponseTopic !== null && isset($meta['responseTopic']) && $meta['responseTopic'] !== $ResponseTopic)) {
                     return false;
                 }
@@ -999,12 +999,32 @@ trait SendData
         return $data;
     }
 
-    private function TransactionScope(): array
+    /** Gerätebefehle prüfen ihre vollständige Sitzung bereits in DeviceTransactions. */
+    private function TransactionScope(bool $device = false): array
     {
         if (!isset($this->InstanceID) || !IPS_InstanceExists($this->InstanceID)) {
             return [];
         }
-        return [IPS_GetInstance($this->InstanceID)['ConnectionID'], $this->MQTTBaseTopic()];
+        $gateway = IPS_GetInstance($this->InstanceID)['ConnectionID'];
+        $base = $this->MQTTBaseTopic();
+        if ($device || $gateway <= 0) {
+            return [$gateway, $base];
+        }
+        if ($this instanceof \Zigbee2MQTTBridge) {
+            return [$gateway, $base, $this->ReadCommandSession($gateway, $base)['id']];
+        }
+
+        $bridge = $this->FindMatchingBridgeInstanceID();
+        $session = null;
+        if ($bridge !== false) {
+            try {
+                $session = \Z2M_GetMQTTCommandSession($bridge, $gateway, $base)['id'] ?? null;
+            } catch (\Throwable $error) {
+                $this->SendDebug(__FUNCTION__, $error->getMessage(), 0);
+            }
+        }
+        $local = $this instanceof \Zigbee2MQTTDevice || $this instanceof \Zigbee2MQTTGroup ? $this->ReportScope() : [];
+        return [$gateway, $base, $bridge, $session, $local];
     }
 
     /** Unter dem Transaktionslock nur unmittelbare Folgeanfragen auf demselben Antworttopic schützen. */
@@ -1019,7 +1039,8 @@ trait SendData
         }
         $recent = json_decode($this->GetBuffer(self::LEGACY_RESPONSE_BUFFER), true);
         $recent = \is_array($recent) ? array_filter($recent, static fn ($expiry): bool => $expiry > $now) : [];
-        $key = hash('sha256', serialize([$meta['scope'], $meta['responseTopic']]));
+        // Antworten ohne ID bleiben auch über einen kurzen Verbindungsabbruch hinweg mehrdeutig.
+        $key = hash('sha256', serialize([array_slice($meta['scope'], 0, 2), $meta['responseTopic']]));
         $recent[$key] = max($until, $recent[$key] ?? 0);
         $this->SetBuffer(self::LEGACY_RESPONSE_BUFFER, json_encode($recent, JSON_THROW_ON_ERROR));
     }
@@ -1030,7 +1051,7 @@ trait SendData
             return false;
         }
         $recent = json_decode($this->GetBuffer(self::LEGACY_RESPONSE_BUFFER), true);
-        $key = hash('sha256', serialize([$scope, $topic]));
+        $key = hash('sha256', serialize([array_slice($scope, 0, 2), $topic]));
         return ($recent[$key] ?? 0) > microtime(true);
     }
 
