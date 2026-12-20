@@ -1,6 +1,34 @@
 # Dokumentations- und Migrationsnachweis / Verification
 
-Stand **19.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
+Stand **20.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
+
+## MQTT-Befehle und Empfängerzuordnung
+
+**Arbeitspaket 8 · Praxisprüfung 8.8 · 20.12.2026**
+
+### Geprüfter Stand
+
+Symcon 10.0, Modul 7.0 Build 2742 (`45cbfa2` auf `Symcon-9.1_MQTT5`). Der installierte Git-Stand und alle 72 verglichenen Dateien stimmten mit dem lokalen Stand überein. Beide Bridges meldeten Zigbee2MQTT 2.14.4-dev, Herdsman 11.4.2, Converter 26.144.0 und die geladene, aktuelle Symcon Extension 6.14.
+
+### Beobachtungen in der Produktion
+
+- **8.8a · Bestand.** In beiden MQTT-5-Netzen war je eine Bridge zuständig. Für alle konfigurierten Geräte und Gruppen stimmten die Topics und die gebundenen IEEE-Adressen bzw. Gruppen-IDs mit den gespeicherten Listen überein. Es gab keine mehrdeutigen Empfänger oder abweichenden Schreibweisen desselben Basistopics. Die Listen wurden nicht aktiv neu angefordert.
+- **8.8b · Automationen.** Beim FP400 folgte `targets_report_status` in 25 gemeinsam ausgewerteten Verarbeitungsvorgängen jeweils auf `last_seen` und `linkquality`. Bei gleichbleibendem `reported` rückte `VariableUpdated` vor, `VariableChanged` blieb gleich. Die Zuordnung benutzerdefinierter Variablenaktionen war vor und nach der Prüfung identisch.
+- **8.8c · Lesen.** Ein `Z2M_HealthCheck` ergab `true`. Zwei `Z2M_RequestGet` für `state` im Abstand von rund vier Sekunden lieferten jeweils `ok`. Beide Zustandsmeldungen aktualisierten dieselbe Variable bei unverändertem Wert.
+- **8.8d · Schalten.** Vor beiden Schreibaufrufen wurden Sitzung, Empfänger und Zustand erneut geprüft. Die Testleuchte war anfangs aus. Einmal `ON` und einmal `OFF` über `Z2M_RequestSet` ergaben jeweils `ok`. Die Symcon-Protokolle belegten getrennt davon die Wertwechsel Aus → Ein → Aus über dieselbe Geräteinstanz. Der Ausgangszustand wurde wiederhergestellt.
+- **8.8e · Laufzeitgrenzen.** Beide Sitzungen blieben stabil und ohne Freigabe für ältere Befehlswege. Im Beobachtungszeitraum wurde kein Wechsel der Verfügbarkeit festgestellt. Die vier Geräteaufrufe lagen innerhalb der 60-sekündigen Gültigkeit der Transaktionsprobe. Die Zahl der MQTT-Veröffentlichungen und die Wiederverwendung des Probe-Ergebnisses wurden produktiv nicht unabhängig gemessen.
+
+### Lokale Absicherung und Dokumentationsabgleich
+
+Die lokale Regression auf diesem Stand umfasste 981 erfolgreiche PHP-Tests mit 10.833 Assertions. [Empfängerwechsel](../tests/MQTTCommandRoutingTest.php), [Wiederverbindungen und Cache](../tests/MQTTReconnectTest.php), [konkurrierende Anfragen](../tests/MQTTConcurrencyTest.php), [Antwortzuordnung](../tests/MQTTTransactionResponseTest.php) und [gespeicherte RAW-Scan-Antworten](../tests/NetworkMapTest.php) wurden lokal geprüft. In der Produktion wurden keine Fehler, parallelen Schreibzugriffe oder Verbindungsabbrüche erzwungen und kein Netzwerkscan gestartet.
+
+Die Beschreibungen der [Bridge](../Bridge/README.md#mqtt-bestätigungen-und-zeitlimits), der [Geräteanfragen](../Device/README.md#bestätigte-gerätebefehle) und der [Netzwerkkarte](../NetworkMap/README.md#skriptfunktionen) stimmen mit den geprüften Abläufen überein. Ein bestätigter Geräteauftrag und die Zustandsmeldung bleiben getrennte Nachweise. Bei älteren Bridge- oder Extension-Antworten ohne ID bleibt nach Ablauf der Schutzfrist eine Verwechslung mit einer späteren Anfrage möglich.
+
+### Work package 8 in English
+
+The production check covered two MQTT 5 networks running build 2742 and extension 6.14. Configured recipients matched the cached inventories. Repeated reports updated timestamps without changing values or custom action assignments. One Bridge health check succeeded. Two [device reads](../Device/README.en.md#confirmed-device-commands) and two explicit writes returned `ok`. Separate state reports confirmed that the test light returned to its original off state.
+
+No reconnect or availability change was observed. Probe reuse and publication counts were not measured independently in production. Forced failures, concurrent requests, reconnects and retained [RAW scan replies](../NetworkMap/README.en.md#php-functions) were tested locally. The [Bridge reply matching rules](../Bridge/README.en.md#mqtt-confirmations-and-timeouts) document the remaining ambiguity of late replies without an ID.
 
 ## Dynamische MQTT-Listen
 
