@@ -148,6 +148,15 @@ trait BridgeGroupSceneCommandHelper
             return false;
         }
 
+        // Zigbee2MQTT verwendet null zum Entfernen der gespeicherten Gruppenoption.
+        if (isset($options['transition'])) {
+            $seconds = $options['transition'];
+            if ((!is_int($seconds) && !is_float($seconds)) || !is_finite($seconds) || $seconds < 0) {
+                trigger_error($this->Translate('Group transition must be a finite, non-negative number of seconds.'), E_USER_NOTICE);
+                return false;
+            }
+        }
+
         $data = $this->SendCheckedBridgeRequest('/bridge/request/group/options', [
             'id'      => $GroupName,
             'options' => $options

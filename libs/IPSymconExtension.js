@@ -1,6 +1,6 @@
 /*
  IPSymconExtension
- Version: 6.11
+ Version: 6.12
 */
 
 class IPSymconExtension {
@@ -260,27 +260,32 @@ class IPSymconExtension {
                 groupExposes.scenes = this.#plainArray(group.scenes ?? group.meta?.scenes ?? []);
                 groupExposes.ID = group.ID ?? group.id ?? null;
                 groupExposes.friendly_name = group.friendly_name ?? groupName;
-                this.#processGroupDevices(groupExposes);
+                this.#processGroupDevices(groupExposes, Array.isArray(group.devices));
             }
         });
 
         return groupExposes;
     }
 
-    #processGroupDevices(groupExposes) {
+    #processGroupDevices(groupExposes, complete) {
         const indexes = new Map();
-        groupExposes.members.forEach(member => {
-            const device = this.zigbee.resolveEntity(member.ieee_address || member.device);
-            if (typeof device !== "undefined") {
-                try {
-                    this.#addDeviceExposesToGroup(device, groupExposes, indexes);
-                } catch (error) {
-                    // An unresolved or failing member must not abort the group response.
-                    const reason = error instanceof Error ? error.message : String(error);
-                    this.logger.error(`Symcon: skipping group exposes for member ${member.ieee_address || member.device}: ${reason}`);
+        const capabilities = new Set();
+        groupExposes.members.forEach((member, index) => {
+            try {
+                const device = this.zigbee.resolveEntity(member.ieee_address || member.device);
+                if (!device) {
+                    complete = false;
+                    return;
                 }
+                if (!this.#addDeviceExposesToGroup(device, groupExposes, indexes, member, capabilities)) complete = false;
+            } catch (error) {
+                complete = false;
+                const reason = error instanceof Error ? error.message : String(error);
+                this.logger.error(`Symcon: skipping group exposes for member ${member.ieee_address || member.device}: ${reason}`);
             }
         });
+        // null means incomplete. Only an explicit empty array confirms no lighting capability.
+        groupExposes.light.group_capabilities = complete ? [...capabilities] : null;
     }
 
     #createLegacyGroupPayload(group) {
@@ -308,7 +313,7 @@ class IPSymconExtension {
         });
     }
 
-    #addDeviceExposesToGroup(device, groupExposes, indexes) {
+    #addDeviceExposesToGroup(device, groupExposes, indexes, member, capabilities) {
         let exposes = [];
 
         // Z2M resolves dynamic exposes with the current device and options.
@@ -325,14 +330,31 @@ class IPSymconExtension {
             }
         }
 
-        // Verarbeite alle gesammelten Exposes
-        exposes.forEach(expose => {
+        let complete = Array.isArray(exposes) && exposes.length > 0;
+        for (const expose of exposes) {
             const type = expose.type;
-            if (groupExposes[type]) {
-                if (!indexes.has(type)) indexes.set(type, new Map());
-                this.#processExposeFeatures(expose, groupExposes[type], indexes.get(type));
+            if (!type) complete = false;
+            if (!['light', 'switch', 'cover', 'lock'].includes(type)) continue;
+            if (!indexes.has(type)) indexes.set(type, new Map());
+            if (type === 'light') {
+                if (expose.endpoint != null) {
+                    const id = device.endpoint?.(expose.endpoint)?.ID;
+                    if (id == null || !member.endpoint) complete = false;
+                    else if (String(id) !== member.endpoint) continue;
+                }
+                if (!expose.features?.length) complete = false;
+                for (const feature of expose.features) {
+                    const name = feature.name ?? feature.property;
+                    if (['brightness', 'color_temp', 'color_xy', 'color_hs', 'color'].includes(name)) {
+                        capabilities.add(name);
+                    } else if (!name || ['color', 'color_temp', 'brightness'].includes(feature.property)) {
+                        complete = false;
+                    }
+                }
             }
-        });
+            this.#processExposeFeatures(expose, groupExposes[type], indexes.get(type));
+        }
+        return complete;
     }
     #processExposeFeatures(expose, groupExposeType, index) {
         expose.features.forEach(feature => {

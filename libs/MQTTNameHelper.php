@@ -99,6 +99,29 @@ trait MQTTNameHelper
         return array_values($warnings);
     }
 
+    /** Nur bereits empfangene Listen der passenden Bridge, ohne zusätzliche MQTT-Abfrage. */
+    protected function ReadMQTTInventory(): ?array
+    {
+        if (!isset($this->InstanceID) || !IPS_InstanceExists($this->InstanceID)) {
+            return [];
+        }
+        $bridge = $this->ResolveMQTTBridge();
+        if ($bridge === null) {
+            return null;
+        }
+        if ($bridge !== false) {
+            try {
+                $json = $bridge === $this->InstanceID ? $this->GetConfiguratorSnapshot() : \Z2M_GetConfiguratorSnapshot($bridge);
+                $snapshot = \is_string($json) ? json_decode($json, true) : null;
+                return \is_array($snapshot) ? $snapshot : null;
+            } catch (\Throwable $error) {
+                $this->SendDebug(__FUNCTION__, $error->getMessage(), 0);
+                return null;
+            }
+        }
+        return [];
+    }
+
     private static function IsUnsafeNewName(string $name): bool
     {
         if ($name === '' || str_starts_with($name, '/') || str_ends_with($name, '/')
@@ -167,29 +190,6 @@ trait MQTTNameHelper
         }
         // Nur eine eindeutig identifizierte Quelle darf ihren bisherigen Namen ablösen.
         return $replacingNeighbor && $sourceMatches !== 1;
-    }
-
-    /** Nur bereits empfangene Listen der passenden Bridge, ohne zusätzliche MQTT-Abfrage. */
-    private function ReadMQTTInventory(): ?array
-    {
-        if (!isset($this->InstanceID) || !IPS_InstanceExists($this->InstanceID)) {
-            return [];
-        }
-        $bridge = $this->ResolveMQTTBridge();
-        if ($bridge === null) {
-            return null;
-        }
-        if ($bridge !== false) {
-            try {
-                $json = $bridge === $this->InstanceID ? $this->GetConfiguratorSnapshot() : \Z2M_GetConfiguratorSnapshot($bridge);
-                $snapshot = \is_string($json) ? json_decode($json, true) : null;
-                return \is_array($snapshot) ? $snapshot : null;
-            } catch (\Throwable $error) {
-                $this->SendDebug(__FUNCTION__, $error->getMessage(), 0);
-                return null;
-            }
-        }
-        return [];
     }
 
     /** Bei fehlender Liste nur lokale Instanzen desselben Netzes berücksichtigen. */

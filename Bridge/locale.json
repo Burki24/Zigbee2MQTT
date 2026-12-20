@@ -56,6 +56,7 @@
             "Zigbee2MQTT restart is required for the changed device options.": "Für die geänderten Geräteoptionen ist ein Neustart von Zigbee2MQTT erforderlich.",
             "Options must be a JSON object.": "Optionen müssen ein JSON-Objekt sein.",
             "Group options must be a JSON object.": "Gruppenoptionen müssen ein JSON-Objekt sein.",
+            "Group transition must be a finite, non-negative number of seconds.": "Die Überblendzeit der Gruppe muss eine endliche Zahl ab 0 Sekunden sein.",
             "Zigbee2MQTT restart is required for the changed group options.": "Für die geänderten Gruppenoptionen ist ein Neustart von Zigbee2MQTT erforderlich.",
             "Scene definition must be a JSON object.": "Szenendefinition muss ein JSON-Objekt sein.",
             "Friendly name is required.": "Friendly Name ist erforderlich.",

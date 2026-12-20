@@ -89,6 +89,10 @@
 
 Mit Extension **6.09** werden dynamische Gruppen-Exposes anhand der aktuellen Geräteoptionen ausgewertet. Fehlende Definitionen oder Fehler eines Mitglieds brechen die Gruppenabfrage nicht mehr vollständig ab; die übrigen Mitglieder und Gruppenmetadaten bleiben verfügbar. Nach Behebung werden betroffene Mitglieder bei der nächsten Aktualisierung erneut berücksichtigt.
 
+Nach Änderungen an Mitgliedern oder Endpunkten wählen Sie **Gruppeninformationen aktualisieren**. Die Extension **6.16** für Zigbee2MQTT 2.x und **6.12** für 1.x meldet, ob die Lichtfähigkeiten vollständig ermittelt wurden. Entfällt das letzte passende Mitglied, entfernt das Modul nicht mehr unterstützte Werte für Helligkeit, Farbtemperatur, Farbe und Farbmodus aus seinem Gruppenspeicher. Teilmeldungen und ältere Extensions belegen keinen solchen Wegfall. Wiederholen Sie die Abfrage, sobald fehlende Mitglieder wieder verfügbar sind.
+
+Bestehende Variablen behalten ihre IDs und letzten Werte. Die Variablenwartung schützt die betroffenen Variablen. Ein gespeicherter Wert allein belegt keine aktuelle Unterstützung. Nach der Rückkehr der Funktion aktualisieren eingehende Meldungen dieselben Variablen. Das Speichern oder Abrufen einer Szene erzeugt keine Ersatzmeldung.
+
 **Gruppenmitglieder**
 
 ![Gruppenmitglieder verwalten](imgs/members.png)
@@ -126,7 +130,7 @@ Das Modul kennt die wichtigsten Zigbee2MQTT-Gruppenoptionen:
 | Option | Typ | Bedeutung |
 | ------ | --- | --------- |
 | `retain` | Boolean | MQTT-Nachrichten der Gruppe mit Retain-Flag veröffentlichen |
-| `transition` | Numeric | Standard-Übergangszeit für Gruppenbefehle in Sekunden |
+| `transition` | Numeric | Standarddauer in Sekunden ab null, auch mit Nachkommastellen. Null Sekunden deaktivieren die Überblendung. Eine Zeitangabe im Befehl hat Vorrang. |
 | `optimistic` | Boolean | Gruppenstatus optimistisch aktualisieren, wenn Mitglieder ihren Status ändern |
 | `qos` | Enum | MQTT QoS für Nachrichten der Gruppe (`-`, `0`, `1`, `2`) |
 | `off_state` | Enum | Legt fest, wann `OFF`/`CLOSE` für die Gruppe veröffentlicht wird |

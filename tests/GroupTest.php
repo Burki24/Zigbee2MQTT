@@ -3,6 +3,66 @@
 declare(strict_types=1);
 
 include_once __DIR__ . '/DumpInclude.php';
+require_once __DIR__ . '/../Group/module.php';
+require_once __DIR__ . '/../libs/Maintenance/StaleVariableCleanupHelper.php';
+
+use Zigbee2MQTT\Maintenance\StaleVariableCleanupHelper;
+
+final class GroupSnapshotFixture extends Zigbee2MQTTGroup
+{
+    public array $reply = [];
+    public array $commands = [];
+    public ?Closure $duringQuery = null;
+    public ?array $inventoryMembers = null;
+    public array $writes = [];
+    public array $sent = [];
+
+    public function id(): int
+    {
+        return $this->InstanceID;
+    }
+
+    public function refresh(): bool
+    {
+        return $this->UpdateDeviceInfo();
+    }
+
+    public function scenesAndOptions(): array
+    {
+        return [$this->ReadAttributeArray(self::ATTRIBUTE_GROUP_SCENES), $this->ReadAttributeArray(self::ATTRIBUTE_GROUP_OPTIONS)];
+    }
+
+    protected function SendData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
+    {
+        $this->sent[] = [$Topic, $Payload];
+        return true;
+    }
+
+    protected function SetValueDirect(string $ident, mixed $value): void
+    {
+        parent::SetValueDirect($ident, $value);
+        $this->writes[] = $ident;
+    }
+
+    protected function CachedGroupMembers(): ?array
+    {
+        return $this->inventoryMembers;
+    }
+
+    protected function LoadDeviceInfo()
+    {
+        if ($this->duringQuery !== null) {
+            ($this->duringQuery)();
+        }
+        return $this->reply;
+    }
+
+    protected function CallMatchingBridgeFunction(string $function, array $arguments): mixed
+    {
+        $this->commands[] = [$function, $arguments];
+        return true;
+    }
+}
 
 /**
  * Prüft Gruppenkonfiguration, Mitgliederverwaltung, Optionen und Szenen.
@@ -548,6 +608,224 @@ class GroupTest extends DumpInclude
         $this->assertArrayNotHasKey('GroupOptionValue', $group->updatedFields);
     }
 
+    public function testGroupTransitionRejectsNegativeAndPreservesDecimalSeconds(): void
+    {
+        $group = $this->createGroupOptionBridgeTestDouble();
+        foreach (['-1', '1e999', 'invalid'] as $value) {
+            @$group->RequestAction('ApplyGroupOption', json_encode(['name' => 'transition', 'value' => $value]));
+            $this->assertSame('', $group->calledFunction);
+        }
+        foreach (['0' => 0, '0,5' => 0.5, '1e-1' => 0.1] as $input => $seconds) {
+            $group->RequestAction('ApplyGroupOption', json_encode(['name' => 'transition', 'value' => $input]));
+            $this->assertSame(['transition' => $seconds], json_decode($group->calledArguments[1], true));
+        }
+    }
+
+    public function testGroupMembershipChangeRetiresOnlyUnsupportedLightingState(): void
+    {
+        $group = $this->lightingGroup();
+        $original = $group->reply;
+        $colorID = IPS_GetObjectIDByIdent('color', $group->id());
+        $value = GetValue($colorID);
+        $group->ReceiveData(self::buildMqttRequest('test/Lights', ['brightness' => 127, 'linkquality' => 80]));
+        $this->assertArrayHasKey('color', $group->GetVariableMaintenanceInputs()['LastPayload']);
+        $this->dimmerOnly($group);
+        $this->assertTrue($group->refresh());
+        $expected = ['state' => 'ON', 'brightness' => 127, 'linkquality' => 80];
+        $this->assertEquals($expected, $group->GetVariableMaintenanceInputs()['LastPayload']);
+        $this->assertSame(['brightness' => 127, 'linkquality' => 80], $group->GetVariableMaintenanceInputs()['LatestPayload']);
+        IPS_ApplyChanges($group->id());
+        $group->BUFFER_MQTT_SUSPENDED = false;
+        foreach ([true, false] as $retain) {
+            $frame = json_decode(self::buildMqttRequest('test/Lights', ['brightness' => 99, 'color' => ['x' => 0.2, 'y' => 0.4], 'color_mode' => 'xy', 'color_temp' => 300]), true);
+            $frame['Retain'] = $retain;
+            $group->ReceiveData(json_encode($frame));
+            $data = $group->GetVariableMaintenanceInputs();
+            $this->assertSame(['brightness' => 99], $data['LatestPayload']);
+            $this->assertArrayNotHasKey('color', $data['LastPayload']);
+            $this->assertSame($value, GetValue($colorID));
+        }
+        $scan = StaleVariableCleanupHelper::ScanInstance($group->id());
+        $this->assertSame([], $scan['errors']);
+        $this->assertNotContains($colorID, array_column(array_merge($scan['clearCandidates'], $scan['reviewCandidates']), 'variableID'));
+        $old = ['clearCandidates' => [['variableID' => $colorID, 'instanceID' => $group->id()]]];
+        $this->assertEmpty(StaleVariableCleanupHelper::DeleteSelected($old, [$colorID])['deleted']);
+        $group->reply = $original;
+        $this->assertTrue($group->refresh());
+        $this->assertArrayNotHasKey('color', $group->GetVariableMaintenanceInputs()['LastPayload']);
+        $group->ReceiveData(self::buildMqttRequest('test/Lights', ['color' => ['x' => 0.1, 'y' => 0.4]]));
+        $this->assertSame($colorID, IPS_GetObjectIDByIdent('color', $group->id()));
+        $this->assertArrayHasKey('color', $group->GetVariableMaintenanceInputs()['LastPayload']);
+    }
+
+    public function testGroupUnknownMemberLegacyAndMismatchedRepliesDoNotRetireColor(): void
+    {
+        $group = $this->lightingGroup();
+        $previous = $group->GetVariableMaintenanceInputs();
+        $this->dimmerOnly($group);
+        $group->reply['ID'] = 7;
+        $this->assertFalse($group->refresh());
+        $group->reply['ID'] = 9;
+        $group->reply['light']['group_capabilities'] = null;
+        $this->assertTrue($group->refresh());
+        $this->assertEquals($previous['Exposes'], $group->GetVariableMaintenanceInputs()['Exposes']);
+        unset($group->reply['light']['group_capabilities']);
+        $this->assertTrue($group->refresh());
+        $this->assertEquals($previous['LastPayload'], $group->GetVariableMaintenanceInputs()['LastPayload']);
+        $group->reply['light']['group_capabilities'] = ['brightness'];
+        $group->duringQuery = static fn () => $group->MessageSink(time(), $group->id(), FM_CONNECT, []);
+        $this->assertFalse($group->refresh());
+        $group->duringQuery = static fn () => IPS_ApplyChanges($group->id());
+        $this->assertFalse($group->refresh());
+        $this->assertArrayHasKey('color', $group->GetVariableMaintenanceInputs()['LastPayload']);
+    }
+
+    public function testGroupConfirmedEmptyIsDifferentFromMissingOrMalformedMembers(): void
+    {
+        $group = $this->lightingGroup();
+        $group->reply['light']['features'] = [];
+        $group->reply['light']['group_capabilities'] = [];
+        unset($group->reply['members']);
+        $this->assertTrue($group->refresh());
+        $this->assertArrayHasKey('brightness', $group->GetVariableMaintenanceInputs()['LastPayload']);
+        $group->reply['members'] = [['ieee_address' => 'bad', 'endpoint' => 'unknown']];
+        $this->assertTrue($group->refresh());
+        $this->assertArrayHasKey('brightness', $group->GetVariableMaintenanceInputs()['LastPayload']);
+        $group->reply['members'] = [];
+        $this->assertTrue($group->refresh());
+        $this->assertSame(['state' => 'ON'], $group->GetVariableMaintenanceInputs()['LastPayload']);
+        $this->assertSame(['state' => 'ON'], $group->GetVariableMaintenanceInputs()['LatestPayload']);
+        $group->ReceiveData(self::buildMqttRequest('test/Lights', ['state' => 'OFF', 'brightness' => 80]));
+        $this->assertSame(['state' => 'OFF'], $group->GetVariableMaintenanceInputs()['LastPayload']);
+    }
+
+    public function testGroupWhiteAndColorModesRemainIndependent(): void
+    {
+        $group = $this->lightingGroup();
+        $original = $group->reply;
+        $group->reply['light']['features'] = array_values(array_filter(
+            $original['light']['features'],
+            static fn ($feature) => $feature['property'] !== 'color'
+        ));
+        $group->reply['light']['group_capabilities'] = ['brightness', 'color_temp'];
+        $this->assertTrue($group->refresh());
+        $data = $group->GetVariableMaintenanceInputs();
+        $this->assertArrayNotHasKey('color', $data['LastPayload']);
+        $this->assertArrayNotHasKey('color_mode', $data['LastPayload']);
+        $this->assertSame(370, $data['LastPayload']['color_temp']);
+        $group->ReceiveData(self::buildMqttRequest('test/Lights', ['color_mode' => 'color_temp', 'color_temp' => 255]));
+        $this->assertSame('color_temp', $group->GetVariableMaintenanceInputs()['LastPayload']['color_mode']);
+        $group->reply = $original;
+        $group->reply['light']['features'] = array_values(array_filter(
+            $original['light']['features'],
+            static fn ($feature) => $feature['property'] !== 'color_temp'
+        ));
+        $group->reply['light']['group_capabilities'] = ['brightness', 'color_xy'];
+        $this->assertTrue($group->refresh());
+        $group->ReceiveData(self::buildMqttRequest('test/Lights', ['color_mode' => 'hs', 'color' => ['hue' => 20]]));
+        $data = $group->GetVariableMaintenanceInputs();
+        $this->assertArrayNotHasKey('color', $data['LastPayload']);
+        $this->assertArrayNotHasKey('color_mode', $data['LastPayload']);
+        $this->assertArrayNotHasKey('color_temp', $data['LastPayload']);
+    }
+
+    public function testStableAndDevelopmentSceneReportsKeepEverySupportedUpdate(): void
+    {
+        $group = $this->lightingGroup();
+        $this->dimmerOnly($group);
+        $group->writes = [];
+        $this->assertTrue($group->refresh());
+        $this->assertSame([], $group->writes);
+        // Mit alten Farbwerten im Cache (2.14.4) und bereits gefiltert (dev).
+        $base = ['brightness' => 80];
+        $cached = $base + ['color_mode' => 'xy', 'color' => ['x' => 0.1, 'y' => 0.2], 'color_temp' => 270];
+        foreach ([$cached, $base, $base] as $report) {
+            $group->ReceiveData(self::buildMqttRequest('test/Lights', $report));
+            $this->assertSame($base, $group->GetVariableMaintenanceInputs()['LatestPayload']);
+        }
+        $this->assertSame(['brightness', 'brightness', 'brightness'], $group->writes);
+        $this->assertSame([], $group->commands);
+    }
+
+    public function testGroupDifferentBridgeMembersOrEndpointsDoNotConfirmLoss(): void
+    {
+        $group = $this->lightingGroup();
+        $group->inventoryMembers = array_reverse($group->reply['members']);
+        $this->assertTrue($group->refresh());
+        $this->dimmerOnly($group);
+        $this->assertFalse($group->refresh());
+        $this->assertArrayHasKey('color', $group->GetVariableMaintenanceInputs()['LastPayload']);
+        $group->inventoryMembers = $group->reply['members'];
+        $group->inventoryMembers[0]['endpoint'] = 1;
+        $this->assertTrue($group->refresh());
+        $group->inventoryMembers[0]['endpoint'] = 2;
+        $group->ReceiveData(self::buildMqttRequest('test/Lights', ['color' => ['x' => 0.1, 'y' => 0.3]]));
+        $this->assertArrayHasKey('color', $group->GetVariableMaintenanceInputs()['LastPayload']);
+    }
+
+    public function testPartialRefreshAfterEndpointChangeCannotSuppressNewLiveColor(): void
+    {
+        $group = $this->lightingGroup();
+        $this->dimmerOnly($group);
+        $this->assertTrue($group->refresh());
+        $group->reply['members'][0]['endpoint'] = '2';
+        $group->inventoryMembers = $group->reply['members'];
+        $group->reply['light']['group_capabilities'] = null;
+        $this->assertTrue($group->refresh());
+        $frame = json_decode(self::buildMqttRequest('test/Lights', ['color' => ['x' => 0.1, 'y' => 0.3]]), true);
+        $frame['Retain'] = true;
+        $group->ReceiveData(json_encode($frame));
+        $this->assertArrayNotHasKey('color', $group->GetVariableMaintenanceInputs()['LastPayload']);
+        $frame['Retain'] = false;
+        $group->ReceiveData(json_encode($frame));
+        $this->assertArrayHasKey('color', $group->GetVariableMaintenanceInputs()['LastPayload']);
+    }
+
+    public function testNewerGroupRefreshWinsWhenAnOlderResponseArrivesLate(): void
+    {
+        $group = $this->lightingGroup();
+        $group->duringQuery = function () use ($group): void
+        {
+            $group->duringQuery = null;
+            $this->assertTrue($group->refresh());
+            $this->dimmerOnly($group);
+        };
+        $this->assertFalse($group->refresh());
+        $this->assertArrayHasKey('color', $group->GetVariableMaintenanceInputs()['LastPayload']);
+    }
+
+    public function testGroupSceneRecallAndOverlappingGroupsWaitForIndependentReports(): void
+    {
+        $one = $this->lightingGroup();
+        $other = $this->lightingGroup('Other', 10);
+        $this->dimmerOnly($one);
+        $one->reply['options'] = ['transition' => 0.5];
+        $this->assertTrue($one->refresh());
+        $one->RequestAction('StoreGroupScene', json_encode(['id' => 3, 'name' => 'Evening']));
+        $saved = $one->scenesAndOptions();
+        $this->assertSame(['transition' => 0.5], $saved[1]);
+        foreach ([90, 110] as $brightness) {
+            $command = ['brightness' => $brightness];
+            if ($brightness === 110) {
+                $command['transition'] = 0;
+            }
+            $this->assertTrue($one->SendSetCommand($command));
+            $this->assertSame(['/Lights/set', $command], end($one->sent));
+            $one->ReceiveData(self::buildMqttRequest('test/Lights', ['brightness' => $brightness]));
+            $one->RequestAction('RecallGroupScene', 3);
+            $this->assertSame($brightness, $one->GetVariableMaintenanceInputs()['LastPayload']['brightness']);
+            $one->ReceiveData(self::buildMqttRequest('test/Lights', ['brightness' => 85, 'color_mode' => 'xy']));
+            $this->assertArrayNotHasKey('color_mode', $one->GetVariableMaintenanceInputs()['LastPayload']);
+        }
+        $this->assertSame($saved, $one->scenesAndOptions());
+        $this->assertCount(2, $one->sent);
+        $this->assertSame(['StoreScene', 'RecallScene', 'RecallScene'], array_column($one->commands, 0));
+        $this->assertSame(['Lights', 3], $one->commands[2][1]);
+        $this->assertSame(200, $other->GetVariableMaintenanceInputs()['LastPayload']['brightness']);
+        $this->assertArrayHasKey('color', $other->GetVariableMaintenanceInputs()['LastPayload']);
+        $this->assertSame([], $other->commands);
+    }
+
     public function testApplyingTypedGroupOptionsSendsTypedValues(): void
     {
         $group = $this->createGroupOptionBridgeTestDouble();
@@ -575,6 +853,40 @@ class GroupTest extends DumpInclude
         ]));
 
         $this->assertSame(['retain' => false], json_decode($group->calledArguments[1], true));
+    }
+
+    private function lightingGroup(string $topic = 'Lights', int $id = 9): GroupSnapshotFixture
+    {
+        $instance = IPS\ObjectManager::registerObject(1);
+        IPS\InstanceManager::createInstance($instance, array_replace(
+            IPS\ModuleLoader::getModule(self::GROUP_MODULE_ID),
+            ['Class' => GroupSnapshotFixture::class]
+        ));
+        IPS_SetConfiguration($instance, json_encode(['MQTTBaseTopic' => 'test', 'MQTTTopic' => $topic, 'GroupId' => $id]));
+        IPS_ApplyChanges($instance);
+        $group = IPS\InstanceManager::getInstanceInterface($instance);
+        $group->BUFFER_MQTT_SUSPENDED = false;
+        $debug = json_decode(file_get_contents(__DIR__ . '/TestDumps/ColorLight.json'), true, 512, JSON_THROW_ON_ERROR);
+        $light = array_values(array_filter($debug['Exposes'], static fn ($e) => $e['type'] === 'light'))[0];
+        $light['group_capabilities'] = ['brightness', 'color_xy', 'color_temp'];
+        $group->reply = [
+            'foundGroup' => true, 'ID' => $id, 'friendly_name' => $topic,
+            'members'    => [['ieee_address' => '0x00124b0000000001', 'endpoint' => '1'], ['ieee_address' => '0x00124b0000000002', 'endpoint' => '1']],
+            'light'      => $light, 'scenes' => [['id' => 3, 'name' => 'Evening']]
+        ];
+        $this->assertTrue($group->refresh());
+        $group->ReceiveData(self::buildMqttRequest('test/' . $topic, $debug['LastPayload']));
+        return $group;
+    }
+
+    private function dimmerOnly(GroupSnapshotFixture $group): void
+    {
+        array_pop($group->reply['members']);
+        $group->reply['light']['features'] = array_values(array_filter(
+            $group->reply['light']['features'],
+            static fn ($feature) => \in_array($feature['name'], ['state', 'brightness'], true)
+        ));
+        $group->reply['light']['group_capabilities'] = ['brightness'];
     }
 
     private function createConfiguredDevice(string $baseTopic, string $mqttTopic, int $splitterID = 0): int

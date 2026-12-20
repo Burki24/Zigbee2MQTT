@@ -3,6 +3,9 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/libs/ModulBase.php';
+require_once dirname(__DIR__) . '/libs/GroupLightState.php';
+
+use Zigbee2MQTT\GroupLightState;
 
 /**
  * Repräsentiert eine Zigbee2MQTT-Gruppe einschließlich Mitgliedern, Optionen und Szenen.
@@ -75,6 +78,7 @@ class Zigbee2MQTTGroup extends \Zigbee2MQTT\ModulBase
         $this->RegisterAttributeArray(self::ATTRIBUTE_GROUP_OPTIONS, []);
         $this->RegisterAttributeArray(self::ATTRIBUTE_GROUP_MEMBERS, []);
         $this->RegisterAttributeArray(self::ATTRIBUTE_GROUP_SCENES, []);
+        $this->RegisterAttributeArray('GroupLightSnapshot', []);
         $this->RegisterMessage($this->InstanceID, IM_CHANGEATTRIBUTE);
     }
 
@@ -240,32 +244,115 @@ class Zigbee2MQTTGroup extends \Zigbee2MQTT\ModulBase
      */
     protected function UpdateDeviceInfo(): bool
     {
-        // Aufruf der Methode aus der ModulBase-Klasse
-        $Result = $this->LoadDeviceInfo();
-        if (!$Result) {
+        $scope = $this->ReportScope();
+        $request = bin2hex(random_bytes(12));
+        $this->SetBuffer('GroupInfoRequest', $request);
+        $reply = $this->LoadDeviceInfo();
+        if (!$reply || $scope !== $this->ReportScope() || $this->GetBuffer('GroupInfoRequest') !== $request) {
             return false;
         }
-        if (($Result['foundGroup'] ?? false) !== true) {
+        if (($reply['foundGroup'] ?? false) !== true) {
             trigger_error($this->Translate('Group not found. Check topic.'), E_USER_NOTICE);
             return false;
         }
-        $this->WriteAttributeArray(self::ATTRIBUTE_GROUP_OPTIONS, \is_array($Result['options'] ?? null) ? $Result['options'] : []);
-        $this->WriteAttributeArray(self::ATTRIBUTE_GROUP_MEMBERS, \is_array($Result['members'] ?? null) ? $Result['members'] : []);
-        $this->WriteAttributeArray(self::ATTRIBUTE_GROUP_SCENES, \is_array($Result['scenes'] ?? null) ? $Result['scenes'] : []);
-        unset(
-            $Result['foundGroup'],
-            $Result['id'],
-            $Result['ID'],
-            $Result['friendly_name'],
-            $Result['devices'],
-            $Result['options'],
-            $Result['members'],
-            $Result['scenes']
-        );
-        // Aufruf der Methode aus der ModulBase-Klasse
-        $this->WriteAttributeArray(self::ATTRIBUTE_EXPOSES, $Result);
-        $this->mapExposesToVariables($Result);
-        return true;
+        $id = $reply['ID'] ?? $reply['id'] ?? null;
+        $topic = $this->ReadPropertyString(self::MQTT_TOPIC);
+        $configured = $this->ReadPropertyInteger('GroupId');
+        if (($id !== null && ((!\is_int($id) && !\is_string($id)) || !ctype_digit((string) $id) || (int) $id < 1 || (int) $id > 65535
+            || ($configured && (string) $id !== (string) $configured)))
+            || (isset($reply['friendly_name']) && $reply['friendly_name'] !== $topic && (string) $id !== $topic)) {
+            return false;
+        }
+
+        // Keine Sperre während des MQTT-Roundtrips. Eine verspätete Antwort darf keinen neueren Stand ersetzen.
+        return $this->WithGroupStateLock(function () use ($reply, $request, $scope, $id): bool
+        {
+            if ($scope !== $this->ReportScope() || $this->GetBuffer('GroupInfoRequest') !== $request) {
+                return false;
+            }
+            $marked = \is_array($reply['light'] ?? null) && \array_key_exists('group_capabilities', $reply['light']);
+            $supported = $marked && $id !== null ? GroupLightState::Capabilities($reply) : null;
+            $keys = $supported === null ? null : GroupLightState::MemberKeys($reply['members']);
+            if ($keys !== null && !$this->GroupMembershipMatches($keys)) {
+                $this->SendDebug(__FUNCTION__, 'Group members differ from bridge inventory', 0);
+                return false;
+            }
+            foreach (['options' => self::ATTRIBUTE_GROUP_OPTIONS, 'members' => self::ATTRIBUTE_GROUP_MEMBERS, 'scenes' => self::ATTRIBUTE_GROUP_SCENES] as $key => $attribute) {
+                if (\is_array($reply[$key] ?? null)) {
+                    $this->WriteAttributeArray($attribute, $reply[$key]);
+                }
+            }
+
+            $exposes = array_intersect_key($reply, array_flip(['light', 'switch', 'lock', 'cover']));
+            if ($marked && $supported === null && $this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES) !== []) {
+                // Eine Teilantwort liefert Mitgliederdaten, entzieht aber keine bisher bekannten Fähigkeiten.
+                return true;
+            }
+            $this->WriteAttributeArray('GroupLightSnapshot', $supported === null ? [] : [
+                'target' => $this->GroupLightTarget(), 'supported' => $supported, 'members' => $keys
+            ]);
+            if ($supported !== null) {
+                $this->lastPayload = GroupLightState::Filter($this->lastPayload, $supported);
+                $this->latestPayload = GroupLightState::Filter($this->latestPayload, $supported);
+            }
+            $this->WriteAttributeArray(self::ATTRIBUTE_EXPOSES, $exposes);
+            $this->mapExposesToVariables($exposes);
+            return true;
+        });
+    }
+
+    protected function GroupLightCapabilities(): ?array
+    {
+        $snapshot = $this->ReadAttributeArray('GroupLightSnapshot');
+        return isset($snapshot['supported']) && ($snapshot['target'] ?? null) === $this->GroupLightTarget()
+            ? $snapshot['supported'] : null;
+    }
+
+    /** Bereits von der Bridge empfangener Bestand. Es wird keine MQTT-Abfrage ausgelöst. */
+    protected function CachedGroupMembers(): ?array
+    {
+        $id = $this->ReadPropertyInteger('GroupId');
+        $topic = $this->ReadPropertyString(self::MQTT_TOPIC);
+        foreach ($this->ReadMQTTInventory()['groups']['list'] ?? [] as $group) {
+            if (($id > 0 && (int) ($group['id'] ?? $group['ID'] ?? 0) === $id)
+                || ($id === 0 && ($group['friendly_name'] ?? null) === $topic)) {
+                return \is_array($group['members'] ?? null) ? $group['members'] : null;
+            }
+        }
+        return null;
+    }
+
+    protected function FilterGroupReport(array $payload, bool $retained): array
+    {
+        $supported = $this->GroupLightCapabilities();
+        if ($supported === null) {
+            return $payload;
+        }
+        unset($payload['exposes']);
+        $filtered = GroupLightState::Filter($payload, $supported);
+        // Nur bei einem Widerspruch den Bridge-Cache erneut lesen. Ein Retain darf die Sperre nicht lösen.
+        if (!$retained && $filtered !== $payload) {
+            $keys = $this->ReadAttributeArray('GroupLightSnapshot')['members'];
+            $current = GroupLightState::MemberKeys($this->ReadAttributeArray(self::ATTRIBUTE_GROUP_MEMBERS));
+            if (($current !== null && $current !== $keys) || !$this->GroupMembershipMatches($keys)) {
+                $this->InvalidateGroupLightSnapshot();
+                return $payload;
+            }
+        }
+        return $filtered;
+    }
+
+    protected function WithGroupStateLock(\Closure $operation): mixed
+    {
+        $key = 'Z2M_GroupState_' . $this->InstanceID;
+        if (!IPS_SemaphoreEnter($key, 5000)) {
+            throw new \RuntimeException('Group state locked');
+        }
+        try {
+            return $operation();
+        } finally {
+            IPS_SemaphoreLeave($key);
+        }
     }
 
     /** Reads the existing bridge/devices cache, including while MQTT is offline. */
@@ -279,6 +366,23 @@ class Zigbee2MQTTGroup extends \Zigbee2MQTT\ModulBase
         $json = \Z2M_GetCachedNetworkDevices($bridgeID);
         $devices = \is_string($json) ? json_decode($json, true) : null;
         return \is_array($devices) ? $devices : [];
+    }
+
+    private function GroupLightTarget(): array
+    {
+        return [...parent::ReportScope(), $this->ReadPropertyInteger('GroupId')];
+    }
+
+    private function GroupMembershipMatches(array $keys): bool
+    {
+        $cached = $this->CachedGroupMembers();
+        return $cached === null || GroupLightState::MemberKeys($cached) === $keys;
+    }
+
+    private function InvalidateGroupLightSnapshot(): void
+    {
+        $this->SetBuffer('GroupInfoRequest', '');
+        $this->WriteAttributeArray('GroupLightSnapshot', []);
     }
 
     /**
@@ -686,7 +790,11 @@ class Zigbee2MQTTGroup extends \Zigbee2MQTT\ModulBase
             return false;
         }
 
-        $this->UpsertGroupMemberAttribute($device, $endpoint);
+        $this->WithGroupStateLock(function () use ($device, $endpoint): void
+        {
+            $this->InvalidateGroupLightSnapshot();
+            $this->UpsertGroupMemberAttribute($device, $endpoint);
+        });
         $this->UpdateFormField('GroupMemberList', 'values', json_encode($this->BuildGroupMemberFormValues()));
 
         return true;
@@ -714,7 +822,11 @@ class Zigbee2MQTTGroup extends \Zigbee2MQTT\ModulBase
             return false;
         }
 
-        $this->RemoveGroupMemberAttribute($device, $endpoint);
+        $this->WithGroupStateLock(function () use ($device, $endpoint): void
+        {
+            $this->InvalidateGroupLightSnapshot();
+            $this->RemoveGroupMemberAttribute($device, $endpoint);
+        });
         $this->UpdateFormField('GroupMemberList', 'values', json_encode($this->BuildGroupMemberFormValues()));
 
         return true;
@@ -740,7 +852,11 @@ class Zigbee2MQTTGroup extends \Zigbee2MQTT\ModulBase
             return false;
         }
 
-        $this->RemoveGroupMemberAttribute($device, '');
+        $this->WithGroupStateLock(function () use ($device): void
+        {
+            $this->InvalidateGroupLightSnapshot();
+            $this->RemoveGroupMemberAttribute($device, '');
+        });
         $this->UpdateFormField('GroupMemberList', 'values', json_encode($this->BuildGroupMemberFormValues()));
 
         return true;
@@ -925,6 +1041,7 @@ class Zigbee2MQTTGroup extends \Zigbee2MQTT\ModulBase
         return match ($editor) {
             'boolean'             => $selection['boolean'] ?? $selection['value'] ?? false,
             'select'              => (string) ($selection['selection'] ?? $selection['value'] ?? ''),
+            'number'              => is_numeric($selection['value'] ?? null) || \is_string($selection['value'] ?? null) ? $selection['value'] : '',
             'filtered_attributes' => (string) ($selection['value'] ?? '[]'),
             default               => (string) ($selection['value'] ?? '')
         };
@@ -1273,8 +1390,11 @@ class Zigbee2MQTTGroup extends \Zigbee2MQTT\ModulBase
         if (!is_numeric($normalized)) {
             throw new \InvalidArgumentException('Group option value must be numeric.');
         }
-
-        return str_contains($normalized, '.') ? (float) $normalized : (int) $normalized;
+        $seconds = $normalized + 0;
+        if (!is_finite($seconds) || $seconds < 0) {
+            throw new \InvalidArgumentException('Group transition must be a finite, non-negative number of seconds.');
+        }
+        return $seconds;
     }
 
     /**

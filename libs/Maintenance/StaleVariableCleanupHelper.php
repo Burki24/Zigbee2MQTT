@@ -132,6 +132,7 @@ final class StaleVariableCleanupHelper
 
                     $ident = (string) ($object['ObjectIdent'] ?? '');
                     if ($ident === '' || self::IsAlwaysKeepIdent($ident)
+                        || \in_array($ident, $debugData['ProtectedGroupLight'] ?? [], true)
                         || DeviceCompatibility::ProtectedIdent($debugData['DeviceCompatibility'] ?? [], $ident)) {
                         ++$keptCount;
                         continue;
@@ -321,6 +322,19 @@ final class StaleVariableCleanupHelper
                     }
                 } catch (\Throwable) {
                     $skipped[] = ['variableID' => $variableID, 'reason' => 'Device definition unavailable.'];
+                    continue;
+                }
+            }
+
+            if (IPS_InstanceExists($parentID) && IPS_GetInstance($parentID)['ModuleInfo']['ModuleID'] === self::GROUP_MODULE_ID) {
+                try {
+                    $current = Z2M_GetVariableMaintenanceInputs($parentID);
+                    if (\in_array($variable['ObjectIdent'] ?? '', $current['ProtectedGroupLight'] ?? [], true)) {
+                        $skipped[] = ['variableID' => $variableID, 'reason' => 'Protected group light variable.'];
+                        continue;
+                    }
+                } catch (\Throwable) {
+                    $skipped[] = ['variableID' => $variableID, 'reason' => 'Group definition unavailable.'];
                     continue;
                 }
             }

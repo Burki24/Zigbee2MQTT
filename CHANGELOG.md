@@ -86,6 +86,8 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## Fixes
 
+- **Lichtgruppen und Szenen.** Nach vollständiger Aktualisierung mit Extension 6.16 (2.x) oder 6.12 (1.x) entfallen nicht mehr unterstützte Lichtwerte aus dem Gruppenspeicher. Bestehende Variablen bleiben erhalten. Die Gruppenoption `transition` unterstützt Sekundenbruchteile und weist negative Werte vor dem Versand zurück.
+
 - Beim Zemismart ZMS-206EU-3 sendet die Kachel für „Gesamt“ ausdrücklich „Ein“ oder „Aus“. Ein alter Gesamtwert bestimmt die Schaltrichtung nicht mehr. Die Schalterkachel startet auch ohne ausgewählten Archivwert fehlerfrei. Lange Kanallisten und der Verlauf sind in kleinen Kacheln scrollbar. In der kleinsten Kachel ist die L1-Taste unter den Gesamtbefehlen beim Öffnen vollständig sichtbar.
 
 - Bei vorhandenen Yale-Schlössern ZYA-C4-MOD-S lässt sich der typisierte Schaltweg nach Prüfung der Automationen einmalig freigeben. Die Sicherheitskachel warnt vor widersprüchlichen Meldungen. Bei unklarer Sunricher-Kindersicherung ist die bisherige Boolean-Richtung auswählbar.

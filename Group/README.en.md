@@ -24,6 +24,10 @@ During an outage, the device list for the same connection remains visible. After
 
 With extension **6.09**, dynamic group exposes are evaluated using current member options. Missing definitions or errors for one member no longer abort the whole group response. Other members and group metadata remain available; failed members are reconsidered on the next refresh after the underlying problem is fixed.
 
+After changing members or endpoints, select **Refresh group information**. Extension **6.16** for Zigbee2MQTT 2.x and **6.12** for 1.x report whether the lighting capabilities are complete. If the last compatible member has gone, the module removes unsupported brightness, colour temperature, colour and mode data from its group cache. Partial reports and older extensions cannot confirm such a loss. Refresh again once missing members are available.
+
+Existing variables retain their IDs and last values. Variable maintenance protects the affected variables. A saved value alone does not confirm current support. Once support returns, new reports update the same variables. Storing or recalling a scene does not generate a substitute report.
+
 ## Members
 
 ![Group member management](imgs/members.png)
@@ -44,7 +48,7 @@ For incoming group reports, `HelperTrace` entries for `processPayload` mark the 
 | Option | Type | Meaning |
 | --- | --- | --- |
 | `retain` | Boolean | Retain published group MQTT messages. |
-| `transition` | Number | Default transition duration in seconds. |
+| `transition` | Number | Default duration in seconds, including fractions. Zero disables fading. An explicit command duration takes precedence. |
 | `optimistic` | Boolean | Update group state when a member changes state. |
 | `qos` | Enumeration | Default (`-`) or MQTT QoS 0, 1, 2. |
 | `off_state` | Enumeration | `all_members_off` or `last_member_state`, controlling group OFF/CLOSE publication. |

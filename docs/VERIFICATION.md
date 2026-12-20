@@ -2,6 +2,25 @@
 
 Stand **20.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
 
+## Lichtgruppen, Szenen und Überblendzeiten
+
+**Arbeitspaket 10 · 20.12.2026 · Modul 7.0 Build 2758**
+Ausgangsstand `d50b353`. [Plan und Kompatibilitätsregeln](WORK_PLAN.md). Die Tests bilden Meldungen von [2.14.4](https://github.com/Koenkk/zigbee2mqtt/blob/2.14.4/package.json) und [2.14.4-dev](https://github.com/Koenkk/zigbee2mqtt/blob/62eabeff0240671ca6f56c4b0786bc71dad178d4/package.json) lokal nach. Beide Versionen wurden anhand ihrer Implementierung verglichen. Es liefen keine zwei vollständigen Zigbee2MQTT-Installationen im Test.
+
+| Teilpaket | Nachweis und Grenze |
+|---|---|
+| 10.1–10.2 | [Extension-Tests](../tests/ExtensionsTest.cjs) für 6.16 (2.x) und 6.12 (1.x). Die Summe der Fähigkeiten berücksichtigt benannte Endpunkte und beide Farbmodelle, auch wenn sie dieselbe Eigenschaft verwenden. Fehlende Definitionen, unklare Endpunkte und fehlende Mitgliederlisten sind kein Nachweis einer leeren Gruppe. |
+| 10.3–10.4 | [Gruppentests](../tests/GroupTest.php) prüfen Teilmeldungen, leere Listen, falsche Gruppen, widersprüchliche Endpunkte, konkurrierende Abfragen, erneutes ApplyChanges und FM_CONNECT. Die letzte passende Lampe entfällt und kehrt zurück. Die Wartung schützt die ursprüngliche Variable auch bei einer älteren Auswahl. Der Wert bleibt bis zur neuen Meldung erhalten. Ein Retain hebt die Filterung nicht auf. Ein vollständiger Neustart der Hardware war nicht Bestandteil der Simulation. |
+| 10.5 | Speichern, direkte Helligkeitsbefehle und wiederholte Abrufe verwenden getrennte Testgruppen mit einem gemeinsamen Mitglied. Eine zweite Gruppe behält ihre Farbe. Gespeicherte Szenenmetadaten und Gruppenoptionen bleiben beim Abruf unverändert. Drei gleichlautende Helligkeitswerte führen zu drei Aktualisierungen. Damit ist der Modulablauf geprüft, der Szenenspeicher einer echten Lampe bleibt ungeprüft. |
+| 10.6 | Formular und [Bridge-Tests](../tests/BridgeTest.php) prüfen null Sekunden, Dezimalkomma im Formular, Exponentialschreibweise und unzulässige Eingaben. Der Einzelbefehl überträgt eine explizite Null unverändert. Die API erwartet eine JSON-Zahl oder `null` zum [Entfernen der Option](https://github.com/Koenkk/zigbee2mqtt/blob/62eabeff0240671ca6f56c4b0786bc71dad178d4/lib/util/settings.ts). |
+| 10.7 | Deutsche und englische Benutzeranleitungen sowie Änderungslisten abgeglichen. Der lesende Bestandsvergleich mit Extension 6.15 ergab bei den erfassten Lichtgruppen keine zusätzlichen Helligkeits-, Farb- oder Farbtemperaturwerte außerhalb der Exposes. Die verfügbaren Bestände belegen weder Gruppen mit gemeinsamem Endpunkt noch einen realen Szenenabruf. Keine Installation, Veröffentlichung oder Änderung an Geräten. |
+
+**Upstream-Beobachtung.** Bei [unbekannten Mitgliedern](https://github.com/Koenkk/zigbee2mqtt/pull/34064) bleibt die Vollständigkeit entscheidend. Ein geänderter [Gruppencache](https://github.com/Koenkk/zigbee2mqtt/pull/34070) kann die eingehenden Werte ändern. [Szenenkopien](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14202) betreffen den Converter. Keine dieser vorgeschlagenen Änderungen wird für die Modulkorrektur vorausgesetzt.
+
+**Praxisprüfung nach dem Update.** Zuerst Versionsstand, Mitglieder und Endpunkte mit dem gesicherten Ausgangsstand vergleichen. Nach der Aktualisierung der Gruppeninformationen die bisherigen Variablen-IDs, Werte und Wartungsvorschläge bei regulären Meldungen abgleichen. Für einen aktiven Versuch nur eindeutig zugeordnete Testleuchten verwenden. Zuvor alle betroffenen Gruppen, Automationen und Ausgangswerte erfassen und einen freien Szenenplatz bestätigen. Bei Fremdschaltungen oder unklaren Antworten stoppen und den Istzustand neu prüfen. Nur eigene Teständerungen zurücknehmen, die Testszene entfernen und abschließend die ursprünglichen Einstellungen und Mitgliedschaften vergleichen.
+
+**English.** Local tests cover complete and partial group definitions, changes in endpoint support, retained reports, repeated scene recalls, direct commands and transition validation. The read-only inventory used the previous extension. New firmware or extension deployment and physical scene tests were outside this check.
+
 ## Gerätekompatibilität und bestehende Automationen
 
 **Arbeitspaket 9 · Entwicklung und lokale Abschlussprüfung · 20.12.2026**

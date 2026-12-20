@@ -298,6 +298,13 @@ trait PayloadProcessingHelper
      */
     private function processPayload(array $payload, ?string $rawPayload = null, bool $retained = false): void
     {
+        if ($this instanceof \Zigbee2MQTTGroup) {
+            $this->WithGroupStateLock(function () use ($payload, $rawPayload, $retained): void
+            {
+                $this->processSinglePayload($this->FilterGroupReport($payload, $retained), $rawPayload, $retained);
+            });
+            return;
+        }
         if ($this instanceof \Zigbee2MQTTDevice && $this->DevicePolicy()) {
             $this->WithCompatibilityLock(function () use ($payload, $rawPayload, $retained): void
             {

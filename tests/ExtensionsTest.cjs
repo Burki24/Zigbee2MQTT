@@ -32,7 +32,7 @@ function createHarness(filename, baseTopic, devices = [], adapter = {}) {
     const extension = filename === 'IPSymconExtension.js'
         ? new Extension(zigbee, mqtt, {}, () => {}, events, settings, logger)
         : new Extension(zigbee, mqtt, {}, () => {}, events, null, null, null, settings, logger);
-    return {extension, mqtt, published, errors, resolved};
+    return {extension, mqtt, published, errors, resolved, group};
 }
 
 const fp400Address = '0x00158d0000000012';
@@ -286,6 +286,39 @@ for (const filename of ['IPSymconExtension.js', 'IPSymconExtension2.js']) {
         }
     });
 
+    test(`${filename}: distinguish partial, empty and endpoint-specific group lighting capabilities`, async () => {
+        const dimmer = {type: 'light', features: [{property: 'brightness', name: 'brightness', access: 7}]};
+        const rgb = {type: 'light', endpoint: 'left', features: [
+            {name: 'color_xy', property: 'color', access: 7}, {name: 'color_hs', property: 'color', access: 7}
+        ]};
+        const device = createGroupDevice('0x01', {exposes: [dimmer, rgb]});
+        device.endpoint = name => name === 'left' ? {ID: 2} : undefined;
+        const h = createHarness(filename, 'house/z2m', [device]);
+        const read = async () => {
+            await h.extension.onMQTTMessage({topic: 'house/z2m/SymconExtension/request/getGroupInfo/Floor/Lights', message: '{"transaction":49}'});
+            return h.published.at(-1).payload.light;
+        };
+        assert.deepEqual((await read()).group_capabilities, ['brightness']);
+        assert.deepEqual((await read()).features.map(f => f.property), ['brightness']);
+        h.group.zh.members[0].ID = 2;
+        h.group.devices[0] = '0x01/2';
+        assert.deepEqual((await read()).group_capabilities, ['brightness', 'color_xy', 'color_hs']);
+        delete device.endpoint;
+        assert.equal((await read()).group_capabilities, null);
+        h.group.zh.members = [{deviceIeeeAddress: '0x02', ID: 1}];
+        h.group.devices = ['0x02/1'];
+        assert.equal((await read()).group_capabilities, null);
+        h.group.zh.members = [null];
+        h.group.devices = [null];
+        assert.equal((await read()).group_capabilities, null);
+        h.group.zh.members = [];
+        h.group.devices = [];
+        assert.deepEqual((await read()).group_capabilities, []);
+        delete h.group.zh.members;
+        delete h.group.devices;
+        assert.equal((await read()).group_capabilities, null);
+    });
+
     test(`${filename}: unresolved members do not interrupt other group members in any position`, async () => {
         const state = {type: 'binary', property: 'state', access: 7};
         const position = {type: 'numeric', property: 'position', access: 7, value_min: 0, value_max: 100};
@@ -303,6 +336,7 @@ for (const filename of ['IPSymconExtension.js', 'IPSymconExtension2.js']) {
             assert.equal(payload.transaction, 51);
             assert.equal(payload.ID, 3);
             assert.equal(payload.members.length, 3);
+            assert.equal(payload.light.group_capabilities, null);
             assert.deepEqual(payload.light.features, [state]);
             assert.deepEqual(payload.cover.features, [position]);
             assert.equal(h.errors.length, 1);
@@ -551,7 +585,7 @@ for (const filename of ['IPSymconExtension.js', 'IPSymconExtension2.js']) {
             topic: 'SymconExtension/lists/response/getDevicesLight',
             payload: {list: [], transaction: 42}
         }]);
-        const expectedVersion = filename === 'IPSymconExtension2.js' ? /Version: 6\.15\r?\n/ : /Version: 6\.11\r?\n/;
+        const expectedVersion = filename === 'IPSymconExtension2.js' ? /Version: 6\.16\r?\n/ : /Version: 6\.12\r?\n/;
         assert.match(fs.readFileSync(path.join(__dirname, '..', 'libs', filename), 'utf8'), expectedVersion);
     });
 }

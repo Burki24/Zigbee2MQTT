@@ -85,6 +85,7 @@
             "No group option selected.": "Keine Gruppenoption ausgewählt.",
             "Group option value must be true or false.": "Der Wert der Gruppenoption muss true oder false sein.",
             "Group option value must be numeric.": "Der Wert der Gruppenoption muss numerisch sein.",
+            "Group transition must be a finite, non-negative number of seconds.": "Die Überblendzeit der Gruppe muss eine endliche Zahl ab 0 Sekunden sein.",
             "Group option value is not allowed.": "Der Wert ist für diese Gruppenoption nicht erlaubt.",
             "Group option value must be a JSON array.": "Der Wert der Gruppenoption muss ein JSON-Array sein.",
             "Group option value must be a JSON object.": "Der Wert der Gruppenoption muss ein JSON-Objekt sein.",

@@ -334,6 +334,7 @@
                                 {
                                     "type": "NumberSpinner",
                                     "name": "GroupOptionNumber",
+                                    "minimum": 0,
                                     "caption": "Value",
                                     "digits": 1,
                                     "moreDigits": true

@@ -148,7 +148,7 @@ Das Formular zeigt die Zigbee2MQTT-Version sowie die installierte und die mitgel
 
 Die Zeile darunter zeigt das MQTT-Protokoll des Symcon-Gateways und das von Zigbee2MQTT über `bridge/info` gemeldete Protokoll getrennt an. Bei einer unterbrochenen Verbindung wird die Zigbee2MQTT-Angabe als „zuletzt gemeldet“ gekennzeichnet. Nach einem Wechsel des Gateways oder Basistopics wartet die Anzeige auf einen Bericht für die neue Verbindung.
 
-Mitgeliefert werden die Extension-Versionen `6.15` für Zigbee2MQTT 2.x und `6.11` für 1.x. Beide berücksichtigen dynamische Gerätefunktionen auch bei Gruppenabfragen. Wenn eine Gerätedefinition fehlt oder sich die Exposes eines Mitglieds nicht ermitteln lassen, wertet die Extension die übrigen Mitglieder weiter aus. Sie protokolliert das betroffene Gerät und berücksichtigt es bei der nächsten Abfrage erneut. Die OTA-Erkennung verwendet das Feld `ota` der Gerätedefinition und greift bei älteren Definitionen ohne dieses Feld auf `supports_ota` zurück. Nach dem manuell bestätigten Extension-Update können Sie die Geräte- beziehungsweise Gruppeninformationen erneut abfragen.
+Mitgeliefert werden die Extension-Versionen `6.16` für Zigbee2MQTT 2.x und `6.12` für 1.x. Beide berücksichtigen dynamische Gerätefunktionen auch bei Gruppenabfragen. Wenn eine Gerätedefinition fehlt oder sich die Exposes eines Mitglieds nicht ermitteln lassen, wertet die Extension die übrigen Mitglieder weiter aus. Sie protokolliert das betroffene Gerät und berücksichtigt es bei der nächsten Abfrage erneut. Die OTA-Erkennung verwendet das Feld `ota` der Gerätedefinition und greift bei älteren Definitionen ohne dieses Feld auf `supports_ota` zurück. Nach dem manuell bestätigten Extension-Update können Sie die Geräte- beziehungsweise Gruppeninformationen erneut abfragen.
 
 Ab `6.11` zeigen die Geräteinstanz und die Netzwerkkarte für Z-Stack und Ember den zuletzt beobachteten Weg zum Koordinator mit Zeitstempel an, sobald die Extension einen Pfad erfasst hat. Ab `6.13` meldet die Extension geänderte Routen sofort und aktualisiert den Zeitstempel einer unveränderten Route bei erneuter Beobachtung höchstens einmal pro Minute je Gerät.
 
@@ -566,6 +566,8 @@ bool Z2M_SetGroupOptions(int $InstanzID, string $GroupName, string $OptionsJSON)
 ```
 
 Setzt Zigbee2MQTT-Gruppenoptionen. `OptionsJSON` muss ein JSON-Objekt sein, z.B. `{"transition":1}`.
+
+Für `transition` ist eine endliche JSON-Zahl ab null Sekunden zulässig. `{"transition":0.5}` setzt eine halbe Sekunde, `0` schaltet die Überblendung aus und `null` entfernt die gespeicherte Option. Bei negativen Zahlen, Zahlen in Anführungszeichen und Wahrheitswerten liefert die Funktion vor dem Versand `false`. Eine im einzelnen Befehl angegebene Zeit hat Vorrang.
 
 Typische Optionen sind `retain`, `transition`, `optimistic`, `qos`, `off_state`, `filtered_attributes` und `homeassistant`. Die Gruppeninstanz bietet dafür, soweit möglich, passende Editoren und eine Auswahl bekannter Payload-Attribute an.
 
