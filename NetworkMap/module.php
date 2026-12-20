@@ -467,7 +467,8 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
 
         $baseTopic = trim($this->ReadPropertyString(self::MQTT_BASE_TOPIC), '/');
         $topic = $buffer['Topic'];
-        if ($topic !== $baseTopic . '/bridge/response/networkmap' && $topic !== $baseTopic . self::ROUTING_TABLE_RESPONSE_TOPIC) {
+        $isRoutingTableResponse = $topic === $baseTopic . self::ROUTING_TABLE_RESPONSE_TOPIC;
+        if (!$isRoutingTableResponse && ($topic !== $baseTopic . '/bridge/response/networkmap' || !empty($buffer['Retain']))) {
             return '';
         }
 
@@ -475,7 +476,7 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
         if (!\is_array($payload)) {
             return '';
         }
-        if ($topic === $baseTopic . self::ROUTING_TABLE_RESPONSE_TOPIC) {
+        if ($isRoutingTableResponse) {
             $this->ReceiveRoutingTableResponse($payload);
         } else {
             $this->WithRoutingTableLock(fn () => $this->HandleNetworkScanResponse($payload, $baseTopic));

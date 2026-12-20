@@ -128,7 +128,7 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 - Delayed MQTT responses with a different transaction ID no longer complete newer requests. Responses without an ID are accepted only for an unambiguously matching pending request.
 - Device and Group instances discard scalar and malformed JSON payloads without a TypeError. Empty availability messages remain supported.
-- Network Map accepts only responses with the transaction ID matching the active scan; old and unsolicited responses have no effect.
+- Network Map accepts only replies matching the transaction ID of the active RAW scan. Retained replies can no longer end the scan or replace the stored topology, even when the ID matches.
 - Discovery matches existing configurators using both base topic and MQTT connection. Identical base topics on different servers are no longer confused.
 
 - Both Symcon extensions have been updated to version 6.07. Invalid JSON requests are discarded safely; device and group requests work with multi-level MQTT base topics. Extension updates continue to be initiated manually.

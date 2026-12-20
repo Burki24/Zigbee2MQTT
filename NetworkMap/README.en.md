@@ -112,7 +112,7 @@ The stored RAW analysis can be exported locally as JSON, Graphviz DOT or PlantUM
 
 Use the Network Map instance ID. `Z2M_StartNetworkScan` returns `true` on local handoff to MQTT at `bridge/request/networkmap`. A scan or route refresh already in progress, lock acquisition failure or a detected send failure returns `false`. `Z2M_ResetNetworkScanStatus` returns `true` on local reset or `false` if it cannot acquire the lock. A scan already started in Zigbee2MQTT can continue. Exports use the stored topology.
 
-**RAW scan replies.** During a scan, the instance checks the scan ID on `bridge/response/networkmap` under the current base topic as an integer or the same sequence of digits. This path does not check the retain flag. Only `status = ok` with `data.type = raw` and usable `data.value` replaces the topology. Any other status ends the scan with an error. If no reply arrives, you can reset the local status.
+**RAW scan replies.** During a scan, the instance checks the scan ID on `bridge/response/networkmap` under the current base topic as an integer or the same sequence of digits. The instance ignores retained replies even if the ID matches. The scan stays open and the stored topology remains intact. If `Retain` is absent, `false` or `0`, the instance processes the reply as before. Only `status = ok` with `data.type = raw` and usable `data.value` replaces the topology. Any other status ends the scan with an error. If no reply arrives, you can reset the local status.
 
 **Refreshing routes for one link.** The form requests individual routing tables through `bridge/request/action` with `action = raw`. Each page requires its own matching string transaction ID on `bridge/response/action`. All pages share a 60-second deadline.
 

@@ -129,7 +129,7 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 - Verspätete MQTT-Antworten mit abweichender Transaktions-ID schließen keine neueren Anfragen mehr ab. Antworten ohne ID werden nur bei einer eindeutig passenden offenen Anfrage übernommen.
 - Geräte und Gruppen verwerfen skalare und fehlerhafte JSON-Payloads ohne TypeError. Leere Availability-Nachrichten bleiben unterstützt.
-- Die Netzwerkkarte übernimmt ausschließlich Antworten mit passender Transaktions-ID für den laufenden Scan; alte und unaufgeforderte Antworten bleiben ohne Wirkung.
+- Die Netzwerkkarte übernimmt nur Antworten mit passender Transaktions-ID für den laufenden RAW-Scan. Antworten mit gesetztem Retain-Flag können auch bei passender ID weder den Scan beenden noch die gespeicherte Topologie ersetzen.
 - Discovery ordnet vorhandene Konfiguratoren anhand von Basistopic und MQTT-Verbindung zu. Gleiche Basistopics auf unterschiedlichen Servern werden nicht mehr verwechselt.
 
 - Beide Symcon-Extensions sind auf Version 6.07 angehoben. Ungültige JSON-Anfragen werden kontrolliert verworfen; Geräte- und Gruppenanfragen funktionieren auch mit mehrstufigen MQTT-Basistopics. Das Extension-Update wird weiterhin manuell gestartet.
