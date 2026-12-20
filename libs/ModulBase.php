@@ -1137,7 +1137,7 @@ abstract class ModulBase extends \IPSModuleStrict
         if ($this instanceof \Zigbee2MQTTGroup && ($supported = $this->GroupLightCapabilities()) !== null) {
             $data['ProtectedGroupLight'] = GroupLightState::ProtectedIdents($supported);
         }
-        if ($this instanceof \Zigbee2MQTTDevice && ($policy = $this->DevicePolicy())) {
+        if ($this instanceof \Zigbee2MQTTDevice && ($policy = $this->DeviceCommandPolicy())) {
             $data['DeviceCompatibility'] = $policy;
         }
         $lists = $this->GetDynamicListMaintenanceData($data['LastPayload'], $data['Exposes']);

@@ -1606,6 +1606,11 @@ trait ExposeVariableRegistrationHelper
         if (isset($this->preservedVariableIdents[$ident])) {
             return;
         }
+        // Auch beim erneuten Anlegen über die Variablenauswahl gilt der Schreibschutz.
+        if ($this instanceof \Zigbee2MQTTDevice && DeviceCompatibility::IsReadOnly($this->ReadAttributeString('Model'), $ident)) {
+            $this->DisableAction($ident);
+            return;
+        }
         // Spezielle Variablen oder erzwungene Aktivierung
         if ($forceEnable) {
             $this->EnableAction($ident);

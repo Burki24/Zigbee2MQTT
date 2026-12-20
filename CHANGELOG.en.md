@@ -85,6 +85,8 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## Fixes
 
+- **Device compatibility.** The Heiman S1-TL tile distinguishes alarm levels. Scripts can no longer write the protected measurements and alarms of the S1-TL, Heatzy Micro Duo and Third Reality 3RSP02028BZ. AVATTO TS0601_thermostat_14 keeps retired variables and prevents unintended valve commands.
+
 - **Light groups and scenes.** After a complete refresh with extension 6.16 (2.x) or 6.12 (1.x), unsupported lighting values no longer persist in the group cache. Existing variables are preserved. The group option `transition` accepts fractional seconds and rejects negative values before sending.
 
 - The Zemismart ZMS-206EU-3 tile now sends explicit global On and Off commands independently of the stored state. Switch tiles open correctly before a history metric is selected. Long channel lists and the history view scroll on small tiles. The smallest tile now shows the entire L1 button below the global controls when opened.

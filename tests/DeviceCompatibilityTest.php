@@ -5,6 +5,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/stubs/autoload.php';
 require_once __DIR__ . '/../Device/module.php';
 require_once __DIR__ . '/ImouCompatibilityCases.php';
+require_once __DIR__ . '/ConverterCompatibilityCases.php';
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -18,6 +19,8 @@ final class CompatibilityDevice extends Zigbee2MQTTDevice
     public array $writes = [];
     public ?Closure $afterWrite = null;
     public bool $interruptAfterExposes = false;
+
+    public array $directWrites = [];
 
     public function replaceCompatibilityRecord(string $raw): void
     {
@@ -49,6 +52,11 @@ final class CompatibilityDevice extends Zigbee2MQTTDevice
         return $this->BuildMeteredSwitchTileData()['switches'];
     }
 
+    public function tileType(): string
+    {
+        return $this->GetCustomTileType();
+    }
+
     public function primary(): array
     {
         return $this->BuildSecurityTileData()['primary'];
@@ -68,6 +76,12 @@ final class CompatibilityDevice extends Zigbee2MQTTDevice
         return $this->definition;
     }
 
+    protected function SetValueDirect(string $ident, mixed $value): void
+    {
+        parent::SetValueDirect($ident, $value);
+        $this->directWrites[] = $ident;
+    }
+
     protected function SetValue(string $ident, mixed $value): bool
     {
         $ok = parent::SetValue($ident, $value);
@@ -85,6 +99,7 @@ final class CompatibilityDevice extends Zigbee2MQTTDevice
 final class DeviceCompatibilityTest extends TestCase
 {
     use ImouCompatibilityCases;
+    use ConverterCompatibilityCases;
 
     private const IEEE = '0x00124b0000000001';
     private int $id;

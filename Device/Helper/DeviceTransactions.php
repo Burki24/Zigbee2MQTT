@@ -44,7 +44,7 @@ trait DeviceTransactions
         if ($payload === [] || array_is_list($payload) || $timeout <= 0) {
             return ['status' => 'invalid', 'data' => []];
         }
-        $policy = $this->DevicePolicy();
+        $policy = $this->DeviceCommandPolicy();
         if (($reason = DeviceCompatibility::RejectReason($policy, $operation, $payload)) !== null) {
             $this->SendDebug(__FUNCTION__, $reason, 0);
             return ['status' => !empty($policy['blocked']) ? 'unavailable' : 'invalid', 'data' => []];

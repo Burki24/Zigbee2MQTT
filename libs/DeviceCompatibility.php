@@ -7,15 +7,23 @@ namespace Zigbee2MQTT;
 /** Nur nachgewiesene Geräteverträge. Freie Eigenschaften anderer Converter bleiben unberührt. */
 final class DeviceCompatibility
 {
+    /** Reine Meldungen dieser Converter. Kein Eingriff in eingehende Werte oder in die Variablenmigration. */
+    private const READ_ONLY = [
+        'S1-TL'                => ['smoke', 'alarm_state', 'test', 'battery_low', 'temperature', 'humidity'],
+        'micro-duo'            => ['last_alarm', 'overheat_threshold', 'power_overload_threshold', 'device_temperature_relay', 'device_temperature'],
+        '3RSP02028BZ'          => ['ac_frequency', 'power', 'power_factor', 'energy', 'current', 'voltage'],
+        'TS0601_thermostat_14' => ['state']
+    ];
     private const PROPERTIES = [
-        'SR-ZG9092A'   => ['child_lock'],
-        'SR-ZG9095B'   => ['child_lock'],
-        'S60ZBTPF'     => ['child_lock'],
-        'S60ZBTPG'     => ['child_lock'],
-        'BHT-002'      => ['program', 'max_temperature_limit', 'floor_temperature', 'sensor'],
-        'ZYA-C4-MOD-S' => ['state', 'lock_state', 'action'],
-        'ZD1-EN'       => ['alarm', 'contact', 'tamper', 'battery_low'],
-        'ZD2-EN'       => ['contact', 'tamper', 'battery_low']
+        'SR-ZG9092A'           => ['child_lock'],
+        'SR-ZG9095B'           => ['child_lock'],
+        'S60ZBTPF'             => ['child_lock'],
+        'S60ZBTPG'             => ['child_lock'],
+        'BHT-002'              => ['program', 'max_temperature_limit', 'floor_temperature', 'sensor'],
+        'ZYA-C4-MOD-S'         => ['state', 'lock_state', 'action'],
+        'ZD1-EN'               => ['alarm', 'contact', 'tamper', 'battery_low'],
+        'ZD2-EN'               => ['contact', 'tamper', 'battery_low'],
+        'TS0601_thermostat_14' => ['boost_heating', 'scale_protection', 'state']
     ];
     private const SINGLE_COMMAND = ['TS0601_switch', 'TS0601_switch_2_gang', 'TS0601_switch_3_gang'];
     private const CHANNELS = [
@@ -24,6 +32,16 @@ final class DeviceCompatibility
         'TS0601_switch_6_gang', 'TS0601_switch_8', 'TS0601_switch_8_2',
         'TS0601_switch_10', 'TS0601_switch_12', 'ZMS-206EU-3'
     ];
+
+    public static function HasReadOnlyFields(string $model): bool
+    {
+        return isset(self::READ_ONLY[$model]);
+    }
+
+    public static function IsReadOnly(string $model, string $key): bool
+    {
+        return \in_array($key, self::READ_ONLY[$model] ?? [], true);
+    }
 
     public static function Supports(string $model): bool
     {
@@ -157,6 +175,12 @@ final class DeviceCompatibility
                 }
             }
         }
+        // Der vorgeschlagene DP 101 schaltet das Ventil unabhängig vom Heizmodus.
+        // Bestehende Automationen dürfen dadurch keine neue Schaltfunktion erhalten.
+        if ($model === 'TS0601_thermostat_14' && isset($fields['state'])) {
+            $fields['state']['access'] &= 1;
+            $fields['state']['conflict'] = true;
+        }
         if ($model === 'BHT-002' && isset($fields['floor_temperature'])) {
             if ($fields['floor_temperature']['access'] & 2) {
                 $fields['floor_temperature']['access'] &= ~2;
@@ -184,7 +208,7 @@ final class DeviceCompatibility
         $root = explode('__', $ident, 2)[0];
         return !empty($policy['blocked']) || isset($policy['retired'][$root]) || self::IsEcho($policy, $ident)
             || ($policy['model'] === 'ZYA-C4-MOD-S' && \in_array($ident, ['state_1', 'lock_state_1'], true))
-            || (!isset($policy['fields'][$root]) && \in_array($policy['model'], ['BHT-002', 'S60ZBTPF', 'S60ZBTPG'], true));
+            || (!isset($policy['fields'][$root]) && \in_array($policy['model'], ['BHT-002', 'S60ZBTPF', 'S60ZBTPG', 'TS0601_thermostat_14'], true));
     }
 
     /** Ein doppeltes Suffix muss aus zwei echten Kanälen stammen. Explizite Eigenschaften gehen vor. */
@@ -205,6 +229,9 @@ final class DeviceCompatibility
         $channels = 0;
         foreach ($payload as $key => $value) {
             $key = (string) $key;
+            if ($operation === 'set' && self::IsReadOnly($model, $key)) {
+                return 'read-only measurement or alarm';
+            }
             if (!self::Applies($model, $key)) {
                 continue;
             }

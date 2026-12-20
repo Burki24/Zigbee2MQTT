@@ -35,6 +35,19 @@ trait DeviceCompatibilityState
         return $record;
     }
 
+    /** Für reine Messwerte ist keine Migration erforderlich. Die Empfangslogik bleibt unverändert. */
+    protected function DeviceCommandPolicy(): array
+    {
+        $policy = $this->DevicePolicy();
+        if ($policy) {
+            return $policy;
+        }
+        $model = $this->ReadAttributeString('Model');
+        return DeviceCompatibility::HasReadOnlyFields($model)
+            ? ['model' => $model, 'fields' => [], 'scope' => ['ieee' => $this->GetConfiguredIEEE()]]
+            : [];
+    }
+
     /** Keine Sperre während des Geräteabrufs oder beim Warten auf eine MQTT-Antwort. */
     protected function WithCompatibilityLock(\Closure $operation): mixed
     {

@@ -1,4 +1,8 @@
-# Gerätekompatibilität – Regressionstests aus Arbeitspaket 9
+# Gerätekompatibilität – Regressionstests aus den Arbeitspaketen 9 und 11
+
+[ConverterCompatibilityCases.php](ConverterCompatibilityCases.php) ergänzt die bestehende Testklasse ab Build 2759. Der MQTT-Client zeichnet Befehle auf. Das Testgerät protokolliert reguläre und direkte Wertzuweisungen getrennt, weil Helligkeit und Spannung den direkten Weg verwenden. Für die automatisierten Nachweise und die Grenzen der Simulation siehe [Verification](../docs/VERIFICATION.md).
+
+## Arbeitspaket 9
 
 [DeviceCompatibilityTest.php](DeviceCompatibilityTest.php) prüft den Gerätevertrag aus Teilpaket 9.6. Grundlage ist Modul 7.0, Build 2746, Commit `eed5796`. Die Tests prüfen die erwarteten Ergebnisse nach einer Korrektur. Alle Fälle werden im normalen PHPUnit-Lauf entdeckt. Es gibt keine erwarteten Ausnahmen für einen fehlerhaften Modulstand.
 

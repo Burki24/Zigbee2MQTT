@@ -2,6 +2,29 @@
 
 Stand **20.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
 
+## Weitere Geräte und Ereignisse
+
+**Arbeitspaket 11 · 20.12.2026 · Modul 7.0 Build 2759**
+
+Ausgangsstand `e542f7c`. Der Vergleich umfasst [Converter 26.144.0](https://github.com/Koenkk/zigbee-herdsman-converters/releases/tag/v26.144.0), die übernommenen Änderungen und separat die offenen Vorschläge des [Arbeitsplans](WORK_PLAN.md). [21 neue Regressionstests](../tests/ConverterCompatibilityCases.php) verwenden synthetische Expose-Ausschnitte und MQTT-Nachrichten. Sie prüfen den Modulablauf einschließlich der Befehle am Testclient. Sie simulieren weder die Funkstrecke noch die physische Gerätefunktion.
+
+| Bereich | Ergebnis |
+|---|---|
+| Heiman S1-TL | Vor der Korrektur verdeckte ein negatives Rauchbit den Voralarm. Die Sicherheitskachel wertet `prealarm`, `alarmed` und `critical_alarm` getrennt aus. Eine unbekannte Stufe warnt. Ein noch aktiver Rauchalarm bleibt beim Rücksetzen der Stufe sichtbar. |
+| Heatzy Micro Duo | Der Skriptweg konnte trotz fehlender Standardaktion eine Schutzschwelle senden. Die Befehlsprüfung sperrt die geschützten Mess- und Alarmfelder auch in gemischten Aufträgen vor der MQTT-Veröffentlichung. Ein erneuter Alarm bleibt ein eigenes Ereignis. Abkühlung setzt `last_alarm` nicht zurück. |
+| IMOU ZD1-EN und ZD2-EN | Der offene Vorschlag entspricht dem getesteten Kontaktmodell. [Migrationsfälle](../tests/ImouCompatibilityCases.php) prüfen die alte Alarmrichtung, unabhängige Alarme und den Rückwechsel. Keine zweite Invertierung. |
+| Third Reality 3RSP02028BZ | Mit neuen Exposes gelangen die sechs Messgrößen in GET. Der Energie-Reset fällt aus GET heraus. Vorhandene Variablen bleiben erhalten. |
+| Oz Smart Things | Die sechs NoMeter-Varianten adressieren die Relais mit `state_lN`. LED-Farbe und Helligkeit je Kanal sowie die Hintergrundbeleuchtung werden getrennt gesendet. Die Kodierung von DP 107 bleibt beim Converter. |
+| Aqara KD-R01D und Lutron Z3-1BRL | Identische Tastendrücke und Drehereignisse werden mehrfach übernommen. Der Lutron-Helligkeitswert verwendet den direkten Schreibweg. Die Gestenauswertung und die Antwort auf die Zigbee-Leseanforderung bleiben beim Converter. |
+| Moes ZM9LT1 | Die Kennung ist im Entwicklungszweig ergänzt und fehlt in [26.144.0](https://github.com/Koenkk/zigbee-herdsman-converters/blob/v26.144.0/src/devices/tuya.ts). Der getestete Vertrag des TS0011-Schaltmoduls trennt `countdown` und `state`. Kein lokales Umschalten bei null Sekunden. |
+| Legrand 067646 und 067776A | Offene Vorschläge simuliert. Die verkürzte Aktionsliste erzeugt keine Ersatzmeldung. Bei der Rollladensteuerung ändert ein Positionswert allein den Bewegungsstatus nicht. Ein gemeldetes `stopped` mit `moving=false` beendet ihn. |
+| AVATTO TS0601_thermostat_14 | Im simulierten Wechsel blieben zwei alte Aktionen aktiv und die neue Ventilaktion wurde freigeschaltet. Die korrigierte Migration erhält IDs und Werte, sperrt entfallene Modulaktionen und hält `state` auch nach erneuter Variablenanlage schreibgeschützt. Rückwechsel und weiterhin angebotene Heizmodi sind geprüft. |
+| Tuya TO-Q-SA1 | Eine reine Energiemeldung schreibt keinen der drei Momentanwerte. Enthält eine MQTT-Meldung erneut identische Messwerte, werden sie wie bisher aktualisiert. Der Symcon-Zeitpunkt belegt dann den Empfang, keine neue physische Messung. Kein Modul-Timer und kein Schreiben auf DP 109. |
+
+**Lokale Abschlussprüfung.** 1.162 PHP-Tests mit 14.278 Assertions, 85 JavaScript-Tests, PHP-Syntax, StylePHP, JSON und Dokumentationsprüfung bestanden. Die Testdaten enthalten keine privaten Gerätezuordnungen.
+
+**English.** Synthetic tests cover alarm levels, read-only telemetry, repeated action events, individual switch channels, countdowns and changes to thermostat controls. The five open converter proposals were evaluated separately. No live device commands were used for this package.
+
 ## Lichtgruppen, Szenen und Überblendzeiten
 
 **Arbeitspaket 10 · 20.12.2026 · Modul 7.0 Build 2758**
@@ -17,7 +40,9 @@ Ausgangsstand `d50b353`. [Plan und Kompatibilitätsregeln](WORK_PLAN.md). Die Te
 
 **Upstream-Beobachtung.** Bei [unbekannten Mitgliedern](https://github.com/Koenkk/zigbee2mqtt/pull/34064) bleibt die Vollständigkeit entscheidend. Ein geänderter [Gruppencache](https://github.com/Koenkk/zigbee2mqtt/pull/34070) kann die eingehenden Werte ändern. [Szenenkopien](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14202) betreffen den Converter. Keine dieser vorgeschlagenen Änderungen wird für die Modulkorrektur vorausgesetzt.
 
-**Praxisprüfung nach dem Update.** Zuerst Versionsstand, Mitglieder und Endpunkte mit dem gesicherten Ausgangsstand vergleichen. Nach der Aktualisierung der Gruppeninformationen die bisherigen Variablen-IDs, Werte und Wartungsvorschläge bei regulären Meldungen abgleichen. Für einen aktiven Versuch nur eindeutig zugeordnete Testleuchten verwenden. Zuvor alle betroffenen Gruppen, Automationen und Ausgangswerte erfassen und einen freien Szenenplatz bestätigen. Bei Fremdschaltungen oder unklaren Antworten stoppen und den Istzustand neu prüfen. Nur eigene Teständerungen zurücknehmen, die Testszene entfernen und abschließend die ursprünglichen Einstellungen und Mitgliedschaften vergleichen.
+**Praxisprüfung nach dem Update.** Build 2758 und Extension 6.16 wurden vorab bestätigt. Nach jeweils einem freigegebenen Abruf für die noch ausstehenden Gruppen meldeten alle Instanzen vollständige Lichtfähigkeiten. Vorhandene Variablen behielten ihre IDs, Werte und Aktionen. Zusätzliche Exposes führten zu neuen Variablen. Keine überzähligen Lichtwerte im geprüften Gruppenspeicher. Keine Schaltbefehle oder Änderungen an Szenen und Mitgliedschaften.
+
+**Optionaler aktiver Versuch.** Für einen aktiven Versuch nur eindeutig zugeordnete Testleuchten verwenden. Zuvor alle betroffenen Gruppen, Automationen und Ausgangswerte erfassen und einen freien Szenenplatz bestätigen. Bei Fremdschaltungen oder unklaren Antworten stoppen und den Istzustand neu prüfen. Nur eigene Teständerungen zurücknehmen, die Testszene entfernen und abschließend die ursprünglichen Einstellungen und Mitgliedschaften vergleichen.
 
 **English.** Local tests cover complete and partial group definitions, changes in endpoint support, retained reports, repeated scene recalls, direct commands and transition validation. The read-only inventory used the previous extension. New firmware or extension deployment and physical scene tests were outside this check.
 
