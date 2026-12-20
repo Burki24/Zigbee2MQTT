@@ -125,8 +125,9 @@
         .switch-list {
             position: absolute;
             left: 28px;
-            right: 126px;
+            right: 106px;
             top: 64px;
+            container-type: inline-size;
             bottom: 16px;
             display: grid;
             grid-auto-rows: max-content;
@@ -158,6 +159,16 @@
         .switch-row.global {
             grid-template-columns: minmax(0, 1fr) repeat(2, minmax(44px, auto));
             gap: 6px;
+        }
+
+        @container (max-width: 175px) {
+            .switch-row.global {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+
+            .switch-row.global .switch-state-label {
+                grid-column: 1 / -1;
+            }
         }
 
         .switch-command {
@@ -447,7 +458,7 @@
 
             .switch-list {
                 left: 18px;
-                right: 104px;
+                right: 78px;
                 top: 56px;
                 bottom: 12px;
                 gap: 6px;
@@ -489,6 +500,25 @@
 
             .row {
                 min-height: 34px;
+            }
+        }
+
+        @media (max-width: 230px) {
+            .switch-list {
+                left: 8px;
+                right: 62px;
+            }
+
+            .power-view .nav-button.right {
+                right: 10px;
+            }
+
+            .switch-row {
+                gap: 4px;
+            }
+
+            .switch-state-label {
+                font-size: var(--z2m-font-small);
             }
         }
     </style>

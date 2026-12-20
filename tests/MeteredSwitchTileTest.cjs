@@ -85,6 +85,12 @@ test("incoming reports preserve the current channel list position", () => {
     assert.deepEqual(actions, []);
 });
 
+test("narrow channel lists give the global label its own row beside measurement navigation", () => {
+    assert.match(html, /\.switch-list\s*\{[^}]*container-type:\s*inline-size/);
+    assert.match(html, /@container\s*\(max-width:[^)]+\)\s*\{\s*\.switch-row\.global\s*\{[^}]*repeat\(2,/);
+    assert.match(html, /\.switch-row\.global \.switch-state-label\s*\{[^}]*grid-column:\s*1 \/ -1/);
+});
+
 test("short tiles keep overflowing channel rows reachable from both ends", () => {
     const css = html.match(/\.switch-list\s*\{([^}]+)\}/)[1];
     assert.match(css, /overflow-y:\s*auto/);
