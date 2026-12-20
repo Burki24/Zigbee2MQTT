@@ -49,11 +49,24 @@ Im untersuchten Bridge-Bestand waren für das Ziel keine direkten Bindungen oder
 | 380 × 332 | Gesamtbefehle und drei Kanäle gleichzeitig sichtbar. |
 | 292 × 192 | Zwölf Einzelkanäle, Scrollweg 380 Pixel und zurück. |
 
-Der bereits bei leeren Frames beobachtete `MutationObserver`-Fehler trat erneut auf. Beim Laden, Aktualisieren und Scrollen löste die Kachel keine Aktion aus. Die Korrektur nach Build 2753 wurde ausschließlich lokal geprüft.
+Der bereits bei leeren Frames beobachtete `MutationObserver`-Fehler trat erneut auf. Beim Laden, Aktualisieren und Scrollen löste die Kachel keine Aktion aus.
+
+**9.11i · Nachprüfung auf dem Produktivsystem mit Build 2755.** Der Symcon-Kernel und die installierte `library.json` meldeten Modul 7.0 Build 2755. Die Modulverwaltung bestätigte [Commit `2f0d5b9d`](https://github.com/Burki24/Zigbee2MQTT/commit/2f0d5b9dd370e6c6562c4508d41130903389a6d3) auf `Symcon-9.1_MQTT5`. Die installierte Kachelvorlage stimmte mit diesem Stand überein. Symcon 10.0, Zigbee2MQTT 2.14.4-dev und Converter 26.144.0 blieben unverändert. Die zugehörige Bridge meldete Extension 6.15 als geladen und aktuell.
+
+Die statische MCP-Vorschau der drei nativen Schalterkacheln zeigte in jedem Format alle neun Kanalzustände korrekt. Die Werte und Änderungszeitpunkte blieben unmittelbar vor und nach dem Erzeugen der jeweiligen Vorschau gleich. Die beiden Gesamttasten hatten keine Zustandsvorauswahl. Alle Beschriftungen waren nach dem Laden lesbar, auch neben der Messwertnavigation.
+
+| Kachelgröße mit Kopfzeile | Ergebnis bei allen drei Schaltern |
+|---|---|
+| 192 × 192 Pixel | Bei 192 × 164 Pixeln Nutzfläche wuchs die Listenhöhe von 96 auf 110 Pixel. Die L1-Taste war vollständig sichtbar und hatte unten acht Pixel Platz. Das Mausrad erreichte L3 und den Listenanfang (0 → 79 → 0 Pixel). |
+| 292 × 192 Pixel | Beide Gesamttasten und L1 vollständig sichtbar. Scrollweg 0 → 72 → 0 Pixel. |
+| 292 × 292 Pixel, dunkle Ansicht | Gesamtbefehle und alle drei Kanäle gleichzeitig sichtbar. |
+| 380 × 360 Pixel | Gesamtbefehle und alle drei Kanäle gleichzeitig sichtbar. |
+
+Der Anschnitt aus Build 2753 ist behoben. Die gemeinsame Vorschau protokollierte erneut einen `MutationObserver.observe`-Fehler. Bei der direkten HTML-Einzelansicht mit Messwertnavigation trat er nicht auf. Die Ursache bleibt offen. Darstellung und Scrollen funktionierten. Die statische Vorschau belegt den Anfangszustand. Live-Pushs und die physische Schaltwirkung wurden nicht geprüft. Es gab keine Schaltbefehle oder Konfigurationsänderungen.
 
 ### 9.12 · Abschluss von Arbeitspaket 9 · 20.12.2026
 
-Entwicklung und vereinbarte lesende Prüfung sind abgeschlossen. 1.130 PHP-Tests mit 13.670 Assertions und 83 JavaScript-Tests bestanden. Die PHP-Suite enthält 149 Kompatibilitätsfälle einschließlich der 53 ursprünglichen Fehlerfälle und der fünf Zemismart-Fälle. Die 14 Strukturtests sind ebenfalls enthalten. Der PHP-Stilcheck fand in 95 Dateien keine Abweichung. JSON-Prüfung und Dokumentationsabgleich bestanden. Für die übrigen Gerätefamilien gelten die simulierten Nachweise. Ein Yale-Schloss stand für eine Hardwareprüfung nicht zur Verfügung.
+Arbeitspaket 9 ist einschließlich der lesenden Kachelprüfung auf Build 2755 im vereinbarten Umfang abgeschlossen. Der Schreibtest 9.11h.3–5 bleibt zurückgestellt. Bei der lokalen Abschlussprüfung bestanden alle 1.130 PHP-Tests mit 13.670 Assertions und 83 JavaScript-Tests. Die PHP-Suite enthält 149 Kompatibilitätsfälle einschließlich der 53 ursprünglichen Fehlerfälle und der fünf Zemismart-Fälle. Die 14 Strukturtests sind ebenfalls enthalten. Der PHP-Stilcheck fand in 95 Dateien keine Abweichung. JSON-Prüfung und Dokumentationsabgleich bestanden. Für die übrigen Gerätefamilien gelten die simulierten Nachweise. Ein Yale-Schloss stand für eine Hardwareprüfung nicht zur Verfügung.
 
 ### Vorgehen bei einer späteren ergänzenden Praxisprüfung
 
@@ -62,7 +75,7 @@ Entwicklung und vereinbarte lesende Prüfung sind abgeschlossen. 1.130 PHP-Tests
 3. Ohne Auslösen einer Aktion regulär eingehende Meldungen, Aktualisierung und Änderung getrennt beobachten. In der nativen Konsole Status, Warnungen und Detailansicht einschließlich Scrollgrenzen prüfen. Keine Bestätigung der Freigabe oder Richtungswahl. Bei Abweichungen die betroffenen Automationen vor jeder Umstellung einzeln prüfen.
 4. Eine spätere aktive Probe benötigt eine eigene Freigabe pro Gerät und Wirkung. Vor einem Rückwechsel Skripte und Zuordnungen sichern, nach dem Wechsel die aktuelle Definition prüfen und erst dann betroffene Automationen wieder zulassen.
 
-**English summary.** All 149 compatibility cases passed, including the original 53 failures and five Zemismart cases. See the [migration guide](../Device/README.en.md) for action approvals, event semantics and rollback. The static preview on build 2753 matched all nine channel values across three switches. Local browser tests verified the subsequent L1 layout fix. The physical wiring remains unknown. The deferred data point 13 write test leaves relay behaviour and device feedback unverified.
+**English summary.** All 149 compatibility cases passed, including the original 53 failures and five Zemismart cases. See the [migration guide](../Device/README.en.md) for action approvals, event semantics and rollback. On build 2755 the static preview matched all nine channel values across three switches in four sizes. At 192 × 192 pixels the L1 button now clears the bottom edge by eight pixels. Scrolling reached L3 and returned to the top. The shared preview logged a MutationObserver error that did not recur in the direct single-tile view. Live push updates were outside this check. The physical wiring remains unknown. The deferred data point 13 write test leaves relay behaviour and device feedback unverified.
 
 ## MQTT-Befehle und Empfängerzuordnung
 
