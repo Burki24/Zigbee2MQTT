@@ -4,7 +4,13 @@ Stand **20.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
 
 ## MQTT-Befehle und Empfängerzuordnung
 
-**Arbeitspaket 8 · Praxisprüfung 8.8 · 20.12.2026**
+**Arbeitspaket 8 abgeschlossen · Work package 8 completed** · 20.12.2026
+
+### Abschlussbewertung
+
+Die Teilpakete 8.1 bis 8.8 sind abgeschlossen. Die Namensprüfung, die Empfängerzuordnung, die Behandlung von Teilfehlern und Zeitüberschreitungen sowie die Verarbeitung überlappender Zustandsmeldungen sind durch Regressionstests abgesichert. Aus der Praxisprüfung ist kein Korrekturauftrag offen.
+
+Der Praxisnachweis bezieht sich auf Build 2742. Bis einschließlich Build 2744 (`959d9a3`) änderten sich nur dieser Nachweis und die Versionsmetadaten. Die unten aufgeführten Messgrenzen bleiben bestehen. Die gezielte Prüfung eines unterbrochenen Netzwerkscans bei einem Adapterausfall gehört zu Arbeitspaket 11.
 
 ### Geprüfter Stand
 
@@ -25,6 +31,8 @@ Die lokale Regression auf diesem Stand umfasste 981 erfolgreiche PHP-Tests mit 1
 Die Beschreibungen der [Bridge](../Bridge/README.md#mqtt-bestätigungen-und-zeitlimits), der [Geräteanfragen](../Device/README.md#bestätigte-gerätebefehle) und der [Netzwerkkarte](../NetworkMap/README.md#skriptfunktionen) stimmen mit den geprüften Abläufen überein. Ein bestätigter Geräteauftrag und die Zustandsmeldung bleiben getrennte Nachweise. Bei älteren Bridge- oder Extension-Antworten ohne ID bleibt nach Ablauf der Schutzfrist eine Verwechslung mit einer späteren Anfrage möglich.
 
 ### Work package 8 in English
+
+Work package 8 is complete. The production check left no outstanding fixes. Changes through build 2744 were limited to verification notes and version metadata. Testing an interrupted network scan during an adapter outage is part of work package 11.
 
 The production check covered two MQTT 5 networks running build 2742 and extension 6.14. Configured recipients matched the cached inventories. Repeated reports updated timestamps without changing values or custom action assignments. One Bridge health check succeeded. Two [device reads](../Device/README.en.md#confirmed-device-commands) and two explicit writes returned `ok`. Separate state reports confirmed that the test light returned to its original off state.
 
