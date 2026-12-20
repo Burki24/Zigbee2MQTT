@@ -35,11 +35,18 @@ trait MeteredSwitchTileHelper
     protected function HandleMeteredSwitchTileAction(string $ident, mixed $value): bool
     {
         switch ($ident) {
+            case 'MeteredSwitchTile.SetGlobal':
+                if (\in_array($value, ['ON', 'OFF'], true) && $this->GlobalSwitchWritable() === true) {
+                    $this->RequestAction('state', $value);
+                }
+                return true;
+
             case 'MeteredSwitchTile.Toggle':
                 $switchIdents = $this->GetMeteredSwitchTileSwitchIdents();
                 $request = $this->DecodeMeteredSwitchTileRequest($value);
-                $stateIdent = (string) ($request['ident'] ?? ($switchIdents[0] ?? 'state'));
-                if (!\in_array($stateIdent, $switchIdents, true)) {
+                $stateIdent = $request['ident'] ?? ($switchIdents[0] ?? 'state');
+                if (!\in_array($stateIdent, $switchIdents, true)
+                    || (($request['ident'] ?? 'state') === 'state' && $this->GlobalSwitchWritable() !== null)) {
                     return true;
                 }
 
@@ -107,6 +114,18 @@ trait MeteredSwitchTileHelper
                 continue;
             }
 
+            $globalWritable = $ident === 'state' ? $this->GlobalSwitchWritable() : null;
+            if ($globalWritable !== null) {
+                $switches[$ident] = [
+                    'available' => true,
+                    'label'     => $this->Translate('Global'),
+                    'value'     => null,
+                    'commands'  => ['ON' => $this->Translate('On'), 'OFF' => $this->Translate('Off')],
+                    'writable'  => $globalWritable
+                ];
+                continue;
+            }
+
             $rawValue = GetValue($variableID);
             $switches[$ident] = [
                 'available' => true,
@@ -159,6 +178,32 @@ trait MeteredSwitchTileHelper
             $this->GetMeteredSwitchTileSwitchIdents(),
             $this->GetMeteredSwitchTileMeasurementIdents()
         )));
+    }
+
+    /**
+     * DP 13 ist kein aus den Kanälen berechneter Zustand. Nur explizite Befehle
+     * zulassen. null kennzeichnet Schalter mit der bisherigen Umschaltfunktion.
+     */
+    private function GlobalSwitchWritable(): ?bool
+    {
+        if (!$this instanceof \Zigbee2MQTTDevice) {
+            return null;
+        }
+        $policy = $this->DevicePolicy();
+        if (($policy['model'] ?? '') !== 'ZMS-206EU-3') {
+            return null;
+        }
+
+        $field = $policy['fields']['state'] ?? [];
+        $id = $this->GetObjectIDByIdent('state');
+        if (!$id || !IPS_VariableExists($id) || !empty($policy['blocked']) || !empty($policy['retired']['state'])
+            || !(($field['access'] ?? 0) & 2) || ($field['endpoint'] ?? null) !== ''
+            || \array_slice($field['tokens'] ?? [], 0, 2) !== ['ON', 'OFF']) {
+            return false;
+        }
+        $variable = IPS_GetVariable($id);
+        return $variable['VariableType'] === VARIABLETYPE_BOOLEAN
+            && $variable['VariableAction'] === $this->InstanceID && !$variable['VariableCustomAction'];
     }
 
     /**

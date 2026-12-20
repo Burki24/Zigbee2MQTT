@@ -2,6 +2,9 @@
     "translations": {
         "de": {
             "Zigbee2MQTT Device": "Zigbee2MQTT Gerät",
+            "Global": "Gesamt",
+            "On": "Ein",
+            "Off": "Aus",
             "Historical or unverified": "Historisch oder ungeprüft",
             "Check write access": "Schreibzugriff prüfen",
             "Lock actions": "Schlossaktionen",

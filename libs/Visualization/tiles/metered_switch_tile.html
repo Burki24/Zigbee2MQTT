@@ -29,7 +29,6 @@
             position: relative;
             width: 100%;
             height: 100%;
-            min-height: 240px;
             overflow: hidden;
         }
 
@@ -130,9 +129,13 @@
             top: 64px;
             bottom: 16px;
             display: grid;
-            align-content: center;
+            grid-auto-rows: max-content;
+            align-content: safe center;
             gap: 9px;
-            overflow: hidden;
+            overflow-x: hidden;
+            overflow-y: auto;
+            scrollbar-width: thin;
+            padding: 3px;
         }
 
         .switch-list.hidden {
@@ -150,6 +153,35 @@
             width: 100%;
             min-height: 42px;
             gap: 12px;
+        }
+
+        .switch-row.global {
+            grid-template-columns: minmax(0, 1fr) repeat(2, minmax(44px, auto));
+            gap: 6px;
+        }
+
+        .switch-command {
+            min-height: 36px;
+            padding: 4px 8px;
+            border: 1px solid var(--muted);
+            border-radius: 8px;
+            color: inherit;
+            background: var(--chip);
+            cursor: pointer;
+        }
+
+        .switch-command:disabled {
+            opacity: 0.55;
+            cursor: default;
+        }
+
+        .switch-command:enabled:hover {
+            background: var(--line);
+        }
+
+        .switch-row button:focus-visible {
+            outline: 2px solid currentColor;
+            outline-offset: 1px;
         }
 
         .switch-toggle {
@@ -302,6 +334,11 @@
             width: 20px;
             height: 20px;
         }
+        .chart-view {
+            overflow-y: auto;
+            scrollbar-width: thin;
+        }
+
         .chart-shell {
             position: absolute;
             left: 18px;
@@ -309,9 +346,9 @@
             top: 92px;
             bottom: 18px;
             display: grid;
-            grid-template-rows: auto auto auto minmax(0, 1fr);
+            grid-template-rows: auto auto auto minmax(120px, 1fr);
             gap: 10px;
-            min-height: 0;
+            min-height: 230px;
         }
 
         .chart-title {
@@ -736,7 +773,7 @@
 
         function renderSwitches() {
             const switches = getSwitchEntries();
-            const useSwitchList = switches.length > 1;
+            const useSwitchList = switches.length > 1 || !!switches[0]?.[1].commands;
             primarySwitchIdent = switches[0]?.[0] || "state";
 
             powerWrap.classList.toggle("hidden", useSwitchList);
@@ -749,22 +786,41 @@
                 return;
             }
 
+            const previousScroll = switchList.scrollTop;
             switchList.replaceChildren();
             for (const [ident, item] of switches) {
                 const row = document.createElement("div");
                 row.className = "switch-row";
                 row.innerHTML = `<span class="switch-state-label">${escapeHtml(item.label || ident)}</span>`;
 
+                if (ident === "state" && item.commands) {
+                    row.className += " global";
+                    for (const [command, label] of Object.entries(item.commands)) {
+                        const button = document.createElement("button");
+                        button.className = "switch-command";
+                        button.type = "button";
+                        button.textContent = label;
+                        button.disabled = !item.writable;
+                        button.setAttribute("aria-label", `${item.label} ${label}`);
+                        button.addEventListener("click", () => requestAction("MeteredSwitchTile.SetGlobal", command));
+                        row.appendChild(button);
+                    }
+                    switchList.appendChild(row);
+                    continue;
+                }
+
                 const button = document.createElement("button");
                 button.className = `switch-toggle${item.value ? " on" : ""}`;
                 button.type = "button";
                 button.title = item.label || ident;
                 button.setAttribute("aria-label", item.label || ident);
+                button.setAttribute("aria-pressed", String(!!item.value));
                 button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${powerIconPath()}</svg>`;
                 button.addEventListener("click", () => requestSwitchToggle(ident));
                 row.appendChild(button);
                 switchList.appendChild(row);
             }
+            switchList.scrollTop = previousScroll;
         }
 
         function getSwitchEntries() {
@@ -838,6 +894,9 @@
         function renderArchive() {
             const archive = data.archive || {};
             const ident = archive.ident || activeArchiveIdent;
+            if (typeof ident !== "string" || !ident) {
+                return;
+            }
             const range = archive.range || activeArchiveRange;
             activeArchiveRange = range || "day";
 

@@ -44,6 +44,11 @@ final class CompatibilityDevice extends Zigbee2MQTTDevice
         $this->RegisterReference($variableID);
     }
 
+    public function switches(): array
+    {
+        return $this->BuildMeteredSwitchTileData()['switches'];
+    }
+
     public function primary(): array
     {
         return $this->BuildSecurityTileData()['primary'];
@@ -522,6 +527,101 @@ final class DeviceCompatibilityTest extends TestCase
         }
         $this->assertSame([], $accepted);
         $this->assertSilent();
+    }
+
+    #[Group('ap9-zemismart')]
+    public function testZemismartReportsKeepGlobalAndIndividualEventsIndependent(): void
+    {
+        $this->installSwitch('ZMS-206EU-3', 3);
+        $global = $this->variable('state');
+        $this->receive(['state' => 'ON']);
+        $this->receive(['state' => 'ON'], true);
+        $this->assertSame(['state', 'state'], $this->device->writes);
+        $this->device->writes = [];
+        foreach (['OFF', 'ON'] as $token) {
+            $this->receive(['state_l1' => $token, 'state_l2' => $token, 'state_l3' => $token]);
+            $this->assertTrue(GetValue($global));
+        }
+        $this->receive(['state_l1' => 'OFF']);
+        $this->assertNotContains('state', $this->device->writes);
+        $this->device->writes = [];
+        $this->receive(['state' => 'OFF']);
+        $this->assertSame(['state'], $this->device->writes);
+        $this->assertTrue(GetValue($this->variable('state_l2')));
+        $this->assertFalse(GetValue($global));
+        $this->assertSame($global, $this->variable('state'));
+        $this->assertSilent();
+    }
+
+    #[Group('ap9-zemismart')]
+    public function testZemismartTileNeverInvertsCachedGlobalState(): void
+    {
+        $this->installSwitch('ZMS-206EU-3', 3);
+        $this->receive(['state' => 'ON', 'state_l2' => 'OFF'], true);
+        foreach (['{"ident":"state"}', '{}', 'invalid'] as $request) {
+            $this->device->RequestAction('MeteredSwitchTile.Toggle', $request);
+            $this->assertSilent();
+        }
+        $switches = $this->device->switches();
+        $this->assertNull($switches['state']['value']);
+        $this->assertSame(['ON', 'OFF'], array_keys($switches['state']['commands']));
+        $this->assertFalse($switches['state_l2']['value']);
+        $this->device->RequestAction('MeteredSwitchTile.Toggle', '{"ident":"state_l2"}');
+        $this->assertPublish(['state_l2' => 'ON']);
+    }
+
+    #[Group('ap9-zemismart')]
+    public function testZemismartTileRequiresExplicitGlobalDirectionAndCurrentAccess(): void
+    {
+        $this->installSwitch('ZMS-206EU-3', 3);
+        foreach (['TOGGLE', 'false', true, 1, null, '{"state_l1":"ON"}'] as $invalid) {
+            $this->device->RequestAction('MeteredSwitchTile.SetGlobal', $invalid);
+            $this->assertSilent();
+        }
+        foreach (['OFF', 'ON'] as $token) {
+            $this->device->RequestAction('MeteredSwitchTile.SetGlobal', $token);
+            $this->assertPublish(['state' => $token]);
+        }
+        $this->device->RequestAction('state', true);
+        $this->assertPublish(['state' => 'ON']);
+        $this->assertTrue($this->device->WriteValueBoolean('state', false));
+        $this->assertPublish(['state' => 'OFF']);
+        $this->assertSame([], $this->device->writes);
+        $exposes = $this->device->definition['exposes'];
+        $exposes[0]['features'][0]['access'] = 1;
+        $this->refresh($exposes);
+        $this->device->RequestAction('MeteredSwitchTile.SetGlobal', 'ON');
+        $this->assertFalse($this->device->switches()['state']['writable']);
+        $this->assertSilent();
+    }
+
+    #[Group('ap9-zemismart')]
+    public function testZemismartGlobalCommandRespectsCustomActionAndMissingDefinition(): void
+    {
+        $this->installSwitch('ZMS-206EU-3', 3);
+        $global = $this->variable('state');
+        $script = IPS_CreateScript(0);
+        IPS_SetVariableCustomAction($global, $script);
+        $this->assertFalse($this->device->switches()['state']['writable']);
+        $this->device->RequestAction('MeteredSwitchTile.SetGlobal', 'ON');
+        $this->assertSame($script, IPS_GetVariable($global)['VariableCustomAction']);
+        IPS_SetVariableCustomAction($global, 0);
+        $this->device->replaceCompatibilityRecord('');
+        $this->device->RequestAction('MeteredSwitchTile.SetGlobal', 'OFF');
+        $this->device->RequestAction('MeteredSwitchTile.Toggle', '{"ident":"state"}');
+        $this->assertFalse($this->device->switches()['state']['writable']);
+        $this->assertSilent();
+    }
+
+    #[Group('ap9-zemismart')]
+    public function testZemismartGlobalCommandCannotAddressAnotherSwitch(): void
+    {
+        $this->install('S60ZBTPF', self::plug(false));
+        $this->device->RequestAction('MeteredSwitchTile.SetGlobal', 'ON');
+        $this->assertSilent();
+        $this->assertArrayNotHasKey('commands', $this->device->switches()['state']);
+        $this->device->RequestAction('MeteredSwitchTile.Toggle', '{}');
+        $this->assertPublish(['state' => 'ON']);
     }
 
     public static function unsafeSwitchCommands(): iterable

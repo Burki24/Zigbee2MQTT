@@ -86,6 +86,8 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## Fixes
 
+- Beim Zemismart ZMS-206EU-3 sendet die Kachel für „Gesamt“ ausdrücklich „Ein“ oder „Aus“. Ein alter Gesamtwert bestimmt die Schaltrichtung nicht mehr. Die Schalterkachel startet auch ohne ausgewählten Archivwert fehlerfrei. Lange Kanallisten und der Verlauf sind in kleinen Kacheln scrollbar.
+
 - Bei vorhandenen Yale-Schlössern ZYA-C4-MOD-S lässt sich der typisierte Schaltweg nach Prüfung der Automationen einmalig freigeben. Die Sicherheitskachel warnt vor widersprüchlichen Meldungen. Bei unklarer Sunricher-Kindersicherung ist die bisherige Boolean-Richtung auswählbar.
 - Die Extensions 6.15 für Zigbee2MQTT 2.x und 6.11 für 1.x liefern vorhandene Firmwareangaben für die SONOFF-Prüfung. Bei Moes bleiben entfallene Zeitpläne geschützt. Die betroffenen TS0601- und ZMS-Kanäle lehnen unsichere TOGGLE-Befehle ab.
 - Die IMOU-Sicherheitskachel unterscheidet fehlende Meldungen, Sabotage und aktive Kontaktquellen. Nach bestätigter Umstellung eines ZD1-EN wird die bisherige Alarm-ID weitergeführt. Lange Warntexte und die Detailliste sind auch auf kleinen Kacheln lesbar.

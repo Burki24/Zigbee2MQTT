@@ -50,6 +50,15 @@ phpunit -c tests/phpunit.xml --do-not-cache-result --group device-compatibility 
 
 Der simulierte Formularablauf prüft die einmalige Auswahl beider Sunricher-Richtungen und die Yale-Freigabe bis zum abgefangenen Versand. Ein falscher Endpunkt, eine andere IEEE-Adresse, eine ersetzte Variable und eine veraltete Bestätigung dürfen keine Entriegelung bewirken. Die Yale-Kachel trennt einzelne Meldungen, Retain, Sabotage, Blockaden und konsistente Zustandspaare. Der Test für die sieben zusätzlichen Aktionen folgt dem [Yale-Converter](https://github.com/Koenkk/zigbee-herdsman-converters/blob/v26.144.0/src/devices/yale.ts#L352-L398). Die generische TOGGLE-Angabe ist für die betroffenen [Legacy-Schalter](https://github.com/Koenkk/zigbee-herdsman-converters/blob/v26.144.0/src/lib/legacy.ts#L5113-L5123) und [modernen Datenpunkte](https://github.com/Koenkk/zigbee-herdsman-converters/blob/v26.144.0/src/lib/tuya.ts#L1627) kein Nachweis der Unterstützung.
 
+## Zemismart ZMS-206EU-3 in 9.11
+
+Die fünf Fälle der Gruppe `ap9-zemismart` ergänzen die 144 Fälle aus 9.10. Sie prüfen getrennte Kanal- und Gesamtmeldungen, identische und gespeicherte Werte, alte Kachelaufrufe, beide Befehlsrichtungen, fehlende Berechtigungen, eigene Aktionen und andere Geräte. [MeteredSwitchTileTest.cjs](MeteredSwitchTileTest.cjs) führt das eingebettete Skript mit einem simulierten DOM aus. Die Scrollregeln werden zusätzlich im Browser geprüft.
+
+```sh
+phpunit -c tests/phpunit.xml --do-not-cache-result --group ap9-zemismart tests/DeviceCompatibilityTest.php
+node --test tests/MeteredSwitchTileTest.cjs
+```
+
 ## Nachweisgrenzen und ergänzende Tests
 
 - Die Instanz läuft mit Symcon-Stubs, synthetischen Gerätebeschreibungen und dem vorhandenen [MQTT-5-Testclient](fixtures/DiscoveryMqtt5Client/module.php). Er zeichnet klassische Nachrichten, Proben und bestätigte Anfragen auf. Auch ein einziger unerlaubter Versand verletzt die Sperre. Ein simuliertes `ok` prüft die Transaktionszuordnung und bestätigt keine physische Schaltung.
