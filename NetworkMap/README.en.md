@@ -99,18 +99,65 @@ The graph uses locally bundled [Cytoscape.js](https://js.cytoscape.org/) under t
 
 The stored RAW analysis can be exported locally as JSON, Graphviz DOT or PlantUML without an additional scan. Export files are timestamped and written under `user/IPSZigbee2MQTT/networkmaps` on the Symcon server, avoiding the limited script output/download buffer for large networks. JSON is useful for analysis; DOT and PlantUML can be rendered in external tools.
 
+The three files share one snapshot and a timestamp with a random suffix. Use the complete common filename stem to identify a set. Scripts that construct a filename from the time alone need to take the suffix into account. The JSON file appears last. If a write fails, the module removes files from that attempt. Existing exports remain in place.
+
+**Choosing an export method**
+
+- For small maps, use the direct JSON result. Check for an empty string before decoding. A map with no stored data returns `[]`.
+- For large maps in a local script, use `Z2M_CreateNetworkMapRawFile`. It returns an absolute JSON file path under `IPSZigbee2MQTT/networkmaps` in the Symcon data directory, outside the web server's `user` folder. Read the file locally and delete it when you no longer need it. Keep map files private because they contain device names, network addresses and links.
+- For remote access, use the block transfer below. It works without file system access on the server. No export starts a scan or sends MQTT commands.
+
 ## PHP functions
 
 | Signature | Behavior |
 | --- | --- |
 | `bool Z2M_StartNetworkScan(int $InstanceID, bool $IncludeRoutes)` | Starts an asynchronous RAW scan, optionally including routing tables. |
 | `bool Z2M_ResetNetworkScanStatus(int $InstanceID)` | Resets local scan status only. |
-| `string Z2M_ExportNetworkMapRaw(int $InstanceID)` | Returns the last stored RAW analysis as JSON. |
+| `string Z2M_ExportNetworkMapRaw(int $InstanceID)` | Returns the stored topology as JSON or an empty string with a notice if the output is too large. |
 | `string Z2M_ExportNetworkMapGraphviz(int $InstanceID)` | Generates DOT from the stored topology. |
 | `string Z2M_ExportNetworkMapPlantUML(int $InstanceID)` | Generates PlantUML from the stored topology. |
 | `string Z2M_CreateNetworkMapExportFiles(int $InstanceID)` | Writes the three export files; returns the directory path, or an empty string on failure. |
+| `string Z2M_CreateNetworkMapRawFile(int $InstanceID)` | Creates only the full JSON file. Returns its path or an empty string on failure. |
+| `array Z2M_BeginNetworkMapExport(int $InstanceID)` | Starts a temporary snapshot and returns metadata. |
+| `array Z2M_ReadNetworkMapExportChunk(int $InstanceID, string $ExportID, int $Index)` | Returns one block, numbered from zero. |
+| `bool Z2M_EndNetworkMapExport(int $InstanceID, string $ExportID)` | Deletes the temporary copy. Returns false if the ID is unknown, expired or cannot be released. |
 
 Use the Network Map instance ID. `Z2M_StartNetworkScan` returns `true` on local handoff to MQTT at `bridge/request/networkmap`. A scan or route refresh already in progress, lock acquisition failure or a detected send failure returns `false`. `Z2M_ResetNetworkScanStatus` returns `true` on local reset or `false` if it cannot acquire the lock. A scan already started in Zigbee2MQTT can continue. Exports use the stored topology.
+
+**Direct return limit.** The module keeps the existing formatting when it fits. If needed, it removes indentation and line breaks while preserving the data. The module reserves up to 4 KiB of the Symcon output limit. If compact JSON is still too large, the function issues a notice and returns `''`. For large maps use a file or blocks from the start. Printing the reassembled JSON from a script can exceed the same limit again.
+
+**Block transfer.** On success, `status` is `ok`. Start returns `export_id`, `size` in bytes, `chunk_size` up to 65,536 bytes, `chunks`, `encoding` (`base64`), `sha256` for the whole file and `expires_at` as a Unix timestamp. Read returns `index` and `data`. Decode each block separately before joining the bytes. Blocks may be reread. The timer removes expired copies automatically. Each instance allows four concurrent transfers. IDs expire after five minutes or a kernel restart. A new scan does not change an existing copy.
+
+A failed start or read returns a status such as `busy` (retry later), `output_limit` (use a file), `invalid_index` (check the block number), `not_found` (check instance and ID or start over) or `io_error` (check storage and permissions). Always release the ID after use. This example keeps the decoded bytes in memory. Large clients can instead write the bytes to a local file while calculating the checksum.
+
+```php
+$transfer = Z2M_BeginNetworkMapExport($InstanceID);
+if ($transfer['status'] !== 'ok') {
+    throw new RuntimeException($transfer['status']);
+}
+
+$id = $transfer['export_id'];
+try {
+    $json = '';
+    for ($i = 0; $i < $transfer['chunks']; ++$i) {
+        $part = Z2M_ReadNetworkMapExportChunk($InstanceID, $id, $i);
+        if ($part['status'] !== 'ok' || $part['index'] !== $i) {
+            throw new RuntimeException('Invalid export block');
+        }
+        $bytes = base64_decode($part['data'], true);
+        if ($bytes === false) {
+            throw new RuntimeException('Invalid Base64');
+        }
+        $json .= $bytes;
+    }
+    if (strlen($json) !== $transfer['size'] || hash('sha256', $json) !== $transfer['sha256']) {
+        throw new RuntimeException('Incomplete export');
+    }
+    $topology = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+} finally {
+    Z2M_EndNetworkMapExport($InstanceID, $id);
+}
+```
 
 **RAW scan replies.** During a scan, the instance checks the scan ID on `bridge/response/networkmap` under the current base topic as an integer or the same sequence of digits. The instance ignores retained replies even if the ID matches. The scan stays open and the stored topology remains intact. If `Retain` is absent, `false` or `0`, the instance processes the reply as before. Only `status = ok` with `data.type = raw` and usable `data.value` replaces the topology. Any other status ends the scan with an error. If no reply arrives, you can reset the local status.
 

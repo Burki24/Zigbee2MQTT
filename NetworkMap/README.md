@@ -147,18 +147,65 @@ Die Exporte starten keinen zusätzlichen Netzwerkscan. Wegen der Größe vollst�
 
 Die erzeugten Dateien enthalten einen Zeitstempel im Dateinamen. JSON eignet sich zur späteren technischen Analyse, Graphviz-DOT und PlantUML können in passenden externen Werkzeugen weiter visualisiert oder dokumentiert werden.
 
+Die drei Dateien verwenden denselben Datenstand und einen gemeinsamen Zeitstempel mit zufälligem Zusatz. Verwenden Sie für die Zuordnung den vollständigen gemeinsamen Dateinamen ohne Endung. Skripte, die den Dateinamen allein aus der Uhrzeit bilden, müssen den Zusatz berücksichtigen. Die JSON-Datei erscheint zuletzt. Bei einem Schreibfehler entfernt das Modul die Dateien dieses Versuchs. Frühere Exporte bleiben erhalten.
+
+**Den passenden Export wählen**
+
+- Für kleine Karten genügt der direkte JSON-Abruf. Prüfen Sie vor dem Dekodieren auf einen leeren String. Ohne gespeicherte Daten erhalten Sie `[]`.
+- Verwenden Sie für große Karten in einem lokalen Skript `Z2M_CreateNetworkMapRawFile`. Die Funktion liefert einen absoluten JSON-Dateipfad unter `IPSZigbee2MQTT/networkmaps` im Symcon-Datenverzeichnis außerhalb des Webserver-Ordners `user`. Lesen Sie die Datei lokal und löschen Sie sie nach Gebrauch. Schützen Sie die Dateien vor fremdem Zugriff, da sie Gerätenamen, Netzwerkadressen und Verbindungen enthalten.
+- Für externe Anwendungen eignet sich die unten beschriebene blockweise Übertragung. Sie benötigt keinen Zugriff auf das Dateisystem des Servers. Kein Export löst einen Scan oder MQTT-Befehl aus.
+
 ## Skriptfunktionen
 
 | Signatur | Beschreibung |
 |---|---|
 | `bool Z2M_StartNetworkScan(int $InstanceID, bool $IncludeRoutes)` | Startet eine asynchrone RAW-Netzwerkanalyse. Mit `IncludeRoutes = true` werden zusätzlich Routing-Tabellen abgefragt. |
 | `bool Z2M_ResetNetworkScanStatus(int $InstanceID)` | Setzt ausschließlich den lokalen Status einer vermeintlich hängen gebliebenen Analyse zurück. |
-| `string Z2M_ExportNetworkMapRaw(int $InstanceID)` | Gibt die zuletzt gespeicherte RAW-Topologie als JSON zurück. |
+| `string Z2M_ExportNetworkMapRaw(int $InstanceID)` | Liefert die gespeicherte Topologie als JSON oder bei Übergröße einen leeren String mit Hinweis. |
 | `string Z2M_ExportNetworkMapGraphviz(int $InstanceID)` | Erzeugt aus der gespeicherten Topologie eine Graphviz-DOT-Darstellung. |
 | `string Z2M_ExportNetworkMapPlantUML(int $InstanceID)` | Erzeugt aus der gespeicherten Topologie eine PlantUML-Darstellung. |
 | `string Z2M_CreateNetworkMapExportFiles(int $InstanceID)` | Speichert RAW-, Graphviz- und PlantUML-Dateien unter `user/IPSZigbee2MQTT/networkmaps`; Rückgabewert ist der Verzeichnispfad, bei einem Fehler eine leere Zeichenkette. |
+| `string Z2M_CreateNetworkMapRawFile(int $InstanceID)` | Erzeugt nur die vollständige JSON-Datei. Liefert den Pfad oder bei einem Fehler einen leeren String. |
+| `array Z2M_BeginNetworkMapExport(int $InstanceID)` | Erstellt eine temporäre Kopie und liefert ihre Metadaten. |
+| `array Z2M_ReadNetworkMapExportChunk(int $InstanceID, string $ExportID, int $Index)` | Liefert einen Block mit nullbasiertem Index. |
+| `bool Z2M_EndNetworkMapExport(int $InstanceID, string $ExportID)` | Löscht die temporäre Kopie. Liefert bei unbekannter, abgelaufener oder nicht freigebbarer Kennung `false`. |
 
 Verwenden Sie die Instanz-ID der Netzwerkkarte. `Z2M_StartNetworkScan` meldet mit `true` die Übergabe an MQTT auf `bridge/request/networkmap`. Ein laufender Scan, eine laufende Routenabfrage, eine belegte Sperre oder ein erkannter Sendefehler ergeben `false`. `Z2M_ResetNetworkScanStatus` meldet mit `true` das lokale Zurücksetzen und mit `false` eine nicht erhaltene Sperre. Ein bereits gestarteter Scan kann in Zigbee2MQTT weiterlaufen. Die Exporte verwenden die gespeicherte Topologie.
+
+**Grenze der Direktausgabe.** Die bisherige Formatierung bleibt erhalten, solange sie passt. Bei Bedarf entfallen Einrückungen und Zeilenumbrüche. Alle Daten bleiben erhalten. Das Modul reserviert bis zu 4 KiB des Symcon-Ausgabelimits. Ist auch das kompakte JSON zu groß, meldet die Funktion einen Hinweis und liefert `''`. Nutzen Sie bei großen Karten direkt den Datei- oder Blockexport. Auch die Ausgabe des zusammengesetzten JSON per `echo` kann die Grenze erneut überschreiten.
+
+**Blockweise Übertragung.** Bei Erfolg ist `status` gleich `ok`. Der Start liefert `export_id`, `size` in Byte, `chunk_size` bis 65.536 Byte, `chunks`, `encoding` (`base64`), `sha256` für die gesamte Datei und `expires_at` als Unix-Zeitstempel. Jeder Leseaufruf liefert `index` und `data`. Dekodieren Sie jeden Block einzeln, bevor Sie die Bytes zusammensetzen. Sie können Blöcke erneut lesen. Ein Timer entfernt abgelaufene Kopien automatisch. Pro Instanz sind vier parallele Übertragungen möglich. Kennungen verfallen nach fünf Minuten oder bei einem Kernel-Neustart. Ein neuer Scan verändert die bestehende Kopie nicht.
+
+Fehler beim Start oder Lesen erkennen Sie an `busy` (später erneut versuchen), `output_limit` (Dateiexport nutzen), `invalid_index` (Blocknummer prüfen), `not_found` (Instanz und Kennung prüfen oder neu beginnen) oder `io_error` (Speicherplatz und Rechte prüfen). Geben Sie die Kennung nach Gebrauch immer frei. Das Beispiel sammelt die dekodierten Bytes im Speicher. Für große Datenmengen können externe Anwendungen die Bytes fortlaufend in eine lokale Datei schreiben und dabei die Prüfsumme berechnen.
+
+```php
+$transfer = Z2M_BeginNetworkMapExport($InstanceID);
+if ($transfer['status'] !== 'ok') {
+    throw new RuntimeException($transfer['status']);
+}
+
+$id = $transfer['export_id'];
+try {
+    $json = '';
+    for ($i = 0; $i < $transfer['chunks']; ++$i) {
+        $part = Z2M_ReadNetworkMapExportChunk($InstanceID, $id, $i);
+        if ($part['status'] !== 'ok' || $part['index'] !== $i) {
+            throw new RuntimeException('Invalid export block');
+        }
+        $bytes = base64_decode($part['data'], true);
+        if ($bytes === false) {
+            throw new RuntimeException('Invalid Base64');
+        }
+        $json .= $bytes;
+    }
+    if (strlen($json) !== $transfer['size'] || hash('sha256', $json) !== $transfer['sha256']) {
+        throw new RuntimeException('Incomplete export');
+    }
+    $topology = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+} finally {
+    Z2M_EndNetworkMapExport($InstanceID, $id);
+}
+```
 
 **Antworten auf den RAW-Scan.** Während des Scans prüft die Instanz auf `bridge/response/networkmap` unter dem aktuellen Basistopic die Scan-ID als Ganzzahl oder gleichlautende Ziffernfolge. Antworten mit gesetztem Retain-Flag werden auch bei passender ID ignoriert. So bleibt der Scan offen und die gespeicherte Topologie erhalten. Fehlt das Feld `Retain` oder hat es den Wert `false` oder `0`, verarbeitet die Instanz die Antwort wie bisher. Nur `status = ok` mit `data.type = raw` und auswertbarem `data.value` ersetzt die Topologie. Ein anderer Status beendet den Scan mit einem Fehler. Bleibt die Antwort aus, können Sie den lokalen Status zurücksetzen.
 

@@ -1,6 +1,29 @@
 # Dokumentations- und Migrationsnachweis / Verification
 
-Stand **20.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
+Stand **21.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
+
+## RAW-Export
+
+**Arbeitspaket 13 · 13.1 bis 13.9 · 21.12.2026 · Modul 7.0 Build 2761**
+
+Ausgangsstand `b3a1f4a`. Beim ergänzenden Test zu Arbeitspaket 12 meldete der RAW-Aufruf für beide gespeicherten Karten das Symcon-Ausgabelimit von 1.048.576 Byte. Die Formulardaten und der DOT-Export blieben lesbar. Eine synthetische Karte mit 2.000 Verbindungen ergab formatiert 1.118.415 Byte und kompakt 478.674 Byte. Bei 6.000 Verbindungen benötigte auch die kompakte Darstellung noch 1.405.474 Byte. Bei zwei Exporten innerhalb derselben Sekunde überschrieb die zweite Instanz das erste Dateipaket.
+
+### Entscheidungen
+
+- Die [Direktausgabe](../NetworkMap/NetworkMapExport.php) erhält das JSON-Format. Vor dem Dekodieren auf den Fehlerwert `''` prüfen. Ohne gespeicherten Stand bleibt die Rückgabe `[]`. Die Obergrenze richtet sich nach [ScriptOutputBufferLimit](https://www.symcon.de/de/llms/developer/special-switches.md). Wenn verfügbar, wird [Current](https://www.symcon.de/de/service/dokumentation/entwicklerbereich/interne-befehlsreferenz/spezialschalter/ips-getoptionex/) verwendet. Sonst gilt höchstens der Standardwert von 1 MiB oder der kleinere gespeicherte Wert. Reserve 4 KiB, bei kleinen Limits höchstens ein Achtel. Bereits erzeugte Skriptausgaben und externe Transportgrenzen sind separat zu berücksichtigen.
+- Das bestehende Dateipaket behält den bisherigen Speicherort und Verzeichnisrückgabewert. Zeitstempel plus Zufallsanteil verhindern die beobachtete Kollision. Jeder Aufruf liest die Topologie einmal. Alle Dateien werden zunächst vollständig geschrieben und dann einzeln umbenannt. JSON wird zuletzt sichtbar. Ein Prozessabbruch zwischen den Umbenennungen kann unvollständige Dateisätze hinterlassen.
+- Die private Einzeldatei und die [Blockübertragung](../NetworkMap/NetworkMapTransfer.php) benötigen keine Änderung des Symcon-Limits. Der vorhandene gemeinsame JSON-Listenhelfer teilt Listen zwischen Elementen auf. Hier müssen auch einzelne große Felder und die exakten Bytes des Dokuments übertragbar sein. Der Client dekodiert jeden Base64-Block separat und vergleicht Länge sowie SHA-256 der zusammengesetzten Daten. Die Sperre gilt pro Instanz und nur während eines Aufrufs. Abgelaufene Kennungen werden beim Zugriff und durch einen Minutentimer bereinigt. Der Neustart verwirft den flüchtigen Index. Die nächste Initialisierung bereinigt verwaiste Kopien.
+- Die Dateiausgabe umgeht die Grenze für die Rückgabe an ein Skript. Sie benötigt weiterhin Platz für die gelesene Topologie, die jeweilige Darstellung und die Dateien. Die Entpackgrenze von 64 MiB im [Speicherhelfer](../libs/DataCompressionHelper.php) bleibt unverändert. Die vollständige JSON-Datei wird beim Start im Speicher erzeugt. Einzelne Leseaufrufe holen nur den angeforderten Bereich.
+
+### Prüfnachweis
+
+Die [16 neuen Fälle](../tests/NetworkMapExportTest.php) prüfen die unveränderte kleine Ausgabe, die Bytegrenze, alternative Exporte, zeitgleiche Instanzen, Änderungen während des Schreibens, Lesereihenfolge, Sperre, Abbruch, Datenverlust, unzulässige Zugriffe, Ressourcenbegrenzung und Bereinigung. Die drei großen Testdatenmengen laufen in separaten PHP-Prozessen, um sie vom Speicherbedarf des kumulierten Testlaufs zu trennen. Die identischen Aufrufbeispiele der beiden Anleitungen wurden mit den generierten Skriptfunktionen im lokalen Testsystem geprüft. 622 Byte in einem Block und 3.100.122 Byte in 48 Blöcken ergaben jeweils den ursprünglichen Inhalt. Die Freigabe wurde anschließend kontrolliert.
+
+Eine zusätzliche Parallelprüfung mit zwei zeitgleich laufenden PHP-Prozessen erzeugte bei identischem Zeitstempel im selben Verzeichnis je zwölf Dateisätze. Alle 72 Dateien waren vorhanden. Alle JSON-Dateien enthielten die vollständigen Testdaten und passten zu den zugehörigen DOT- und PlantUML-Dateien.
+
+Der vollständige lokale Lauf unter PHP 8.5.10 bestand mit 1.200 Tests und 14.647 Assertions bei unverändertem Speicherlimit von 128 MiB. Alle 85 JavaScript-Tests, StylePHP, PHP-Syntax, JSON- und Dokumentationsprüfung bestanden.
+
+**13.10 bleibt offen.** Lokale PHP-Stubs bilden das tatsächliche Abbruchverhalten des Symcon-Ausgabepuffers und den Transport über JSON-RPC oder MCP nicht nach. Die [Praxisprüfung](WORK_PLAN.md) erfolgt gesondert nach dem Update. Es wurden für diese Umsetzung weder ein produktiver Scan noch ein produktiver Export ausgelöst.
 
 ## Wiederverbindung und Versionswechsel
 

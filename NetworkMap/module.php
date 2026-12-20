@@ -6,6 +6,8 @@ require_once dirname(__DIR__) . '/libs/AttributeArrayHelper.php';
 require_once dirname(__DIR__) . '/libs/InstanceConnectionHelper.php';
 require_once dirname(__DIR__) . '/libs/MQTTHelper.php';
 require_once dirname(__DIR__) . '/libs/RoutingTableRefresh.php';
+require_once __DIR__ . '/NetworkMapExport.php';
+require_once __DIR__ . '/NetworkMapTransfer.php';
 
 /**
  * Visualisiert und analysiert eine von Zigbee2MQTT gelieferte RAW-Netzwerkkarte.
@@ -16,6 +18,8 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
     use \Zigbee2MQTT\InstanceConnectionHelper;
     use \Zigbee2MQTT\RoutingTableRefresh;
     use \Zigbee2MQTT\SendData;
+    use \Zigbee2MQTT\NetworkMapExport;
+    use \Zigbee2MQTT\NetworkMapTransfer;
 
     private const ATTRIBUTE_TOPOLOGY = 'Topology';
     private const ATTRIBUTE_SCAN = 'Scan';
@@ -41,6 +45,7 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
         $this->RegisterMessage($this->InstanceID, FM_DISCONNECT);
         $this->RegisterScanStatusTimer();
         $this->RegisterRoutingTableRefresh();
+        $this->RegisterNetworkMapCleanup();
     }
 
     /**
@@ -49,6 +54,7 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
     public function ApplyChanges(): void
     {
         parent::ApplyChanges();
+        $this->CleanupNetworkMapExports();
 
         $baseTopic = trim($this->ReadPropertyString(self::MQTT_BASE_TOPIC), '/');
         $this->SetSummary($baseTopic);
@@ -70,6 +76,14 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
         $this->SetStatus(IS_ACTIVE);
         $this->SetReceiveDataFilter('.*"Topic":"' . preg_quote($baseTopic, '/') . '/bridge/response/(networkmap|action)".*');
         $this->UpdateScanTimer();
+    }
+
+    public function Destroy(): void
+    {
+        if (!IPS_InstanceExists($this->InstanceID)) {
+            $this->CleanupNetworkMapExports(true);
+        }
+        parent::Destroy();
     }
 
     /** Auch ein kurzer Ausfall zwischen zwei Statustakten beendet die bisherige Zuordnung. */
@@ -165,114 +179,6 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
     }
 
     /**
-     * Exportiert die letzte RAW-Topologie als JSON.
-     */
-    public function ExportNetworkMapRaw(): string
-    {
-        $json = json_encode($this->ReadAttributeArray(self::ATTRIBUTE_TOPOLOGY), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        return \is_string($json) ? $json : '{}';
-    }
-
-    /**
-     * Exportiert die letzte Topologie im Graphviz-DOT-Format.
-     */
-    public function ExportNetworkMapGraphviz(): string
-    {
-        $data = $this->ReadAttributeArray(self::ATTRIBUTE_TOPOLOGY);
-        $lines = ['digraph ZigbeeNetwork {', '  graph [overlap=false, splines=true];', '  node [shape=box];'];
-        foreach ($data['nodes'] ?? [] as $node) {
-            if (!\is_array($node)) {
-                continue;
-            }
-            $id = self::EscapeGraphValue((string) ($node['ieeeAddr'] ?? ''));
-            $label = self::EscapeGraphValue((string) ($node['friendlyName'] ?? $id));
-            $shape = match ((string) ($node['type'] ?? '')) {
-                'Coordinator' => 'doublecircle',
-                'Router'      => 'box',
-                default       => 'ellipse'
-            };
-            $lines[] = \sprintf('  "%s" [label="%s", shape=%s];', $id, $label, $shape);
-        }
-        foreach ($data['links'] ?? [] as $link) {
-            if (!\is_array($link)) {
-                continue;
-            }
-            $source = self::EscapeGraphValue((string) ($link['source']['ieeeAddr'] ?? $link['sourceIeeeAddr'] ?? ''));
-            $target = self::EscapeGraphValue((string) ($link['target']['ieeeAddr'] ?? $link['targetIeeeAddr'] ?? ''));
-            if ($source === '' || $target === '') {
-                continue;
-            }
-            $lqi = (int) ($link['lqi'] ?? $link['linkquality'] ?? 0);
-            $routes = \is_array($link['routes'] ?? null) ? \count($link['routes']) : 0;
-            $lines[] = \sprintf('  "%s" -> "%s" [label="LQI %d%s"];', $source, $target, $lqi, $routes > 0 ? ', routes ' . $routes : '');
-        }
-        $lines[] = '}';
-        return implode(PHP_EOL, $lines);
-    }
-
-    /**
-     * Exportiert die letzte Topologie im PlantUML-Format.
-     */
-    public function ExportNetworkMapPlantUML(): string
-    {
-        $data = $this->ReadAttributeArray(self::ATTRIBUTE_TOPOLOGY);
-        $lines = ['@startuml', 'left to right direction'];
-        $aliases = [];
-        $index = 0;
-        foreach ($data['nodes'] ?? [] as $node) {
-            if (!\is_array($node)) {
-                continue;
-            }
-            $ieee = (string) ($node['ieeeAddr'] ?? '');
-            $alias = 'N' . $index++;
-            $aliases[$ieee] = $alias;
-            $label = str_replace(['"', "\r", "\n"], ['\\"', ' ', ' '], (string) ($node['friendlyName'] ?? $ieee));
-            $lines[] = \sprintf('rectangle "%s" as %s', $label, $alias);
-        }
-        foreach ($data['links'] ?? [] as $link) {
-            if (!\is_array($link)) {
-                continue;
-            }
-            $source = (string) ($link['source']['ieeeAddr'] ?? $link['sourceIeeeAddr'] ?? '');
-            $target = (string) ($link['target']['ieeeAddr'] ?? $link['targetIeeeAddr'] ?? '');
-            if (!isset($aliases[$source], $aliases[$target])) {
-                continue;
-            }
-            $lqi = (int) ($link['lqi'] ?? $link['linkquality'] ?? 0);
-            $lines[] = \sprintf('%s --> %s : LQI %d', $aliases[$source], $aliases[$target], $lqi);
-        }
-        $lines[] = '@enduml';
-        return implode(PHP_EOL, $lines);
-    }
-
-    /**
-     * Schreibt alle Exportformate ohne Begrenzung durch den Symcon-Ausgabepuffer auf den Server.
-     *
-     * @return string Zielverzeichnis oder ein leerer String bei einem Fehler.
-     */
-    public function CreateNetworkMapExportFiles(): string
-    {
-        $directory = $this->GetExportDirectory();
-        if (!$this->EnsureDirectory($directory)) {
-            return '';
-        }
-
-        $timestamp = date('Ymd-His');
-        $files = [
-            $directory . DIRECTORY_SEPARATOR . 'zigbee-network-map-' . $timestamp . '.json' => $this->ExportNetworkMapRaw(),
-            $directory . DIRECTORY_SEPARATOR . 'zigbee-network-map-' . $timestamp . '.dot'  => $this->ExportNetworkMapGraphviz(),
-            $directory . DIRECTORY_SEPARATOR . 'zigbee-network-map-' . $timestamp . '.puml' => $this->ExportNetworkMapPlantUML()
-        ];
-        foreach ($files as $filename => $contents) {
-            if (file_put_contents($filename, $contents, LOCK_EX) === false) {
-                return '';
-            }
-        }
-
-        return $directory;
-    }
-
-    /**
      * Verarbeitet Formular- und Timeraktionen.
      */
     public function RequestAction(string $Ident, mixed $Value): void
@@ -303,6 +209,9 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
                 break;
             case 'CheckRoutingTableRefresh':
                 $this->CheckRoutingTableRefresh();
+                break;
+            case self::EXPORT_CLEANUP:
+                $this->CleanupNetworkMapExports();
                 break;
             case 'CreateExportFiles':
                 if (!$this->HasTopology()) {
@@ -1177,19 +1086,4 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
         return str_replace(['\\', '"', "\r", "\n"], ['\\\\', '\\"', ' ', ' '], $value);
     }
 
-    /**
-     * Liefert das Zielverzeichnis für lokal abgelegte Netzwerkkartenexporte.
-     */
-    private function GetExportDirectory(): string
-    {
-        return rtrim(IPS_GetKernelDir(), '\\/') . DIRECTORY_SEPARATOR . 'user' . DIRECTORY_SEPARATOR . 'IPSZigbee2MQTT' . DIRECTORY_SEPARATOR . 'networkmaps';
-    }
-
-    /**
-     * Legt ein Exportverzeichnis bei Bedarf an.
-     */
-    private function EnsureDirectory(string $directory): bool
-    {
-        return is_dir($directory) || @mkdir($directory, 0777, true);
-    }
 }

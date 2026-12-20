@@ -62,6 +62,8 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## New
 
+- **Network map.** Export full RAW data to a private JSON file or retrieve it in blocks, even when it exceeds the script output limit.
+
 - Requires Symcon 9.1 or newer; all six modules use `IPSModuleStrict`. Create a complete backup before upgrading from 5.x or an earlier testing version. Downgrading requires restoring that backup.
 - Native Symcon presentations for switches, enumerations, measurements, brightness, color, shutters, duration and date/time replace automatically generated module default profiles. Custom profiles and presentations continue to take precedence. Old `Z2M.*` profiles are not deleted globally; review scripts that depend on profile names.
 - Custom, Symcon-theme-aware tiles for heating, switches with optional measurements and multiple channels, sensors, security devices, window handles and actions. Archive charts are offered only for logged variables. Lights and shutters use native Symcon presentations; separate RGB/tunable-white HTML tiles are not included in the current distribution.
@@ -84,6 +86,8 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 - Development tools provide isolated MQTT device simulation and missing-translation searches, together with substantially expanded regression checks and internal helper diagnostics.
 
 ## Fixes
+
+- **Network map exports.** The direct JSON result switches to compact formatting when needed and returns an empty string with a notice if still too large. File sets share a snapshot and a random filename suffix to avoid overwriting simultaneous exports.
 
 - **MQTT reconnects.** Late replies from a previous session no longer confirm pending Bridge, Extension or watchdog requests. Availability reports received during an outage no longer refill the Bridge cache. An interrupted RAW scan preserves the last topology and requires a manual restart.
 

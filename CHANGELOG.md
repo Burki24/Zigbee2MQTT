@@ -63,6 +63,8 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## Neu
 
+- **Netzwerkkarte.** Vollständige RAW-Daten lassen sich auch oberhalb des Skriptausgabelimits als private JSON-Datei speichern oder blockweise abrufen.
+
 - Mindestversion Symcon 9.1; alle sechs Module verwenden `IPSModuleStrict`. Vor einem Update von 5.x oder früherem Testing ist ein vollständiges Backup erforderlich; ein Downgrade erfolgt nur durch dessen Wiederherstellung.
 - Native Symcon-Darstellungen für Schalter, Aufzählungen, Messwerte, Helligkeit, Farbe, Rollläden, Dauer und Datum/Uhrzeit ersetzen automatisch erzeugte Modul-Standardprofile. Benutzerdefinierte Profile und Darstellungen haben weiterhin Vorrang. Alte `Z2M.*`-Profile werden nicht global gelöscht; profilabhängige Skripte müssen geprüft werden.
 - Eigene, an das Symcon-Theme angepasste Kacheln für Heizungen, Schaltaktoren mit optionalen Messwerten und mehreren Kanälen, Sensoren, Sicherheitsgeräte, Fenstergriffe und Aktionen. Archivdiagramme werden nur für aufgezeichnete Variablen angeboten. Leuchten und Rollläden verwenden native Symcon-Darstellungen; separate RGB-/Tunable-White-HTML-Kacheln gehören nicht zum aktuellen Lieferumfang.
@@ -85,6 +87,8 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 - Entwicklungswerkzeuge für isolierte MQTT-Gerätesimulation und die Suche fehlender Übersetzungen sowie deutlich erweiterte Regressionsprüfungen und interne Helper-Diagnose.
 
 ## Fixes
+
+- **Netzwerkkartenexporte.** Der direkte JSON-Abruf wechselt bei Bedarf zur kompakten Darstellung und liefert bei Übergröße einen leeren String mit Hinweis. Zusammengehörige Dateien verwenden denselben Datenstand und einen gemeinsamen zufälligen Namenszusatz, damit sich zeitgleiche Exporte nicht überschreiben.
 
 - **MQTT-Wiederverbindung.** Verspätete Antworten der alten Sitzung bestätigen keine offenen Bridge-, Extension- oder Watchdog-Anfragen mehr. Verfügbarkeitsmeldungen während eines Ausfalls füllen den Bridge-Speicher nicht wieder auf. Nach einem unterbrochenen RAW-Scan bleibt die letzte Topologie erhalten. Ein neuer Scan startet nur manuell.
 

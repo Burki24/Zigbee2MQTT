@@ -71,6 +71,7 @@
             "Network map exports created": "Netzwerkkarten-Exporte erstellt",
             "The export files were stored in:": "Die Exportdateien wurden gespeichert unter:",
             "Network map export failed": "Netzwerkkarten-Export fehlgeschlagen",
+            "Network map exceeds the output limit. Use Z2M_CreateNetworkMapRawFile or Z2M_BeginNetworkMapExport.": "Die Netzwerkkarte überschreitet die Ausgabegrenze. Verwenden Sie Z2M_CreateNetworkMapRawFile oder Z2M_BeginNetworkMapExport.",
             "The export files could not be written.": "Die Exportdateien konnten nicht geschrieben werden.",
             "Cancel": "Abbrechen",
             "Start full network analysis?": "Vollständige Netzwerkanalyse starten?",

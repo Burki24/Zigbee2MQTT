@@ -1,6 +1,6 @@
 # Arbeitsplan nach Arbeitspaket 9
 
-**Stand 20.12.2026 · Modul 7.0 Build 2760 · `Symcon-9.1_MQTT5`**
+**Stand 21.12.2026 · Modul 7.0 Build 2761 · `Symcon-9.1_MQTT5`**
 
 Die [Abschlussnachweise](VERIFICATION.md) decken die Empfänger- und Transaktionsprüfung aus Arbeitspaket 8 sowie die Gerätemigrationen und die Zemismart-Kacheln aus Arbeitspaket 9 ab. Der Schreibtest für Datenpunkt 13 bleibt zurückgestellt. Er ist keine Voraussetzung für die folgenden Arbeiten.
 
@@ -56,3 +56,16 @@ Die [geänderte Verzögerung nach Wiederverbindung](https://github.com/Koenkk/zi
 ### Ergebnis und Wiedervorlage
 
 Der [Prüfnachweis](VERIFICATION.md#wiederverbindung-und-versionswechsel) vergleicht 2.14.4 und den geprüften Entwicklungsstand. Die schnelleren Lesezugriffe nach einer Gerätemeldung erfordern keine Anpassung der Symcon-Timer. Offene Anfragen, der Watchdog, der Verfügbarkeitsspeicher und RAW-Scans sind gegen Sitzungswechsel abgesichert. Vor der nächsten Umstellung den veröffentlichten Tag einschließlich der tatsächlich enthaltenen Änderungen erneut mit der MQTT-Testgruppe aus Arbeitspaket 8 prüfen.
+
+## 13 · Große RAW-Netzwerkkarten · 13.1 bis 13.9 abgeschlossen
+
+| Teilpaket | Ergebnis |
+|---|---|
+| 13.1–13.3 | Ausgabegrenze und Überschreiben zeitgleicher Exporte nachgewiesen. Bestehende Signaturen und JSON-Inhalte gesichert. |
+| 13.4 | Direktausgabe mit größenabhängiger Formatierung. Bei Übergröße Hinweis und leerer String. |
+| 13.5–13.6 | Gemeinsamer Stand für alle drei Dateien, eindeutige Namen und zusätzliche private JSON-Datei für lokale Skripte. |
+| 13.7–13.8 | Temporäre Kopien pro Instanz, begrenzte Blockgröße, Prüfsumme, Sperre und automatische Bereinigung. |
+| 13.9 | [Regression und Dokumentation](VERIFICATION.md#raw-export) einschließlich der Aufrufbeispiele in beiden Sprachen geprüft. |
+| 13.10 | Offen. Nach dem Update die beiden vorhandenen Karten im laufenden System prüfen. |
+
+Für 13.10 zuerst Modulstand und Extension-Version prüfen. Die vorhandenen Karten ohne erneuten Scan verwenden. Für das Erstellen und Entfernen von Exportdateien den Produktionsumfang abstimmen. Direktausgabe, vollständige Dateien und zusammengesetzte Blöcke nach Dekodierung vergleichen. Dateinamen und Prüfsummen kontrollieren, temporäre Freigabe und Ablauf prüfen. Keine echten Kartendaten in den Prüfnachweis übernehmen.
