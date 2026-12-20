@@ -24,14 +24,45 @@ Modul 7.0 ab `ecab565` (Build 2748), Branch `Symcon-9.1_MQTT5`. Der Ausgangsstan
 - **Lokale Abnahme.** 1.130 PHP-Tests mit 13.670 Assertions und 82 JavaScript-Tests bestanden. Im isolierten Browser erreichte das Mausrad bei 292 × 164 Pixeln beide Enden der vier Zeilen (0–72–0 Pixel) und des Verlaufs (0–152–0 Pixel). Zwölf Kanäle bei 292 × 192 Pixeln ergaben 0–380–0 Pixel. Bei 292 × 264 und 380 × 360 Pixeln waren alle vier Zeilen gleichzeitig erreichbar. Explizite Befehle und Kanalaktionen wurden lokal abgefangen. Die korrigierte Kachel wurde hier weder auf dem Produktivsystem installiert noch in der nativen Konsole geprüft.
 - **Bild- und Bedienprüfung.** Die statische Vorschau der drei installierten Kacheln bestätigte die abgeschnittenen Kanalzeilen auf Build 2750. Eine Kachel reservierte Platz für die Messwertnavigation. Im lokalen Nachbau kürzte dies zunächst die Beschriftung der Gesamtbefehle. Nach Anpassung passten alle Beschriftungen in die verfügbare Breite. Zwei isolierte Frames mit Messwertnavigation bei 192 × 164 und 292 × 164 Pixeln empfingen jeweils zwei Mausradereignisse. Die Listen scrollten unabhängig 0–94–0 und 0–72–0 Pixel. Aktualisierungen alle 1,5 Sekunden erhielten die Position. Der Browser protokollierte einen `MutationObserver`-Fehler auch bei zwei leeren Frames ohne Modulskript.
 
-### Plan für eine spätere Praxisprüfung
+### 9.11g–i · Kachel und Automationen des ZMS-206EU-3 · 20.12.2026
+
+**9.11g · Installierter Stand.** Symcon 10.0, Modul 7.0 Build 2753, Extension 6.15, Zigbee2MQTT 2.14.4-dev und Converter 26.144.0. In der statischen Vorschau der drei nativen Kacheln stimmten alle neun Kanalzustände mit Symcon überein. Jede Kachel zeigte zwei getrennte Gesamttasten ohne Zustandsvorauswahl. Bei 292 × 292 und 380 × 360 Pixeln waren alle Zeilen gleichzeitig sichtbar. Bei 292 × 192 und 192 × 192 Pixeln erreichte die Liste beide Enden und kehrte zum Anfang zurück (72 bzw. 93 Pixel Scrollweg). In der kleinsten Ansicht fehlten anfangs sechs Pixel der L1-Taste. Die statische Vorschau prüft keine laufende Übertragung von Zustandsänderungen.
+
+**9.11h.1–2b · Lesender Befund an einem Schalter.** Die Suche nach direkten Variablenverweisen und Auslösern allein erfasste vier aktive Ereignisse mit den Kanälen als Aktionsziel nicht. Die Ereignisse unter den Zielvariablen wurden deshalb zusätzlich geprüft.
+
+| Kanal | Beobachtung | Grenze |
+|---|---|---|
+| L1 | Zwei Ereignisse folgen einer externen Leuchte. Die Vergleichsgeräte zeigten abweichende Zustände. | Keine erhaltene Ausführungsspur für diesen Pfad. |
+| L2 | Keine zugehörige Ereignisaktion gefunden. | Daraus lässt sich kein freier Relaisausgang ableiten. |
+| L3 | 24 beobachtete Wechsel verliefen vom Dimmer über ein Ereignis zu L3, je zwölf pro Richtung. | Die Leistungsmessung gehört zum Dimmer. Ein elektrischer Rückweg bleibt möglich. |
+
+Im untersuchten Bridge-Bestand waren für das Ziel keine direkten Bindungen oder Gruppenzuordnungen erkennbar. Zehn Vergleiche über mehr als zwei Meldeintervalle umfassten drei neue Gerätemeldungen. Die Kanalzustände und Ausführungszeitpunkte blieben stabil. Der historische Gesamtwert fehlte in beiden Meldungsspeichern. Weder diese Beobachtungen noch die Relaisparameter oder die verfügbaren Unterlagen belegen die physische Anschlussart der drei Ausgänge.
+
+**9.11h.6 · Entscheidung.** Der lesende Teil ist abgeschlossen. 9.11h.3–5 bleiben auf Wunsch zurückgestellt. Es gab keinen Schreibversuch und keinen Rückstellbedarf. Wirkung und Rückmeldung von Datenpunkt 13 am realen Gerät sind offen. Vor einer Wiederaufnahme alle drei Anschlüsse und mögliche Rückwirkungen klären, Automationen und Zuordnung erneut prüfen und die Ausgangszustände frisch erfassen. Bei Fremdbedienung, Zeitüberschreitung oder Widersprüchen abbrechen. Nur eindeutig testbedingte Kanaländerungen zurückführen. Weder alte Vergleichswerte noch der gespeicherte Gesamtwert sind Rückstellziele.
+
+**9.11i · Lokale Korrektur.** Bei höchstens 280 Pixeln Breite und 200 Pixeln Höhe beginnt die Schalterliste 14 Pixel weiter oben. Tastenmaße, Befehle und Ereignisverarbeitung bleiben gleich. Im Browser mit synthetischen Daten und 192 × 164 Pixeln Nutzfläche wechselte der untere Rand von L1 von sieben Pixeln außerhalb auf sieben Pixel innerhalb der Liste. Mit und ohne Messwertnavigation blieb die Position nach sieben Aktualisierungen erhalten. Beide Listen scrollten per Mausrad von 0 bis 80 Pixel und zurück.
+
+| Nutzfläche | Prüfung mit synthetischen Daten |
+|---|---|
+| 240 × 164 | L1 vollständig sichtbar, Scrollweg 58 Pixel ohne und 84 Pixel mit Messwertnavigation, jeweils zurück zum Anfang. |
+| 292 × 164 | Beide Listen von 0 bis 72 Pixel und zurück. |
+| 380 × 332 | Gesamtbefehle und drei Kanäle gleichzeitig sichtbar. |
+| 292 × 192 | Zwölf Einzelkanäle, Scrollweg 380 Pixel und zurück. |
+
+Der bereits bei leeren Frames beobachtete `MutationObserver`-Fehler trat erneut auf. Beim Laden, Aktualisieren und Scrollen löste die Kachel keine Aktion aus. Die Korrektur nach Build 2753 wurde ausschließlich lokal geprüft.
+
+### 9.12 · Abschluss von Arbeitspaket 9 · 20.12.2026
+
+Entwicklung und vereinbarte lesende Prüfung sind abgeschlossen. 1.130 PHP-Tests mit 13.670 Assertions und 83 JavaScript-Tests bestanden. Die PHP-Suite enthält 149 Kompatibilitätsfälle einschließlich der 53 ursprünglichen Fehlerfälle und der fünf Zemismart-Fälle. Die 14 Strukturtests sind ebenfalls enthalten. Der PHP-Stilcheck fand in 95 Dateien keine Abweichung. JSON-Prüfung und Dokumentationsabgleich bestanden. Für die übrigen Gerätefamilien gelten die simulierten Nachweise. Ein Yale-Schloss stand für eine Hardwareprüfung nicht zur Verfügung.
+
+### Vorgehen bei einer späteren ergänzenden Praxisprüfung
 
 1. Nach separater Zuordnung und Freigabe des Zielsystems zunächst ausschließlich Modulstand, Extension und vorhandene passende Zigbee2MQTT-Instanzen lesen. Kein Installieren, Reload, MQTT-Auftrag oder Ändern einer Schutzfunktion. Ohne passendes Yale-Gerät entfällt der Hardwaretest. Schlösser außerhalb von Zigbee2MQTT bleiben ausgeschlossen.
 2. Pro vorhandenem Modell Definition, Endpunkte, aktuelle und historische IDs, Benutzeraktionen und bekannte Ereignisverknüpfungen abgleichen. Keine Codes oder privaten Nutzlasten protokollieren. Bei ungeklärter Zuordnung abbrechen. Fehlende Modelle als ausschließlich simuliert kennzeichnen.
 3. Ohne Auslösen einer Aktion regulär eingehende Meldungen, Aktualisierung und Änderung getrennt beobachten. In der nativen Konsole Status, Warnungen und Detailansicht einschließlich Scrollgrenzen prüfen. Keine Bestätigung der Freigabe oder Richtungswahl. Bei Abweichungen die betroffenen Automationen vor jeder Umstellung einzeln prüfen.
 4. Eine spätere aktive Probe benötigt eine eigene Freigabe pro Gerät und Wirkung. Vor einem Rückwechsel Skripte und Zuordnungen sichern, nach dem Wechsel die aktuelle Definition prüfen und erst dann betroffene Automationen wieder zulassen.
 
-**English summary.** Local implementation and regression testing are complete. All 144 compatibility cases pass, including the original 53 failures. See the [migration guide](../Device/README.en.md) for action approvals, event semantics and rollback. Browser checks used the actual tile template with synthetic data. Native client and hardware checks remain separate. Any future production check starts read-only with explicit authorization and excludes unrelated locks.
+**English summary.** All 149 compatibility cases passed, including the original 53 failures and five Zemismart cases. See the [migration guide](../Device/README.en.md) for action approvals, event semantics and rollback. The static preview on build 2753 matched all nine channel values across three switches. Local browser tests verified the subsequent L1 layout fix. The physical wiring remains unknown. The deferred data point 13 write test leaves relay behaviour and device feedback unverified.
 
 ## MQTT-Befehle und Empfängerzuordnung
 

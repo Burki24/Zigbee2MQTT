@@ -54,6 +54,8 @@ Der simulierte Formularablauf prüft die einmalige Auswahl beider Sunricher-Rich
 
 Die fünf Fälle der Gruppe `ap9-zemismart` ergänzen die 144 Fälle aus 9.10. Sie prüfen getrennte Kanal- und Gesamtmeldungen, identische und gespeicherte Werte, alte Kachelaufrufe, beide Befehlsrichtungen, fehlende Berechtigungen, eigene Aktionen und andere Geräte. [MeteredSwitchTileTest.cjs](MeteredSwitchTileTest.cjs) führt das eingebettete Skript mit einem simulierten DOM aus. Die Scrollregeln werden zusätzlich im Browser geprüft.
 
+Für 9.11i prüft ein zusätzlicher Test die nutzbare Höhe bei 192 × 164 Pixeln anhand der CSS-Regeln. Er berücksichtigt die eigene Zeile der Gesamtbeschriftung, beide Tastenreihen, Abstände und den Fokusrahmen. Vor der Korrektur standen 96 von mindestens 107 Pixeln zur Verfügung. Die [Browserprüfung](../docs/VERIFICATION.md) ergänzt diese Rechnung um echte Scrollereignisse und wiederholte Zustandsmeldungen.
+
 ```sh
 phpunit -c tests/phpunit.xml --do-not-cache-result --group ap9-zemismart tests/DeviceCompatibilityTest.php
 node --test tests/MeteredSwitchTileTest.cjs

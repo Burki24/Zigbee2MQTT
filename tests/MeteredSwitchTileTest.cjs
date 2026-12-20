@@ -91,6 +91,23 @@ test("narrow channel lists give the global label its own row beside measurement 
     assert.match(html, /\.switch-row\.global \.switch-state-label\s*\{[^}]*grid-column:\s*1 \/ -1/);
 });
 
+test("a 192 x 164 viewport fits stacked global commands and L1 including the focus outline", () => {
+    const css = html.split("</style>")[0];
+    const compact = css.slice(css.indexOf("@media (max-width: 340px)"));
+    const list = compact.match(/\.switch-list\s*\{([^}]+)\}/)[1];
+    const short = compact.match(/@media \(max-width: 280px\) and \(max-height: 200px\)\s*\{\s*\.switch-list\s*\{([^}]+)\}/);
+    const pixels = (rules, property) => Number(rules.match(new RegExp("\\b" + property + ":\\s*(\\d+)px"))[1]);
+    const available = 164 - pixels(short?.[1] ?? list, "top") - pixels(list, "bottom");
+    const padding = pixels(css.match(/\.switch-list\s*\{([^}]+)\}/)[1], "padding");
+    const command = pixels(css.match(/\.switch-command\s*\{([^}]+)\}/)[1], "min-height");
+    const channel = pixels(compact.match(/\.switch-toggle\s*\{([^}]+)\}/)[1], "height");
+    const globalGap = pixels(css.match(/\.switch-row\.global\s*\{([^}]+)\}/)[1], "gap");
+    const labelHeight = 17;
+    const focusMargin = 3;
+    const required = padding + labelHeight + globalGap + command + pixels(list, "gap") + channel + focusMargin;
+    assert.ok(available >= required, `Only ${available}px available for ${required}px of controls`);
+});
+
 test("short tiles keep overflowing channel rows reachable from both ends", () => {
     const css = html.match(/\.switch-list\s*\{([^}]+)\}/)[1];
     assert.match(css, /overflow-y:\s*auto/);

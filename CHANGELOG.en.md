@@ -85,7 +85,7 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## Fixes
 
-- The Zemismart ZMS-206EU-3 tile now sends explicit global On and Off commands independently of the stored state. Switch tiles open correctly before a history metric is selected. Long channel lists and the history view scroll on small tiles.
+- The Zemismart ZMS-206EU-3 tile now sends explicit global On and Off commands independently of the stored state. Switch tiles open correctly before a history metric is selected. Long channel lists and the history view scroll on small tiles. The smallest tile now shows the entire L1 button below the global controls when opened.
 
 - Existing Yale ZYA-C4-MOD-S locks support one-time activation of typed actions after reviewing automations. The security tile warns about conflicting reports. Users can select the previous Sunricher child lock mapping when its direction is unknown.
 - Extensions 6.15 for Zigbee2MQTT 2.x and 6.11 for 1.x include available firmware information for SONOFF checks. Retired Moes schedules stay protected. Affected TS0601 and ZMS channels reject unreliable TOGGLE commands.
