@@ -11,6 +11,9 @@ require_once __DIR__ . '/Helper/FP400ZoneStatus.php';
 require_once __DIR__ . '/Helper/FP400SoftwareZones.php';
 require_once __DIR__ . '/Helper/DeviceTransactions.php';
 require_once __DIR__ . '/Helper/DeviceCompatibilityState.php';
+require_once __DIR__ . '/Helper/ImouCompatibility.php';
+require_once __DIR__ . '/Helper/YaleCompatibility.php';
+require_once __DIR__ . '/Helper/CompatibilityDecisions.php';
 
 /**
  * Repräsentiert ein einzelnes Zigbee2MQTT-Gerät in Symcon.
@@ -25,6 +28,9 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
     use \Zigbee2MQTT\FP400SoftwareZones;
     use \Zigbee2MQTT\DeviceTransactions;
     use \Zigbee2MQTT\DeviceCompatibilityState;
+    use \Zigbee2MQTT\ImouCompatibility;
+    use \Zigbee2MQTT\YaleCompatibility;
+    use \Zigbee2MQTT\CompatibilityDecisions;
 
     private const DEVICE_ROUTING_TABLE = 'DeviceRoutingTable';
     private const DEVICE_OBSERVED_ROUTE = 'DeviceObservedRoute';
@@ -177,6 +183,12 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
     public function RequestAction(string $ident, mixed $value): void
     {
         switch ($ident) {
+            case 'ConfirmYaleActions':
+            case 'ConfirmSunricherRegular':
+            case 'ConfirmSunricherInverted':
+                $this->ConfirmCompatibilityDecision($ident, $value);
+                return;
+
             case 'RetryDynamicListStatus':
                 $this->RetryDynamicListStatus();
                 return;
@@ -637,6 +649,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
     private function GetConfigurationFormWithAvailableInstanceInterface(): string
     {
         $form = $this->BuildDeviceConfigurationForm(json_decode(file_get_contents(__DIR__ . '/form.json'), true));
+        $this->AddCompatibilityDecisions($form);
         $this->PopulateObservedRouteForm($form);
         $target = $this->GetDeviceRoutingTableTarget();
         if ($target !== null) {

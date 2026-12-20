@@ -85,6 +85,9 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## Fixes
 
+- Existing Yale ZYA-C4-MOD-S locks support one-time activation of typed actions after reviewing automations. The security tile warns about conflicting reports. Users can select the previous Sunricher child lock mapping when its direction is unknown.
+- Extensions 6.15 for Zigbee2MQTT 2.x and 6.11 for 1.x include available firmware information for SONOFF checks. Retired Moes schedules stay protected. Affected TS0601 and ZMS channels reject unreliable TOGGLE commands.
+- The IMOU security tile distinguishes unreported states, tampering and active contact sources. Confirmed ZD1-EN migrations keep the original alarm ID updated. Long warnings and the detail list remain readable on small tiles.
 - Device instances preserve known Boolean mappings and protect historical variables after device updates. For selected devices, retired write actions and conflicting multi-channel commands are blocked. Existing Yale lock actions and unresolved Sunricher mappings require review.
 - On the Yale ZYA-C4-MOD-S, retained actions no longer update `action` again. Two identical actions received in separate regular messages still trigger two updates.
 - Overlapping MQTT list reports no longer mix positional values. A device or topic change keeps the previous report invalid.

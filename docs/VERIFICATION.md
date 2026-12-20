@@ -2,6 +2,29 @@
 
 Stand **20.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
 
+## Gerätekompatibilität und bestehende Automationen
+
+**Arbeitspaket 9 · Entwicklung und lokale Abschlussprüfung · 20.12.2026**
+Modul 7.0 ab `ecab565` (Build 2748), Branch `Symcon-9.1_MQTT5`. Der Ausgangsstand enthielt bereits die Testfälle und den gemeinsamen Migrationscode. Die gebündelten Extensions 6.15 für Zigbee2MQTT 2.x und 6.11 für 1.x übermitteln die Firmware in den Gerätedetails. Keine Installation oder Änderung an einem laufenden System.
+
+### Ergebnis und Nachweise
+
+- 9.1–9.6 untersuchten die sechs Gerätefamilien und legten den [Migrations- und Ereignisvertrag](../Device/README.md#6-php-funktionsreferenz) fest. 9.7–9.8 belegten die Fehler und führten die gemeinsame Prüfung ein. Die [Testdokumentation](../tests/DeviceCompatibility.md) trennt Ausgangsstand, Zwischenstand und Endergebnis.
+- 9.9a–b prüfen die Entscheidung im Formular für Yale und Sunricher gegen Gerätezuordnung, Variablen-ID und Definitionsstand. Weder Bestätigung noch Neustart erzeugen eine Schaltung oder ein Ersatzereignis. Ältere Yale-Endpunktvariablen bleiben erhalten. Die Freigabe erfasst den typisierten Weg. Ein gültiger expliziter MQTT-Auftrag kann weiterhin schalten.
+- 9.9c–e schützen entfallene Zeitpläne, prüfen die Firmware und erhalten getrennte Kanalzuordnungen. Der [Mehrkanalfehler](https://github.com/Koenkk/zigbee2mqtt/issues/34071) ist im geprüften Stand weiterhin relevant. Die generische TOGGLE-Angabe allein reicht für diese Geräte nicht aus.
+- 9.9f aktiviert die IMOU-Spiegelung nur bei nachgewiesenem Definitionswechsel. [Der Vorschlag für IMOU](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14219) war beim Abgleich noch ein Entwurf. Es wurde kein produktiver Converter-Wechsel vorausgesetzt.
+- 9.10 verglich [Converter 26.144.0](https://github.com/Koenkk/zigbee-herdsman-converters/releases/tag/v26.144.0) und [Zigbee2MQTT dev](https://github.com/Koenkk/zigbee2mqtt/blob/62eabeff0240671ca6f56c4b0786bc71dad178d4/package.json#L60-L61). Die Tests simulieren MQTT, Endpunkte und Gerätedaten ohne Funkhardware. 1.125 PHP-Tests mit 13.623 Assertions und 76 JavaScript-Tests bestanden. Alle 53 anfänglichen Fehlerfälle sind enthalten. Die Strukturprüfung läuft über [LibraryTest](../tests/LibraryTest.php). Es gibt kein eigenes Node-Paket mit Lockfile und damit keinen projektspezifischen Abhängigkeitsaudit.
+- Chromium 158, lokale Sicherheitskachel im iframe, synthetische Zustände für Schloss und Kontakt, jeweils 15 Detailzeilen. Bei 256 × 240, 380 × 360 und 640 × 480 Pixeln kamen jeweils acht echte Radereignisse an. Die Detailliste scrollte von 0 bis 396, 354 beziehungsweise 234 Pixel und zurück. Beide Grenzen hielten. Die langen Warntexte blieben innerhalb der Hauptansicht. Die native Konsole, ein echter Symcon-Kernel und die Reihenfolge paralleler produktiver Skripte wurden damit nicht geprüft.
+
+### Plan für eine spätere Praxisprüfung
+
+1. Nach separater Zuordnung und Freigabe des Zielsystems zunächst ausschließlich Modulstand, Extension und vorhandene passende Zigbee2MQTT-Instanzen lesen. Kein Installieren, Reload, MQTT-Auftrag oder Ändern einer Schutzfunktion. Ohne passendes Yale-Gerät entfällt der Hardwaretest. Schlösser außerhalb von Zigbee2MQTT bleiben ausgeschlossen.
+2. Pro vorhandenem Modell Definition, Endpunkte, aktuelle und historische IDs, Benutzeraktionen und bekannte Ereignisverknüpfungen abgleichen. Keine Codes oder privaten Nutzlasten protokollieren. Bei ungeklärter Zuordnung abbrechen. Fehlende Modelle als ausschließlich simuliert kennzeichnen.
+3. Ohne Auslösen einer Aktion regulär eingehende Meldungen, Aktualisierung und Änderung getrennt beobachten. In der nativen Konsole Status, Warnungen und Detailansicht einschließlich Scrollgrenzen prüfen. Keine Bestätigung der Freigabe oder Richtungswahl. Bei Abweichungen die betroffenen Automationen vor jeder Umstellung einzeln prüfen.
+4. Eine spätere aktive Probe benötigt eine eigene Freigabe pro Gerät und Wirkung. Vor einem Rückwechsel Skripte und Zuordnungen sichern, nach dem Wechsel die aktuelle Definition prüfen und erst dann betroffene Automationen wieder zulassen.
+
+**English summary.** Local implementation and regression testing are complete. All 144 compatibility cases pass, including the original 53 failures. See the [migration guide](../Device/README.en.md) for action approvals, event semantics and rollback. Browser checks used the actual tile template with synthetic data. Native client and hardware checks remain separate. Any future production check starts read-only with explicit authorization and excludes unrelated locks.
+
 ## MQTT-Befehle und Empfängerzuordnung
 
 **Arbeitspaket 8 abgeschlossen · Work package 8 completed** · 20.12.2026

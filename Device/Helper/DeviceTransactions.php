@@ -116,6 +116,8 @@ trait DeviceTransactions
     /** Auch Geräte ohne Bridge müssen nach einer Trennung neu prüfen. */
     private function ResetDeviceTransactionSession(): void
     {
+        $this->SetBuffer('YaleReport', '');
+        $this->SetBuffer('ImouReportedValues', '');
         $this->SetBuffer(self::DEVICE_TRANSACTION_SESSION, bin2hex(random_bytes(12)));
         $this->SetBuffer(self::DEVICE_TRANSACTION_SUPPORT, '');
         $previous = (int) $this->GetBuffer(self::DEVICE_TRANSACTION_PARENT);

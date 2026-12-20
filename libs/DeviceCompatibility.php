@@ -37,7 +37,7 @@ final class DeviceCompatibility
                 || ($model === 'BHT-002' && str_starts_with($key, 'program__'))
                 || ($model === 'ZYA-C4-MOD-S' && preg_match('/^(?:lock_)?state_\d+$/D', $key));
         }
-        return \in_array($model, self::CHANNELS, true) && preg_match('/^state(?:_l\d+){0,2}$/D', $key);
+        return \in_array($model, self::CHANNELS, true) && preg_match('/^state(?:_l\d+)*$/D', $key);
     }
 
     /** Eine leere oder strukturell defekte Beschreibung belegt keinen Funktionsverlust. */
@@ -72,6 +72,10 @@ final class DeviceCompatibility
                 }
                 $endpoint = $item['endpoint'] ?? $expose['endpoint'] ?? '';
                 if (!\is_string($endpoint) && !\is_int($endpoint)) {
+                    return null;
+                }
+                if (\in_array($model, self::CHANNELS, true) && $endpoint !== ''
+                    && ($key !== 'state_' . $endpoint || ($expose['endpoint'] ?? $endpoint) !== $endpoint)) {
                     return null;
                 }
                 $field = ['type' => $item['type'], 'access' => $access, 'endpoint' => (string) $endpoint];
@@ -110,6 +114,10 @@ final class DeviceCompatibility
                         && !(str_starts_with($model, 'SR-') && $field['tokens'] === ['UNLOCK', 'LOCK'])) {
                         return null;
                     }
+                    if (\in_array($model, ['ZD1-EN', 'ZD2-EN'], true)
+                        && $field['tokens'] !== ($key === 'contact' ? [false, true] : [true, false])) {
+                        return null;
+                    }
                     if (isset($item['value_toggle'])) {
                         $field['tokens'][] = $item['value_toggle'];
                     }
@@ -136,6 +144,37 @@ final class DeviceCompatibility
         return $fields;
     }
 
+    /** Zusätzliche Geräteinformationen dürfen einen Expose-Zugriff nur einschränken. */
+    public static function ReconcileAccess(string $model, array $fields, array $info): array
+    {
+        if (\in_array($model, ['S60ZBTPF', 'S60ZBTPG'], true) && isset($fields['child_lock'])) {
+            foreach (['softwareBuildID', 'software_build_id'] as $name) {
+                $version = $info[$name] ?? '';
+                if ($version !== '' && (!\is_string($version) || !preg_match('/^\d+\.\d+\.\d+$/D', $version)
+                    || version_compare($version, '2.1.4', '<'))) {
+                    $fields['child_lock']['access'] &= ~2;
+                    $fields['child_lock']['conflict'] = true;
+                }
+            }
+        }
+        if ($model === 'BHT-002' && isset($fields['floor_temperature'])) {
+            if ($fields['floor_temperature']['access'] & 2) {
+                $fields['floor_temperature']['access'] &= ~2;
+                $fields['floor_temperature']['conflict'] = true;
+            }
+            // Beim Bodenfühler ist DP 101 ein Messwert. Alte Zeitpläne nicht zurückschreiben.
+            if (\in_array($info['manufacturerName'] ?? '', ['', '_TZE284_ye5jkfsb'], true)) {
+                foreach (['program', 'max_temperature_limit'] as $key) {
+                    if (isset($fields[$key])) {
+                        $fields[$key]['access'] = 0;
+                        $fields[$key]['conflict'] = true;
+                    }
+                }
+            }
+        }
+        return $fields;
+    }
+
     /** Auch Skripte mit fest eingetragenen IDs können eine entfallene Variable noch verwenden. */
     public static function ProtectedIdent(array $policy, string $ident): bool
     {
@@ -143,7 +182,9 @@ final class DeviceCompatibility
             return false;
         }
         $root = explode('__', $ident, 2)[0];
-        return !empty($policy['blocked']) || isset($policy['retired'][$root]) || self::IsEcho($policy, $ident);
+        return !empty($policy['blocked']) || isset($policy['retired'][$root]) || self::IsEcho($policy, $ident)
+            || ($policy['model'] === 'ZYA-C4-MOD-S' && \in_array($ident, ['state_1', 'lock_state_1'], true))
+            || (!isset($policy['fields'][$root]) && \in_array($policy['model'], ['BHT-002', 'S60ZBTPF', 'S60ZBTPG'], true));
     }
 
     /** Ein doppeltes Suffix muss aus zwei echten Kanälen stammen. Explizite Eigenschaften gehen vor. */
@@ -170,9 +211,15 @@ final class DeviceCompatibility
             if (!empty($policy['blocked'])) {
                 return 'definition unavailable';
             }
+            if ($model === 'ZYA-C4-MOD-S' && ($endpoint !== '' && $endpoint !== '1' || !empty($fields[$key]['conflict']))) {
+                return 'unverified lock endpoint';
+            }
             if ($endpoint !== '') {
                 if ($key === 'state' && isset($fields['state_' . $endpoint])) {
                     $key .= '_' . $endpoint;
+                    if (array_key_exists($key, $payload)) {
+                        return 'duplicate endpoint command';
+                    }
                 } elseif (($fields[$key]['endpoint'] ?? '') !== $endpoint && !($model === 'ZYA-C4-MOD-S' && $endpoint === '1')) {
                     return 'endpoint mismatch';
                 }
@@ -184,6 +231,10 @@ final class DeviceCompatibility
             }
             if ($operation === 'get') {
                 continue;
+            }
+            // Das generische Switch-Expose nennt TOGGLE. Die geprüften Tuya-Converter kennen nur ON/OFF.
+            if (\in_array($model, self::CHANNELS, true) && $value === 'TOGGLE') {
+                return 'unsupported switch toggle';
             }
             if (str_starts_with($key, 'state_l') && \in_array($model, self::CHANNELS, true)) {
                 ++$channels;
@@ -206,11 +257,20 @@ final class DeviceCompatibility
                 }
             }
             if ($field['type'] === 'binary') {
-                $token = $model === 'ZYA-C4-MOD-S' && \is_array($value) ? ($value['state'] ?? null) : $value;
-                if ($model === 'ZYA-C4-MOD-S' && $token === 'TOGGLE') {
+                if ($model === 'ZYA-C4-MOD-S') {
+                    if (\is_array($value)) {
+                        if (array_diff_key($value, ['state' => true, 'code' => true])
+                            || (array_key_exists('code', $value) && !\is_string($value['code']))) {
+                            return 'invalid lock command';
+                        }
+                        $value = $value['state'] ?? null;
+                    }
+                    if (!\is_string($value) || !\in_array(strtoupper($value), ['LOCK', 'UNLOCK', 'TOGGLE'], true)) {
+                        return 'invalid lock token';
+                    }
                     continue;
                 }
-                if (!\in_array($token, $field['tokens'], true)) {
+                if (!\in_array($value, $field['tokens'], true)) {
                     return 'invalid binary token';
                 }
             }

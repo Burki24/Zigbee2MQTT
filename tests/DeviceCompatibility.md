@@ -1,4 +1,4 @@
-# Gerätekompatibilität – Regressionstests aus Teilpaket 9.7
+# Gerätekompatibilität – Regressionstests aus Arbeitspaket 9
 
 [DeviceCompatibilityTest.php](DeviceCompatibilityTest.php) prüft den Gerätevertrag aus Teilpaket 9.6. Grundlage ist Modul 7.0, Build 2746, Commit `eed5796`. Die Tests prüfen die erwarteten Ergebnisse nach einer Korrektur. Alle Fälle werden im normalen PHPUnit-Lauf entdeckt. Es gibt keine erwarteten Ausnahmen für einen fehlerhaften Modulstand.
 
@@ -38,7 +38,17 @@ Die Gruppe `ap9-core` ergänzt 13 Prüfungen für den gemeinsamen Code. Sie umfa
 phpunit -c tests/phpunit.xml --do-not-cache-result --group ap9-core tests/DeviceCompatibilityTest.php
 ```
 
-Die 50 bisherigen Kontrollen und die 13 neuen Fälle bestehen. Von den 53 ursprünglichen Fehlerfällen bestehen 45. Fünf offene IMOU-Fälle betreffen die Aktualisierung der früheren Alarm-ID aus der neuen Kontaktmeldung. Drei weitere betreffen die Kachel bei Rückwechsel, Sabotage und fehlender Erstmeldung. Alle acht bleiben im regulären Testlauf aktiv. Der Schutz der bisherigen Alarm-ID vor der Bereinigung allein gewährleistet noch keine aktuelle Alarmmeldung.
+Auf dem Zwischenstand 9.8 bestanden 50 Kontrollen, 13 neue Fälle und 45 der 53 ursprünglichen Fehlerfälle. Offen waren fünf IMOU-Fälle zur Alarm-ID und drei zur Kachel.
+
+## Geräteprüfung in 9.9 und Abschluss in 9.10
+
+Alle 53 ursprünglichen Fehlerfälle sind behoben und bleiben dauerhaft aktiv. Die [IMOU-Prüfungen](ImouCompatibilityCases.php) sind in die Geräteklasse eingebunden. Die [zusätzlichen Kanalprüfungen](ChannelCompatibilityTest.php) gehören zur selben PHPUnit-Gruppe. Alle 144 Fälle lassen sich gemeinsam ausführen.
+
+```sh
+phpunit -c tests/phpunit.xml --do-not-cache-result --group device-compatibility tests
+```
+
+Der simulierte Formularablauf prüft die einmalige Auswahl beider Sunricher-Richtungen und die Yale-Freigabe bis zum abgefangenen Versand. Ein falscher Endpunkt, eine andere IEEE-Adresse, eine ersetzte Variable und eine veraltete Bestätigung dürfen keine Entriegelung bewirken. Die Yale-Kachel trennt einzelne Meldungen, Retain, Sabotage, Blockaden und konsistente Zustandspaare. Der Test für die sieben zusätzlichen Aktionen folgt dem [Yale-Converter](https://github.com/Koenkk/zigbee-herdsman-converters/blob/v26.144.0/src/devices/yale.ts#L352-L398). Die generische TOGGLE-Angabe ist für die betroffenen [Legacy-Schalter](https://github.com/Koenkk/zigbee-herdsman-converters/blob/v26.144.0/src/lib/legacy.ts#L5113-L5123) und [modernen Datenpunkte](https://github.com/Koenkk/zigbee-herdsman-converters/blob/v26.144.0/src/lib/tuya.ts#L1627) kein Nachweis der Unterstützung.
 
 ## Nachweisgrenzen und ergänzende Tests
 
@@ -47,6 +57,4 @@ Die 50 bisherigen Kontrollen und die 13 neuen Fälle bestehen. Von den 53 urspr�
 - T12 nutzt leere Puffer mit erneutem ApplyChanges, falsche IEEE-Angaben, einen erfolglosen Definitionsabruf und eine zweite Meldung innerhalb eines Schreibvorgangs. Die Tests ergänzen [Konkurrenz](MQTTConcurrencyTest.php) und [Wiederverbindung](MQTTReconnectTest.php). Ein vollständiger Neustart des Symcon-Dienstes sowie Parallelität mehrerer Kernel-Threads sind damit nicht nachgewiesen.
 - T13 berücksichtigt Aktionsskripte, eigene Darstellung, Archivierung, Referenzen, abgewählte Variablen und die Wartung nach Pufferverlust. Die Schutzprüfung ohne registrierte Referenz bildet den Fall einer nur per Nummer genutzten Variable nach.
 - T14 umfasst die sieben Schreibwege bei Moes, Endpunkt- und Fremdtopics, Teilfehler und Zeitüberschreitungen. Die vorhandenen [Empfängertests](MQTTCommandRoutingTest.php) und [Transaktionstests](MQTTTransactionResponseTest.php) decken ergänzend Gruppen, wiederverwendete Namen und Teilantworten ab.
-- Die spätere Bedienung der einmaligen Yale-Freigabe und der Sunricher-Auswahl braucht nach Einführung der entsprechenden Oberfläche zusätzliche Tests. Bis dahin prüfen die Fälle den Zustand vor der Freigabe und gültige Befehle einer neuen Instanz. Für den Bereich Sicherheitsanzeige prüfen die Tests die Daten der Kontaktkachel. Eine spätere Yale-Warnanzeige und die reale Bedienung müssen gesondert nachgewiesen werden.
-
-Die offenen Solltests und die zugehörigen Korrekturen gehören gemäß 9.6 zusammen. Vor der Übernahme den vollständigen Lauf einschließlich der bisherigen Kompatibilitätsfälle wiederholen.
+- Die Formularstruktur und die Aktionen sind mit Stubs geprüft. Für die spätere Praxisprüfung und die Grenzen der lokalen Browserprüfung gilt der [Prüfnachweis](../docs/VERIFICATION.md).

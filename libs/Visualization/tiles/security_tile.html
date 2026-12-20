@@ -140,6 +140,14 @@
             white-space: nowrap;
         }
 
+        .status-value.long {
+            font-size: clamp(16px, min(5.5vw, 6.8vh), 26px);
+            line-height: 1.15;
+            white-space: normal;
+            overflow-wrap: anywhere;
+            text-wrap: balance;
+        }
+
         .status-caption {
             overflow: hidden;
             max-width: 100%;
@@ -161,7 +169,8 @@
             display: grid;
             align-content: start;
             gap: 0;
-            overflow: hidden;
+            overflow-x: hidden;
+            overflow-y: auto;
         }
 
         .row {
@@ -264,11 +273,11 @@
             </button>
 
             <div class="status-wrap">
-                <div class="status-button" id="statusButton">
+                <div class="status-button info" id="statusButton">
                     <svg class="status-icon" id="statusIcon" viewBox="0 0 24 24" aria-hidden="true"></svg>
                 </div>
                 <div class="status-text">
-                    <div class="status-value" id="statusValue">OK</div>
+                    <div class="status-value" id="statusValue">–</div>
                     <div class="status-caption" id="statusCaption">Status</div>
                 </div>
             </div>
@@ -381,8 +390,8 @@
             if (!message.primary || typeof message.primary !== "object") {
                 message.primary = {
                     label: "Status",
-                    formatted: "OK",
-                    level: "safe",
+                    formatted: "–",
+                    level: "info",
                     icon: "shield"
                 };
             }
@@ -414,10 +423,11 @@
 
         function renderPrimary() {
             const primary = data.primary || {};
-            const level = primary.level || "safe";
+            const level = primary.level || "info";
             statusButton.className = `status-button ${level}`;
             statusIcon.innerHTML = iconPaths[primary.icon] || iconPaths.shield;
-            statusValue.textContent = primary.formatted || "OK";
+            statusValue.textContent = primary.formatted || "–";
+            statusValue.classList.toggle("long", statusValue.textContent.length > 10);
             statusCaption.textContent = primary.label || "Status";
         }
 

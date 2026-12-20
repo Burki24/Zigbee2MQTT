@@ -301,7 +301,11 @@ trait PayloadProcessingHelper
         if ($this instanceof \Zigbee2MQTTDevice && $this->DevicePolicy()) {
             $this->WithCompatibilityLock(function () use ($payload, $rawPayload, $retained): void
             {
-                $values = $this->CompatibleReport($payload, $retained, $this->DevicePolicy());
+                $policy = $this->DevicePolicy();
+                $values = $this->CompatibleReport($payload, $retained, $policy);
+                if (($policy['model'] ?? '') === 'ZYA-C4-MOD-S') {
+                    $this->ObserveYaleReport($payload, $values, $retained, $policy);
+                }
                 unset($values['exposes']);
                 $this->processDeviceLists($values, $rawPayload, $retained);
             });
@@ -342,6 +346,10 @@ trait PayloadProcessingHelper
                 fn (): mixed => $this->WithTranslationCache(function () use ($payload, $rawPayload, $retained): void
                 {
                     $this->processPayloadBatch($payload, $rawPayload, $retained);
+                    // Auch reine Alarme und verworfene Teilmeldungen können die Anzeige ändern.
+                    if ($this instanceof \Zigbee2MQTTDevice && $this->GetBuffer('YaleReport') !== '') {
+                        $this->pendingTileUpdates['security'] = $this->UpdateSecurityTileValue(...);
+                    }
                     if ($this->pendingTileUpdates !== []) {
                         $type = $this->payloadTile['type'] ?? $this->GetCustomTileType();
                         if (isset($this->pendingTileUpdates[$type])) {
@@ -398,6 +406,9 @@ trait PayloadProcessingHelper
             ? $this->ObserveDynamicLists($payload, $rawPayload, $retained) : null;
         try {
             $this->processPayloadValues($payload);
+            if ($this instanceof \Zigbee2MQTTDevice) {
+                $this->CompleteImouReport($payload, $retained);
+            }
         } catch (\Throwable $error) {
             if ($report !== null) {
                 $this->RejectDynamicListReport($report);

@@ -205,7 +205,8 @@ trait VariableCatalogHelper
                 $row['state'] = $this->Translate('Historical or unverified');
                 $row['action'] = '';
             } elseif (!empty($policy['fields'][$ident]['conflict'])
-                || ($ident === 'state' && $policy && $policy['model'] === 'ZYA-C4-MOD-S' && ($policy['original']['state']['existing'] ?? true))
+                || ($ident === 'state' && $policy && $policy['model'] === 'ZYA-C4-MOD-S' && ($policy['original']['state']['existing'] ?? true)
+                    && empty($policy['original']['state']['approved']))
                 || ($ident === 'child_lock' && $policy && empty($policy['original']['child_lock']['tokens']))) {
                 $row['state'] = $this->Translate('Check write access');
             }

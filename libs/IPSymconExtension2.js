@@ -1,6 +1,6 @@
 /*
  IPSymconExtension
- Version: 6.14
+ Version: 6.15
 */
 
 const OBSERVED_ROUTE_REFRESH_MS = 60_000;
@@ -321,6 +321,9 @@ class IPSymconExtension {
             return payload;
         }
 
+        if (device.zh.softwareBuildID != null) {
+            payload.softwareBuildID = device.zh.softwareBuildID;
+        }
         payload.endpoints = this.#createEndpointPayload(device);
         payload.options = options;
         payload.definition_options = definition.options ?? [];

@@ -1,6 +1,6 @@
 /*
  IPSymconExtension
- Version: 6.10
+ Version: 6.11
 */
 
 class IPSymconExtension {
@@ -212,6 +212,9 @@ class IPSymconExtension {
             return payload;
         }
 
+        if (device.zh.softwareBuildID != null) {
+            payload.softwareBuildID = device.zh.softwareBuildID;
+        }
         payload.endpoints = this.#createEndpointPayload(device);
         payload.options = options;
         payload.definition_options = definition.options ?? [];

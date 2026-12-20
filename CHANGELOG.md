@@ -86,6 +86,9 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## Fixes
 
+- Bei vorhandenen Yale-Schlössern ZYA-C4-MOD-S lässt sich der typisierte Schaltweg nach Prüfung der Automationen einmalig freigeben. Die Sicherheitskachel warnt vor widersprüchlichen Meldungen. Bei unklarer Sunricher-Kindersicherung ist die bisherige Boolean-Richtung auswählbar.
+- Die Extensions 6.15 für Zigbee2MQTT 2.x und 6.11 für 1.x liefern vorhandene Firmwareangaben für die SONOFF-Prüfung. Bei Moes bleiben entfallene Zeitpläne geschützt. Die betroffenen TS0601- und ZMS-Kanäle lehnen unsichere TOGGLE-Befehle ab.
+- Die IMOU-Sicherheitskachel unterscheidet fehlende Meldungen, Sabotage und aktive Kontaktquellen. Nach bestätigter Umstellung eines ZD1-EN wird die bisherige Alarm-ID weitergeführt. Lange Warntexte und die Detailliste sind auch auf kleinen Kacheln lesbar.
 - Die Geräteinstanz erhält bekannte Boolean-Zuordnungen und schützt historische Variablen nach einem Geräteupdate. Für ausgewählte Geräte werden entfallene Schreibaktionen und widersprüchliche Mehrkanalbefehle gesperrt. Bestehende Yale-Schlossaktionen und ungeklärte Sunricher-Zuordnungen benötigen eine Prüfung.
 - Beim Yale ZYA-C4-MOD-S lösen mit Retain zugestellte Aktionen keine erneute Aktualisierung von `action` aus. Zwei regulär empfangene gleichlautende Aktionen bleiben zwei Aktualisierungen.
 - Überlappende MQTT-Listenmeldungen vermischen keine Positionswerte mehr. Nach einem Geräte- oder Topicwechsel bleibt der alte Meldungsstatus ungültig.

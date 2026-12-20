@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/stubs/autoload.php';
 require_once __DIR__ . '/../Device/module.php';
+require_once __DIR__ . '/ImouCompatibilityCases.php';
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -78,6 +79,8 @@ final class CompatibilityDevice extends Zigbee2MQTTDevice
 #[Group('device-compatibility')]
 final class DeviceCompatibilityTest extends TestCase
 {
+    use ImouCompatibilityCases;
+
     private const IEEE = '0x00124b0000000001';
     private int $id;
     private int $gateway;
@@ -1092,6 +1095,232 @@ final class DeviceCompatibilityTest extends TestCase
         $this->assertSilent();
     }
 
+    public function testYaleConfirmationIsLocalAndBoundToTheOriginalVariable(): void
+    {
+        $id = IPS_CreateVariable(VARIABLETYPE_BOOLEAN);
+        IPS_SetParent($id, $this->id);
+        IPS_SetIdent($id, 'state');
+        $this->installYale();
+        $token = $this->compatibilityConfirmation('ConfirmYaleActions');
+        $this->client->publications = [];
+        $this->device->RequestAction('ConfirmYaleActions', 'stale');
+        $this->device->WriteValueBoolean('state', false);
+        $this->assertSilent();
+        $this->device->RequestAction('ConfirmYaleActions', $token);
+        $this->assertSame([], $this->device->writes);
+        $this->assertSilent();
+        $this->assertStringNotContainsString('ConfirmYaleActions', $this->device->GetConfigurationForm());
+        $this->device->restartWithEmptyBuffers();
+        $this->installYale();
+        $this->device->WriteValueBoolean('state', false);
+        $this->assertPublish(['state' => 'UNLOCK']);
+        IPS_SetIdent($id, 'oldState');
+        $new = IPS_CreateVariable(VARIABLETYPE_BOOLEAN);
+        IPS_SetParent($new, $this->id);
+        IPS_SetIdent($new, 'state');
+        $this->device->RequestAction('ConfirmYaleActions', $token);
+        $this->device->WriteValueBoolean('state', false);
+        $this->assertSilent();
+    }
+
+    public function testYaleRejectsInconsistentEndpointBeforeAnyProbe(): void
+    {
+        $this->installYale();
+        $this->assertTrue($this->device->Command('1/set', '{"state":"LOCK"}'));
+        $this->assertPublish(['state' => 'LOCK'], 'lab/Desk/1/set');
+        $this->device->definition['endpoints'][1]['clusters']['input'] = ['genPowerCfg'];
+        $this->refresh($this->device->definition['exposes'], true);
+        $this->assertFalse($this->device->SendSetCommand(['state' => 'UNLOCK']));
+        $this->assertNotSame('ok', $this->device->RequestSet(['state' => 'LOCK'], 500)['status']);
+        $this->assertFalse($this->device->CommandExt('Desk/196/set', '{"state":"LOCK"}'));
+        $this->assertSilent();
+    }
+
+    public function testYaleSecurityTileNeedsMatchingPairFromOneReport(): void
+    {
+        $this->installYale();
+        $this->assertSame('info', $this->device->primary()['level']);
+        $this->receive(['state' => 'LOCK', 'lock_state' => 'locked'], true);
+        $this->assertNotSame('safe', $this->device->primary()['level']);
+        $this->receive(['state' => 'LOCK', 'lock_state' => 'locked']);
+        $this->assertSame('safe', $this->device->primary()['level']);
+        $this->receive(['battery' => 80]);
+        $this->assertSame('safe', $this->device->primary()['level']);
+        $this->receive(['state' => 'LOCK']);
+        $this->receive(['lock_state' => 'locked']);
+        $this->assertNotSame('safe', $this->device->primary()['level']);
+        $this->receive(['state' => 'UNLOCK', 'lock_state' => 'locked']);
+        $this->assertSame('warning', $this->device->primary()['level']);
+        $this->receive(['state' => 'LOCK', 'lock_state' => 'locked', 'alarm' => 'deadbolt_jammed']);
+        $this->assertSame('alert', $this->device->primary()['level']);
+        $this->receive(['state' => 'LOCK', 'lock_state' => 'locked', 'tamper' => true]);
+        $this->assertSame('alert', $this->device->primary()['level']);
+        $this->device->restartWithEmptyBuffers();
+        $this->assertNotSame('safe', $this->device->primary()['level']);
+    }
+
+    public function testYaleConverterActionsMissingFromEnumArePreserved(): void
+    {
+        $this->installYale();
+        foreach (['keypad_lock', 'keypad_unlock', 'manual_lock_key_or_thumbturn', 'manual_unlock_key_or_thumbturn', 'lock_module', 'unlock_module', 'manual_lock_touch'] as $name) {
+            $this->receive(['action' => $name]);
+            $this->assertSame($name, GetValue($this->variable('action')));
+        }
+        $this->receive(['action' => 'manual_lock_touch'], true);
+        $this->receive(['action' => 'invented_action']);
+        $this->assertSame(array_fill(0, 7, 'action'), $this->device->writes);
+    }
+
+    public function testSunricherChoiceDoesNotRewriteHistoryOrReverseOldScripts(): void
+    {
+        $id = IPS_CreateVariable(VARIABLETYPE_BOOLEAN);
+        IPS_SetParent($id, $this->id);
+        IPS_SetIdent($id, 'child_lock');
+        SetValue($id, true);
+        $this->install('SR-ZG9092A', self::childLock());
+        $token = $this->compatibilityConfirmation('ConfirmSunricherInverted');
+        $this->client->publications = [];
+        $this->device->RequestAction('ConfirmSunricherInverted', $token);
+        $this->device->RequestAction('ConfirmSunricherRegular', $token);
+        $this->assertSame([], $this->device->writes);
+        $this->assertTrue(GetValue($id));
+        $this->assertSilent();
+        $this->device->restartWithEmptyBuffers();
+        $this->client->publications = [];
+        $this->device->WriteValueBoolean('child_lock', true);
+        $this->assertPublish(['child_lock' => 'UNLOCK']);
+        $this->receive(['child_lock' => 'LOCK']);
+        $this->assertFalse(GetValue($id));
+    }
+
+    public function testYaleEarlierGeneratedEndpointNeverActivatesLockOrReceivesUpdates(): void
+    {
+        $old = IPS_CreateVariable(VARIABLETYPE_BOOLEAN);
+        IPS_SetParent($old, $this->id);
+        IPS_SetIdent($old, 'state_1');
+        $this->installYale();
+        $this->device->WriteValueBoolean('state', false);
+        $this->device->WriteValueBoolean('state_1', false);
+        $this->assertFalse($this->device->Command('set', '{"state_196":"UNLOCK"}'));
+        $this->assertSilent();
+        $this->receive(['state_1' => 'UNLOCK', 'state' => 'LOCK', 'lock_state' => 'locked']);
+        $this->assertSame(0, IPS_GetVariable($old)['VariableUpdated']);
+        $this->assertTrue(GetValue($this->variable('state')));
+        $this->assertNotDeletable('state_1');
+        $this->compatibilityConfirmation('ConfirmYaleActions');
+    }
+
+    public function testSunricherRegularChoiceKeepsLockMeaningAcrossRollback(): void
+    {
+        $id = IPS_CreateVariable(VARIABLETYPE_BOOLEAN);
+        IPS_SetParent($id, $this->id);
+        IPS_SetIdent($id, 'child_lock');
+        $this->install('SR-ZG9095B', self::childLock());
+        $this->device->RequestAction('ConfirmSunricherRegular', $this->compatibilityConfirmation('ConfirmSunricherRegular'));
+        $this->refresh(self::childLock(true), true);
+        $this->client->publications = [];
+        $this->assertSame([], $this->device->writes);
+        $this->device->WriteValueBoolean('child_lock', true);
+        $this->assertPublish(['child_lock' => 'LOCK']);
+        $this->receive(['child_lock' => 'LOCK']);
+        $this->assertTrue(GetValue($id));
+    }
+
+    public function testAdvertisedTuyaToggleCannotSilentlySwitchOff(): void
+    {
+        $this->installSwitch('TS0601_switch_3_gang', 3, [], true);
+        $this->device->WriteValueString('state_l2', 'TOGGLE');
+        $this->assertFalse($this->device->Command('set', '{"state_l2":"TOGGLE"}'));
+        $this->assertSilent();
+        $this->device->WriteValueBoolean('state_l2', false);
+        $this->assertPublish(['state_l2' => 'OFF']);
+    }
+
+    public function testYaleActionApprovalDoesNotSurviveAnotherIeeeOrOldForm(): void
+    {
+        $id = IPS_CreateVariable(VARIABLETYPE_BOOLEAN);
+        IPS_SetParent($id, $this->id);
+        IPS_SetIdent($id, 'state');
+        $this->installYale();
+        $token = $this->compatibilityConfirmation('ConfirmYaleActions');
+        $this->device->RequestAction('ConfirmYaleActions', $token);
+        $this->device->definition['ieeeAddr'] = '0x00124b0000000002';
+        $this->refresh($this->device->definition['exposes'], true);
+        $this->assertNotSame($token, $this->compatibilityConfirmation('ConfirmYaleActions'));
+        $this->client->publications = [];
+        $this->device->RequestAction('ConfirmYaleActions', $token);
+        $this->device->WriteValueBoolean('state', false);
+        $this->assertSilent();
+    }
+
+    public function testYalePreservesExplicitRawTokensAndFiltersPrivateReports(): void
+    {
+        $this->installYale();
+        $this->assertTrue($this->device->SendSetCommand(['state' => 'lock']));
+        $this->assertPublish(['state' => 'lock']);
+        $this->assertTrue($this->device->Command('set', '{"state":"TOGGLE"}'));
+        $this->assertPublish(['state' => 'TOGGLE']);
+        $this->device->WriteValueString('state', 'TOGGLE');
+        $this->assertFalse($this->device->SendSetCommand(['state' => ['state' => 'LOCK', 'code' => []]]));
+        $this->assertSilent();
+        $this->receive(['state' => 'LOCK', 'lock_state' => 'locked', 'pin_code' => 'dummy-code', 'code' => 'dummy-code']);
+        $this->assertStringNotContainsString('dummy-code', json_encode($this->device->GetVariableMaintenanceInputs(), JSON_THROW_ON_ERROR));
+    }
+
+    public function testYaleSafetyTileInvalidatesPartialOrDisconnectedReports(): void
+    {
+        $this->installYale();
+        $this->receive(['lock_state' => 'locked', 'state' => 'LOCK']);
+        $this->assertStringContainsString('Reported locked', $this->device->GetVisualizationTile());
+        $this->receive(['state' => 'INVALID']);
+        $this->assertNotSame('safe', $this->device->primary()['level']);
+        $this->receive(['state' => 'UNLOCK', 'lock_state' => 'not_fully_locked']);
+        $this->assertSame('warning', $this->device->primary()['level']);
+        $this->receive(['state' => 'LOCK', 'lock_state' => 'locked']);
+        $this->device->MessageSink(time(), $this->id, FM_DISCONNECT, []);
+        $this->assertNotSame('safe', $this->device->primary()['level']);
+    }
+
+    public function testYaleRecognizesExtensionClusterStringsAndRejectsAnUnverifiedCap(): void
+    {
+        $this->installYale();
+        $this->device->definition['endpoints'][1]['clusters']['input'] = ['257'];
+        $this->refresh($this->device->definition['exposes'], true);
+        $this->device->WriteValueBoolean('state', true);
+        $this->assertPublish(['state' => 'LOCK']);
+        unset($this->device->definition['manufacturerName']);
+        $this->refresh($this->device->definition['exposes'], true);
+        $this->assertFalse($this->device->SendSetCommand(['state' => 'UNLOCK']));
+        $this->assertSilent();
+    }
+
+    public function testUnclearedYaleTamperIsNotHiddenByAnUnrelatedPair(): void
+    {
+        $this->installYale();
+        $this->receive(['tamper' => true]);
+        $this->receive(['state' => 'LOCK', 'lock_state' => 'locked']);
+        $this->assertSame('alert', $this->device->primary()['level']);
+        $this->receive(['state' => 'LOCK', 'lock_state' => 'locked', 'tamper' => false], true);
+        $this->assertSame('alert', $this->device->primary()['level']);
+        $this->receive(['state' => 'LOCK', 'lock_state' => 'locked', 'tamper' => false]);
+        $this->assertSame('safe', $this->device->primary()['level']);
+    }
+
+    public function testConflictingFloorAndProgramExposeSuspendsExistingChildActions(): void
+    {
+        $this->installMoes();
+        $key = 'program__weekdays_p1_hour';
+        $id = $this->variable($key);
+        $this->assertTrue(HasAction($id));
+        $this->refresh([...self::moes(false), self::moes(true)[2]], true);
+        $this->assertFalse(HasAction($id));
+        $this->device->WriteValueInteger($key, 9);
+        $this->assertSilent();
+        $this->refresh(self::moes(false), true);
+        $this->assertSame($id, $this->variable($key));
+        $this->assertTrue(HasAction($id));
+    }
+
     private static function binary(string $property, mixed $on = true, mixed $off = false, int $access = 1): array
     {
         return ['type' => 'binary', 'name' => $property, 'property' => $property, 'access' => $access, 'value_on' => $on, 'value_off' => $off];
@@ -1175,6 +1404,13 @@ final class DeviceCompatibilityTest extends TestCase
         $this->install('BHT-002', self::moes(false), ['manufacturerName' => $floorVariant ? '_TZE284_ye5jkfsb' : '_TZE200_ye5jkfsb']);
     }
 
+    private function compatibilityConfirmation(string $action): string
+    {
+        $form = $this->device->GetConfigurationForm();
+        $this->assertSame(1, preg_match("/'" . $action . "', '([a-f0-9]{64})'/", $form, $matches), $action);
+        return $matches[1];
+    }
+
     private function installYale(): void
     {
         $this->install('ZYA-C4-MOD-S', [
@@ -1195,7 +1431,7 @@ final class DeviceCompatibilityTest extends TestCase
         return $lock ? [$switch, ...self::childLock()] : [$switch];
     }
 
-    private function installSwitch(string $model, int $channels, array $extra = []): array
+    private function installSwitch(string $model, int $channels, array $extra = [], bool $toggle = false): array
     {
         $features = $model === 'ZMS-206EU-3' ? self::plug(false) : [];
         $keys = [];
@@ -1203,7 +1439,8 @@ final class DeviceCompatibilityTest extends TestCase
             $key = 'state_' . $endpoint;
             $keys[] = $key;
             $features[] = ['type' => 'switch', 'endpoint' => $endpoint, 'features' => [
-                ['name' => 'state', 'endpoint' => $endpoint] + self::binary($key, 'ON', 'OFF', $model === 'ZMS-206EU-3' ? 7 : 3)
+                ['name' => 'state', 'endpoint' => $endpoint] + ($toggle ? ['value_toggle' => 'TOGGLE'] : [])
+                    + self::binary($key, 'ON', 'OFF', $model === 'ZMS-206EU-3' ? 7 : 3)
             ]];
         }
         $this->install($model, $features);

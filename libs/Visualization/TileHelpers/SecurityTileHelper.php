@@ -82,6 +82,9 @@ trait SecurityTileHelper
      */
     protected function BuildSecurityTileData(): array
     {
+        $policy = $this instanceof \Zigbee2MQTTDevice ? $this->DevicePolicy() : [];
+        $imou = \in_array($policy['model'] ?? '', ['ZD1-EN', 'ZD2-EN'], true);
+        $reported = $imou ? $this->ImouReportedValues($policy) : [];
         $values = [];
         foreach ($this->GetSecurityTileIdents() as $ident) {
             $variableID = $this->GetObjectIDByIdent($ident);
@@ -98,9 +101,25 @@ trait SecurityTileHelper
                 'level'     => $this->GetSecurityTileLevel($ident, $rawValue),
                 'primary'   => \in_array($ident, $this->GetSecurityTilePrimaryIdents(), true)
             ];
+            if (!$imou || !\in_array($ident, ['contact', 'alarm', 'tamper'], true)) {
+                continue;
+            }
+            if (!isset($policy['fields'][$ident])) {
+                // Alte Alarmkopien und inaktive Kontakte sind keine aktuelle zweite Quelle.
+                unset($values[$ident]);
+                continue;
+            }
+            if (($reported[$ident]['id'] ?? null) !== $variableID || ($reported[$ident]['value'] ?? null) !== $rawValue) {
+                // Gemeldete Warnungen niemals als Entwarnung zeigen, auch nach einem Neustart.
+                if (IPS_GetVariable($variableID)['VariableUpdated'] === 0 || $values[$ident]['level'] !== 'alert') {
+                    $values[$ident]['formatted'] = $this->Translate('Unknown');
+                    $values[$ident]['level'] = 'warning';
+                    $values[$ident]['value'] = null;
+                }
+            }
         }
 
-        $primary = $this->BuildSecurityTilePrimaryState($values);
+        $primary = $imou ? $this->BuildImouPrimaryState($values, $policy) : $this->BuildSecurityTilePrimaryState($values);
 
         return [
             'type'    => 'security',
@@ -119,6 +138,34 @@ trait SecurityTileHelper
             $this->GetSecurityTilePrimaryIdents(),
             $this->GetSecurityTileDetailIdents()
         )));
+    }
+
+    /** Sabotage und unabhängige Alarme haben Vorrang vor einer geschlossenen Tür. */
+    private function BuildImouPrimaryState(array $values, array $policy): array
+    {
+        foreach (['tamper', 'alarm', 'contact'] as $ident) {
+            if (($values[$ident]['level'] ?? '') === 'alert') {
+                $primary = $this->BuildSecurityTilePrimaryCandidate($ident, $values[$ident]);
+                if ($ident !== 'tamper' && isset($values['alarm']['value'], $values['contact']['value'])
+                    && $values['alarm']['value'] === $values['contact']['value']) {
+                    $primary['formatted'] = $this->Translate('Conflicting states');
+                }
+                return $primary;
+            }
+        }
+        $sources = array_intersect(['contact', 'alarm'], array_keys($policy['fields']));
+        if (\count($sources) === 1 && isset($values[current($sources)])) {
+            $ident = current($sources);
+            return $this->BuildSecurityTilePrimaryCandidate($ident, $values[$ident]);
+        }
+        return [
+            'ident'     => '',
+            'label'     => 'Status',
+            'value'     => null,
+            'formatted' => $this->Translate('Unknown'),
+            'level'     => 'warning',
+            'icon'      => 'shield'
+        ];
     }
 
     /**
@@ -365,17 +412,17 @@ trait SecurityTileHelper
             'device_status'   => 'Verfuegbarkeit',
             'voltage'         => 'Spannung',
             'illuminance',
-            'illuminance_lux' => 'Helligkeit',
-            'temperature'     => 'Temperatur',
-            'humidity'        => 'Luftfeuchtigkeit',
-            'magnetic_status' => 'Magnetkontakt',
-            'close_signal'    => 'Schliesssignal',
-            'alarm_siren'     => 'Alarmsirene',
-            'alarm_siren_duration' => 'Dauer Alarmsirene',
-            'vibration_limit' => 'Erschuetterungsgrenze',
-            'vibration_siren' => 'Vibrationssirene',
+            'illuminance_lux'          => 'Helligkeit',
+            'temperature'              => 'Temperatur',
+            'humidity'                 => 'Luftfeuchtigkeit',
+            'magnetic_status'          => 'Magnetkontakt',
+            'close_signal'             => 'Schliesssignal',
+            'alarm_siren'              => 'Alarmsirene',
+            'alarm_siren_duration'     => 'Dauer Alarmsirene',
+            'vibration_limit'          => 'Erschuetterungsgrenze',
+            'vibration_siren'          => 'Vibrationssirene',
             'vibration_siren_duration' => 'Dauer Vibrationssirene',
-            default           => $ident
+            default                    => $ident
         };
     }
 

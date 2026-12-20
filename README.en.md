@@ -34,7 +34,7 @@ Connect [Zigbee2MQTT](https://www.zigbee2mqtt.io) to Symcon. The library discove
 - Symcon **9.1 or newer**.
 - A working Zigbee2MQTT installation and a Zigbee coordinator compatible with it.
 - An MQTT broker, either Symcon's MQTT Server or an external broker such as Mosquitto.
-- The matching Symcon extension installed in Zigbee2MQTT. The library bundles **6.14 for Zigbee2MQTT 2.x** and **6.10 for Zigbee2MQTT 1.x**. Confirm installation or update manually in the bridge. Features that use newer extension responses require the current extension. The general minimum remains 6.05.
+- The matching Symcon extension installed in Zigbee2MQTT. The library bundles **6.15 for Zigbee2MQTT 2.x** and **6.11 for Zigbee2MQTT 1.x**. Confirm installation or update manually in the bridge. Features that use newer extension responses require the current extension. The general minimum remains 6.05.
 
 MQTT5Klient is optional. You can keep your existing MQTT instances and connections when updating. Zigbee2MQTT supports the Symcon MQTT Server, the MQTT 3.1.1 client and the MQTT 5 Client from either the original Mosquitto package or MQTT5Klient.
 
@@ -120,7 +120,7 @@ Failed legacy expose migration preserves its source files and restores the previ
 1. Create a complete backup of the Symcon 9.0 installation.
 2. Upgrade Symcon to 9.1 and verify that the existing instances load.
 3. Change the branch of the existing module library from `dev_V6` to `Symcon-9.1_MQTT5` and update the library.
-4. Check the extension version in the bridge. If necessary, manually confirm the update to 6.14 for Zigbee2MQTT 2.x or 6.10 for 1.x. Then check the bridge, existing devices, and groups.
+4. Check the extension version in the bridge. If necessary, manually confirm the update to 6.15 for Zigbee2MQTT 2.x or 6.11 for 1.x. Then check the bridge, existing devices, and groups.
 
 See the [7.0 release notes](docs/BETA_RELEASE_NOTES.md) for the changes. To return to Symcon 9.0, restore the backup taken before the upgrade.
 

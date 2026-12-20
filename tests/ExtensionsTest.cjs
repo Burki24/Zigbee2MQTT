@@ -443,6 +443,19 @@ for (const filename of ['IPSymconExtension.js', 'IPSymconExtension2.js']) {
         assert.deepEqual(h.errors, []);
     });
 
+    test(`${filename}: device details preserve supplied firmware without inventing a version`, async () => {
+        for (const version of ['2.1.3', '2.1.4', 'unknown', undefined]) {
+            const device = {
+                name: 'Desk', ieeeAddr: '0x00124b0000000001', definition: {model: 'S60ZBTPF'},
+                zh: {softwareBuildID: version, endpoints: []}, exposes() { return []; }
+            };
+            const h = createHarness(filename, 'house/z2m', [device]);
+            await h.extension.onMQTTMessage({topic: 'house/z2m/SymconExtension/request/getDeviceInfo/Desk', message: '{"transaction":55}'});
+            assert.equal(h.published[0].payload.softwareBuildID, version);
+            assert.deepEqual(h.errors, []);
+        }
+    });
+
     test(`${filename}: device details and lists report modern and legacy OTA capabilities`, async () => {
         const cases = [
             [{ota: true}, true],
@@ -538,7 +551,7 @@ for (const filename of ['IPSymconExtension.js', 'IPSymconExtension2.js']) {
             topic: 'SymconExtension/lists/response/getDevicesLight',
             payload: {list: [], transaction: 42}
         }]);
-        const expectedVersion = filename === 'IPSymconExtension2.js' ? /Version: 6\.14\r?\n/ : /Version: 6\.10\r?\n/;
+        const expectedVersion = filename === 'IPSymconExtension2.js' ? /Version: 6\.15\r?\n/ : /Version: 6\.11\r?\n/;
         assert.match(fs.readFileSync(path.join(__dirname, '..', 'libs', filename), 'utf8'), expectedVersion);
     });
 }
