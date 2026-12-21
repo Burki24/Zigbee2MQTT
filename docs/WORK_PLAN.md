@@ -1,12 +1,12 @@
-# Arbeitsplan nach Arbeitspaket 15
+# Arbeitsplan nach Arbeitspaket 16
 
-**Stand 21.12.2026 · Modul 7.0 Build 2766 · `Symcon-9.1_MQTT5`**
+**Stand 21.12.2026 · Modul 7.0 Build 2768 · `Symcon-9.1_MQTT5`**
 
-Die [Befehlsprüfung für geänderte Exposes](VERIFICATION.md#skriptbefehle-und-geänderte-exposes) ist einschließlich der verfügbaren Praxisfälle abgeschlossen. Der separate Schreibtest für den Zemismart-Datenpunkt 13 aus Arbeitspaket 9 bleibt zurückgestellt.
+Die [Prüfung der Tastendrücke und Bewegungsmeldungen](VERIFICATION.md#tastendrücke-und-bewegungsmeldungen) ist lokal abgeschlossen. Der separate Schreibtest für den Zemismart-Datenpunkt 13 aus Arbeitspaket 9 bleibt zurückgestellt.
 
 ## Nächste Arbeitspakete
 
-**Als Nächstes folgt Arbeitspaket 16.** Die Pakete 16 und 17 bereiten mögliche Upstream-Änderungen vor. Paket 18 wird beim nächsten Versionswechsel fällig.
+**Als Nächstes folgt Arbeitspaket 17.** Paket 18 wird beim nächsten Versionswechsel fällig.
 
 ### Berichtslage am 21.12.2026
 
@@ -20,12 +20,6 @@ Ausgewertet wurden die Tagesberichte vom 19. und 20. Dezember bis **20.12., 07:5
 
 ## Geplante Arbeiten
 
-### 16 · Ereignisse und Automationen · vor Converter-Übernahme
-
-[EnOcean Green Power](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14226) soll verspätete Kopien desselben Funktelegramms länger erkennen. Der [IKEA-Vorschlag](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14222) ergänzt auch `action=motion` neben `occupancy` für E1525/E1745. Bei fehlenden oder unplausiblen Bewegungsmeldungen [Aqara E1](https://github.com/Koenkk/zigbee2mqtt/issues/34077) und [FP300](https://github.com/Koenkk/zigbee2mqtt/issues/34055) als getrennte Fehlerberichte beobachten.
-
-Die [Ereignistests](../tests/ConverterCompatibilityCases.php) um zwei echte identische Betätigungen, eine upstream verworfene Kopie, gleichzeitige Aktion und Belegung sowie eine reine Zustandsmeldung erweitern. Empfang, Reihenfolge, „Aktualisiert“ und „Geändert“ getrennt nachweisen. Keine zeitbasierte Unterdrückung gleicher MQTT-Werte in Symcon und keine erfundene Freimeldung.
-
 ### 17 · Erneutes Geräteinterview und Endpunkte · vor Herdsman-Übernahme
 
 [Herdsman #2007](https://github.com/Koenkk/zigbee-herdsman/pull/2007) würde bei `ignoreCache` Endpunkte neu aufbauen und Metadaten leeren. Zuerst klären, welche manuellen und OTA-Abläufe diesen Pfad nutzen. Erfolgreiches, abgebrochenes und verspätetes Interview mit unveränderten, fehlenden und neu zugeordneten Endpunkten nachstellen. [Geräteabruf](../Device/module.php), [Gruppeninformationen](../Group/module.php), Bindings und [Variablenwartung](../libs/Maintenance/StaleVariableCleanupHelper.php) gemeinsam prüfen.
@@ -34,11 +28,11 @@ Ein Zwischenstand darf keine Löschung oder automatische Neuzuordnung bewirken. 
 
 ### 18 · Abnahme beim Versionswechsel · ereignisabhängig
 
-1. Bei Veröffentlichung die Tags, tatsächlich eingebundenen Abhängigkeiten und endgültigen Änderungen prüfen. Den bereits übernommenen [Moes ZM9LT1](https://github.com/Koenkk/zigbee-herdsman-converters/pull/13916) erst nach Einbindung in Zigbee2MQTT als verfügbar bewerten. Offene Punkte aus 10 und 11 zu Gruppen, Szenen, IMOU, Legrand, AVATTO und Tuya gegen die vorhandenen Tests abgleichen.
+1. Bei Veröffentlichung die Tags, tatsächlich eingebundenen Abhängigkeiten und endgültigen Änderungen prüfen. Den bereits übernommenen [Moes ZM9LT1](https://github.com/Koenkk/zigbee-herdsman-converters/pull/13916) erst nach Einbindung in Zigbee2MQTT als verfügbar bewerten. Offene Punkte aus 10 und 11 zu Gruppen, Szenen, IMOU, Legrand, AVATTO und Tuya gegen die vorhandenen Tests abgleichen. Die offenen Praxisfälle aus Paket 15 bei passender Hardware nachholen und die endgültigen Ereignismeldungen aus Paket 16 prüfen.
 2. [Wiederverbindung und Transaktionen](VERIFICATION.md#wiederverbindung-und-versionswechsel) einschließlich Namensschutz, Retain und RAW-Export erneut prüfen. PHP- und JavaScript-Gesamtlauf, Stil, Syntax und Dokumentation abschließen. Für einen notwendigen Versionswechsel kann diese Prüfung vorgezogen werden.
 3. Je Paket Befund, Korrektur und Prüfgrenze getrennt dokumentieren. Praxisprüfungen beginnen mit einer Versions- und Bestandsprüfung. Schreibtests bedürfen einer eigenen Festlegung von Ziel, Umfang und Rückstellung.
 
-## Rückblick auf die Arbeitspakete 10 bis 15
+## Rückblick auf die Arbeitspakete 10 bis 16
 
 Die folgenden Abschnitte halten den damaligen Prüfauftrag und das Ergebnis fest. Offene Upstream-Vorschläge werden in Paket 18 erneut bewertet.
 
@@ -126,3 +120,10 @@ Der [Prüfnachweis](VERIFICATION.md#wiederverbindung-und-versionswechsel) vergle
 | Praxis | Auf Build 2766 wurden der MINI-ZBDIM mit 0,5 Sekunden und 42 weitere Standardaktionen geprüft. Null Sekunden und die vier fehlenden Zielmodelle bleiben in Paket 18 zu prüfen, sobald die Voraussetzungen vorliegen. |
 
 **Für die Variablenwartung vorgemerkt.** Die ältere Ganzzahlvariable aus Paket 14 und die weiterhin aktiven Standardaktionen von `indicator_mode` beim MINI-ZB1GP sowie `calibration` beim MINI-ZBRBS getrennt auf Nutzung prüfen. Keine automatische Löschung oder Umleitung auf andere Eigenschaften.
+
+## 16 · Ereignisse und Automationen · abgeschlossen
+
+- [EnOcean Green Power](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14226) mit und ohne verspätete Kopie geprüft. Echte gleiche Tastendrücke bleiben einzeln auswertbar. Kein Zeitfilter in Symcon.
+- [IKEA E1525/E1745](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14222) mit beiden Feldreihenfolgen, identischer Wiederholung und Teilmeldungen geprüft. „Aktualisiert“ und „Geändert“ getrennt nachgewiesen. Die Reihenfolge der Schreibvorgänge bleibt erhalten.
+- [Aqara E1](https://github.com/Koenkk/zigbee2mqtt/issues/34077) und [FP300](https://github.com/Koenkk/zigbee2mqtt/issues/34055) getrennt beobachten. Keine künstliche Freimeldung und keine Gleichsetzung von PIR und Präsenz.
+- [Acht Regressionstests](../tests/ConverterCompatibilityCases.php), beide Anleitungen und [Gesamtlauf](VERIFICATION.md#tastendrücke-und-bewegungsmeldungen) abgeschlossen. Die beiden Converter-Vorschläge sind noch offen. Keine Änderung der Modul- oder Extension-Logik.

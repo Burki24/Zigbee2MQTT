@@ -2,6 +2,39 @@
 
 Stand **21.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
 
+## Tastendrücke und Bewegungsmeldungen
+
+**Arbeitspaket 16 · 21.12.2026 · Modul 7.0 Build 2768**
+
+Der [Entwicklungszweig von Zigbee2MQTT](https://github.com/Koenkk/zigbee2mqtt/blob/62eabeff0240671ca6f56c4b0786bc71dad178d4/package.json) verwendet beim Abgleich Converter 26.144.0. Beide unten geprüften Vorschläge sind noch offen. Die vorhandene [Verarbeitung](../libs/ModulHelper/PayloadProcessingHelper.php) schreibt die Felder der aktuellen Nachricht in den hier geprüften Fällen in Empfangsreihenfolge. Der zusammengeführte Zustand dient nicht als Quelle neuer Tastendrücke. Keine Änderung des Laufzeitcodes oder der Extension.
+
+### EnOcean Green Power
+
+Der [Vorschlag #14226](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14226) berücksichtigt bei [drei EnOcean-Convertern](https://github.com/Koenkk/zigbee-herdsman-converters/blob/7c7399adbbcae866d5c59a3e1aec448a0cdc86e5/src/devices/enocean.ts) den Funkzähler pro Gerät und Befehl für bis zu 600 Sekunden. Die [Vergleichsfunktion](https://github.com/Koenkk/zigbee-herdsman-converters/blob/7c7399adbbcae866d5c59a3e1aec448a0cdc86e5/src/lib/utils.ts#L110) wurde mit einer simulierten Uhr isoliert ausgeführt. Die Kopie von Zähler 41 nach 137 Sekunden passierte das bisherige Zehn-Sekunden-Fenster und wurde mit dem längeren Fenster verworfen. Ein neuer Zähler 42 mit demselben Befehl passierte beide. Bei exakt 600 Sekunden wurde 41 wieder angenommen. Die Funktion merkt sich höchstens fünf Zähler pro Schlüssel. Nach fünf neueren Zählern passierte die alte Kopie auch vor Ablauf der Zeit.
+
+Die PHP-Tests spielen die daraus abgeleiteten MQTT-Folgen für PTM 215Z ein. Von zwei Tastendrücken und einer verspäteten Kopie erreichten je nach Converter-Verhalten zwei oder drei Aktionen die Testinstanz. Sie schrieb jede veröffentlichte Aktion genau einmal. Eine folgende reine `linkquality`-Meldung wiederholte keine gespeicherte Aktion. Ein Zeitfilter auf den Text `press_1` würde auch echte Wiederholungen verlieren.
+
+### IKEA E1525/E1745
+
+Der [Vorschlag #14222](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14222) ergänzt in [tradfriOccupancy](https://github.com/Koenkk/zigbee-herdsman-converters/blob/4cef94216316a3c186d124f84fbe5b2feef5a4fd/src/lib/ikea.ts#L541) die Aktion `motion`. Im isolierten Lauf mit simuliertem Timer und Speicher ergaben die Transaktionsnummern 1, 1, 2 zwei Bewegungsmeldungen. Die Timerfunktion veröffentlichte anschließend nur `occupancy=false`. Mit `occupancy_timeout=0` wurde kein Timer angelegt.
+
+| Empfang in Symcon | Beobachtung im Test |
+|---|---|
+| Aktualisierte Definition | Die Belegungsvariable behielt ihre ID. Die neue Aktion erhielt keinen Schreibzugriff und kein künstliches Ereignis. |
+| `action` vor `occupancy` bei zuvor freiem Raum | Unmittelbar nach dem Schreiben von `motion` stand die Belegung noch auf frei. Anschließend wurde sie wahr. |
+| Umgekehrte Reihenfolge | Beim Schreiben der Aktion war die Belegung bereits wahr. |
+| Gleiche Meldung erneut | Beide Variablen wurden erneut aktualisiert. Der Änderungszeitpunkt blieb jeweils gleich. |
+| Nur Belegung oder nur Aktion | Nur das empfangene Feld wurde geschrieben. Eine Freimeldung ließ den letzten Aktionstext und seine Zeitfelder unverändert. |
+
+Die Reihenfolge gilt für die Schreibvorgänge im Modul. Wann ein produktives Ereignisskript eingeplant wird, ist damit nicht festgelegt. Eine Automation für jeden Bewegungsimpuls sollte auf die Aktualisierung von `action` mit dem Wert `motion` reagieren. Für Zustandswechsel genügt die Änderung von `occupancy`. Beide Auslöser für denselben Vorgang können eine Doppelreaktion erzeugen.
+
+### Zwei getrennte Aqara-Meldungen
+
+- [E1 RTCGQ15LM, #34077](https://github.com/Koenkk/zigbee2mqtt/issues/34077) beschreibt ausbleibende Belegungsmeldungen. Im Test blieben die Zeitfelder von `occupancy` bei zunächst ausschließlich gemeldeter Helligkeit und Batterie auf null. Nach bestätigter Belegung lösten weitere Teilmeldungen einschließlich einer gespeicherten Batteriemeldung keine Freigabe aus.
+- [FP300 PS-S04D, #34055](https://github.com/Koenkk/zigbee2mqtt/issues/34055) beschreibt PIR-Meldungen im zeitlichen Zusammenhang mit einer Attributabfrage. Das Modul verarbeitete `pir_detection=true` bei `presence=false` unabhängig. Ein reines PIR-Update erneuerte die Präsenz nicht. Das Ende der PIR-Erkennung löschte eine inzwischen gemeldete Präsenz nicht. Der vermutete Zusammenhang mit der Geräteabfrage wurde nicht an Hardware untersucht.
+
+**Nachweis und Grenzen.** [Acht neue Fälle](../tests/ConverterCompatibilityCases.php) mit 103 Assertions bestanden. Gesamtlauf unter PHP 8.5.10 mit 1.235 Tests und 15.070 Assertions sowie 85 JavaScript-Tests erfolgreich. PHP-Syntax, Stil, JSON und Dokumentationsprüfung bestanden. Die Converter-Ausschnitte wurden separat mit synthetischen Eingaben geprüft. Die dauerhaften Regressionstests beginnen am MQTT-Eingang. Keine Funk-, Broker- oder Produktivprüfung. Abgleich der endgültigen Definitionen in Paket 18.
+
 ## Skriptbefehle und geänderte Exposes
 
 **Arbeitspaket 15 · 21.12.2026 · Modul 7.0 Build 2766**

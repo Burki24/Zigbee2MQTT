@@ -73,6 +73,12 @@ Der Filter `--filter testVoltage` in [DeviceCompatibilityTest.php](DeviceCompati
 
 Die [13 Fälle](ConverterCommandCases.php) laufen in [DeviceCompatibilityTest.php](DeviceCompatibilityTest.php) mit dem Filter `--filter 'test(Tongou|WritableTuya|UnknownConverter|PhilipsHardware|AtlanticQuiet|SonoffZero|MoesFault)'`. Der Testclient prüft auch den Empfänger bei Befehlen aus einer zweiten Instanz. Beim Rückwechsel der Moes-Definition während der Probe darf nur die Probe erscheinen. Die [Ergebnisse](../docs/VERIFICATION.md#skriptbefehle-und-geänderte-exposes) unterscheiden die angebotene Auswahl von den tatsächlich im Converter implementierten Stufen.
 
+## Ereignisse in Arbeitspaket 16
+
+Die [acht Fälle](ConverterCompatibilityCases.php) starten in [DeviceCompatibilityTest.php](DeviceCompatibilityTest.php) mit `--filter 'test(EnOcean|IkeaMotion|AqaraMotion)'`. Die beiden EnOcean-Folgen bilden die Ausgabe des Converters mit und ohne verspätete Kopie ab. Ein verworfenes Telegramm erzeugt keinen Aufruf von `ReceiveData`. Eine folgende Meldung zur Verbindungsqualität prüft, dass die gespeicherte Aktion im Modul nicht erneut ausgelöst wird.
+
+Der Kernel-Stub speichert Sekunden. Die Tests setzen vor der nächsten Meldung nur seine beiden Zeitfelder auf unterschiedliche feste Ausgangswerte und prüfen sie danach getrennt. Der Testclient erfasst den Versand, die Testinstanz protokolliert die Variablenschreibvorgänge. Bei IKEA liest sie unmittelbar nach dem Schreiben von `action` auch `occupancy`. [Prüfnachweis und Grenzen](../docs/VERIFICATION.md#tastendrücke-und-bewegungsmeldungen).
+
 ## Nachweisgrenzen und ergänzende Tests
 
 - Die Instanz läuft mit Symcon-Stubs, synthetischen Gerätebeschreibungen und dem vorhandenen [MQTT-5-Testclient](fixtures/DiscoveryMqtt5Client/module.php). Er zeichnet klassische Nachrichten, Proben und bestätigte Anfragen auf. Auch ein einziger unerlaubter Versand verletzt die Sperre. Ein simuliertes `ok` prüft die Transaktionszuordnung und bestätigt keine physische Schaltung.

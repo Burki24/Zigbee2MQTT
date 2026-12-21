@@ -173,6 +173,163 @@ trait ConverterCompatibilityCases
         $this->assertSilent();
     }
 
+    public function testEnOceanIdenticalPressesUpdateTwiceEvenWithoutARelease(): void
+    {
+        $this->install('PTM 215Z', [self::choices('action', ['press_1', 'release_1'])]);
+        $action = $this->variable('action');
+        $this->receive(['action' => 'press_1']);
+        $this->assertSame('press_1', GetValue($action));
+        $this->assertGreaterThan(0, IPS_GetVariable($action)['VariableChanged']);
+        self::markConverterTimes($action);
+        $this->receive(['action' => 'press_1']);
+        $this->assertSame(['action', 'action'], $this->device->writes);
+        $this->assertSame('press_1', GetValue($action));
+        $this->assertGreaterThan(100, IPS_GetVariable($action)['VariableUpdated']);
+        $this->assertSame(90, IPS_GetVariable($action)['VariableChanged']);
+        $this->receive(['action' => 'release_1']);
+        $this->assertSame('release_1', GetValue($action));
+        $this->assertGreaterThan(90, IPS_GetVariable($action)['VariableChanged']);
+        $this->assertSame(['action', 'action', 'action'], $this->device->writes);
+        $this->assertSilent();
+    }
+
+    public static function enOceanDeliveries(): iterable
+    {
+        // Funkzähler 41, verspätete Kopie von 41, dann 42. Nur MQTT-Ausgaben gelangen zum Modul.
+        yield 'copy dropped upstream' => [null, 2];
+        yield 'copy published by older converter' => [['action' => 'press_1'], 3];
+    }
+
+    #[DataProvider('enOceanDeliveries')]
+    public function testEnOceanOnlyDeliveredActionsReachAutomations(?array $lateDelivery, int $expected): void
+    {
+        $this->install('PTM 215Z', [self::choices('action', ['press_1']), self::measurement('linkquality', 'lqi', 1)]);
+        $action = $this->variable('action');
+        $this->receive(['action' => 'press_1']);
+        self::markConverterTimes($action);
+        if ($lateDelivery !== null) {
+            $this->receive($lateDelivery);
+        }
+        // Eine reine Zustandsmeldung darf die noch im zusammengeführten Payload stehende Aktion nicht wiederholen.
+        $this->receive(['linkquality' => 80]);
+        $data = $this->device->GetVariableMaintenanceInputs();
+        $this->assertSame('press_1', $data['LastPayload']['action']);
+        $this->assertArrayNotHasKey('action', $data['LatestPayload']);
+        $this->assertSame($lateDelivery !== null, IPS_GetVariable($action)['VariableUpdated'] > 100);
+        $this->assertSame(90, IPS_GetVariable($action)['VariableChanged']);
+        $this->receive(['action' => 'press_1']);
+        $this->assertSame([...array_fill(0, $expected - 1, 'action'), 'linkquality', 'action'], $this->device->writes);
+        $this->assertSame([], $this->device->directWrites);
+        $this->assertSilent();
+    }
+
+    public static function ikeaMotionOrders(): iterable
+    {
+        yield 'converter order' => [['action' => 'motion', 'occupancy' => true, 'illuminance_above_threshold' => false], false];
+        yield 'occupancy first' => [['occupancy' => true, 'illuminance_above_threshold' => false, 'action' => 'motion'], true];
+    }
+
+    #[DataProvider('ikeaMotionOrders')]
+    public function testIkeaMotionKeepsReportOrderAndDoesNotReplayActionOnClear(array $report, bool $occupiedAtAction): void
+    {
+        $old = [self::binary('occupancy'), self::binary('illuminance_above_threshold')];
+        $this->install('E1525/E1745', $old);
+        $occupancy = $this->variable('occupancy');
+        $this->receive(['occupancy' => false]);
+        $this->refresh([...$old, self::choices('action', ['motion'])], true);
+        $action = $this->variable('action');
+        $this->assertSame($occupancy, $this->variable('occupancy'));
+        $this->assertFalse(HasAction($action));
+        $this->assertSame(0, IPS_GetVariable($action)['VariableUpdated']);
+        $this->assertSame(['occupancy'], $this->device->writes);
+        $this->device->writes = [];
+        $seen = [];
+        $this->device->afterWrite = static function (string $ident) use (&$seen, $action, $occupancy): void
+        {
+            if ($ident === 'action') {
+                $seen[] = [GetValue($action), GetValue($occupancy)];
+            }
+        };
+        $this->receive($report);
+        $this->assertSame(array_keys($report), $this->device->writes);
+        $this->assertSame([['motion', $occupiedAtAction]], $seen);
+        $this->assertTrue(GetValue($occupancy));
+        self::markConverterTimes($action, $occupancy);
+        $this->receive($report);
+        $this->assertSame([['motion', $occupiedAtAction], ['motion', true]], $seen);
+        foreach ([$action, $occupancy] as $id) {
+            $this->assertGreaterThan(100, IPS_GetVariable($id)['VariableUpdated']);
+            $this->assertSame(90, IPS_GetVariable($id)['VariableChanged']);
+        }
+        self::markConverterTimes($action, $occupancy);
+        $this->receive(['occupancy' => false]);
+        $this->assertFalse(GetValue($occupancy));
+        $this->assertGreaterThan(90, IPS_GetVariable($occupancy)['VariableChanged']);
+        $this->assertSame('motion', GetValue($action));
+        $this->assertSame(100, IPS_GetVariable($action)['VariableUpdated']);
+        $this->assertSame(90, IPS_GetVariable($action)['VariableChanged']);
+        $this->assertSame([...array_keys($report), ...array_keys($report), 'occupancy'], $this->device->writes);
+        $this->assertSame([], $this->device->directWrites);
+        $this->assertSilent();
+    }
+
+    public function testIkeaMotionPartialMessagesNeverSupplyTheOtherProperty(): void
+    {
+        $this->install('E1525/E1745', [self::binary('occupancy'), self::choices('action', ['motion'])]);
+        $occupancy = $this->variable('occupancy');
+        $action = $this->variable('action');
+        $this->receive(['occupancy' => true]);
+        $this->assertSame(0, IPS_GetVariable($action)['VariableUpdated']);
+        $this->receive(['occupancy' => false]);
+        self::markConverterTimes($occupancy);
+        $this->receive(['action' => 'motion']);
+        $this->assertFalse(GetValue($occupancy));
+        $this->assertSame(100, IPS_GetVariable($occupancy)['VariableUpdated']);
+        $this->assertSame(90, IPS_GetVariable($occupancy)['VariableChanged']);
+        $this->assertSame('motion', GetValue($action));
+        $this->assertSame(['occupancy', 'occupancy', 'action'], $this->device->writes);
+        $this->assertSilent();
+    }
+
+    public function testAqaraMotionE1MissingOccupancyRemainsUnreportedOrKeepsLastValue(): void
+    {
+        $this->install('RTCGQ15LM', [self::binary('occupancy'), self::measurement('battery', '%', 1), self::measurement('illuminance', 'lx', 1)]);
+        $occupancy = $this->variable('occupancy');
+        $this->receive(['illuminance' => 42, 'battery' => 80]);
+        $this->assertSame(0, IPS_GetVariable($occupancy)['VariableUpdated']);
+        $this->assertSame(0, IPS_GetVariable($occupancy)['VariableChanged']);
+        $this->receive(['occupancy' => true]);
+        self::markConverterTimes($occupancy);
+        $this->receive(['battery' => 78], true);
+        $this->receive(['illuminance' => 0]);
+        $this->assertTrue(GetValue($occupancy));
+        $this->assertSame(100, IPS_GetVariable($occupancy)['VariableUpdated']);
+        $this->assertSame(90, IPS_GetVariable($occupancy)['VariableChanged']);
+        $this->assertSame(['illuminance', 'battery', 'occupancy', 'battery', 'illuminance'], $this->device->writes);
+        $this->assertSilent();
+    }
+
+    public function testAqaraMotionFP300PirDoesNotSubstituteForPresence(): void
+    {
+        $this->install('PS-S04D', [self::binary('presence', true, false, 5), self::binary('pir_detection', true, false, 5)]);
+        $presence = $this->variable('presence');
+        $pir = $this->variable('pir_detection');
+        $this->receive(['presence' => false, 'pir_detection' => true]);
+        $this->assertFalse(GetValue($presence));
+        $this->assertTrue(GetValue($pir));
+        self::markConverterTimes($presence, $pir);
+        $this->receive(['pir_detection' => true]);
+        $this->assertSame(100, IPS_GetVariable($presence)['VariableUpdated']);
+        $this->assertGreaterThan(100, IPS_GetVariable($pir)['VariableUpdated']);
+        $this->assertSame(90, IPS_GetVariable($pir)['VariableChanged']);
+        $this->receive(['presence' => true]);
+        $this->receive(['pir_detection' => false]);
+        $this->assertTrue(GetValue($presence));
+        $this->assertFalse(GetValue($pir));
+        $this->assertSame(['presence', 'pir_detection', 'pir_detection', 'presence', 'pir_detection'], $this->device->writes);
+        $this->assertSilent();
+    }
+
     public function testRepeatedConverterLutronBrightnessUsesBothWritePaths(): void
     {
         $this->install('Z3-1BRL', [self::choices('action', ['brightness']),
@@ -468,6 +625,19 @@ trait ConverterCompatibilityCases
         RequestAction($this->variable('state'), false);
         $this->assertPublish(['state' => 'OFF']);
     }
+
+    /** Der Kernel-Stub speichert Sekunden. Feste Ausgangszeiten machen Wiederholungen ohne Wartezeit messbar. */
+    private static function markConverterTimes(int ...$ids): void
+    {
+        $storage = new ReflectionProperty(IPS\VariableManager::class, 'variables');
+        $variables = $storage->getValue();
+        foreach ($ids as $id) {
+            $variables[$id]['VariableUpdated'] = 100;
+            $variables[$id]['VariableChanged'] = 90;
+        }
+        $storage->setValue(null, $variables);
+    }
+
     private static function measurement(string $property, string $unit, int $access = 5): array
     {
         return ['type' => 'numeric', 'property' => $property, 'name' => $property, 'access' => $access, 'unit' => $unit];

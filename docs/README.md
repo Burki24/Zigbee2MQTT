@@ -14,7 +14,8 @@ All module directories and `actions/` include German and English READMEs coverin
 ## Entwicklung und Nachweise / Development and evidence
 
 - [Prüfnachweis / Verification](VERIFICATION.md) – Geräteereignisse, Lichtgruppen, Szenen, Gerätekompatibilität, MQTT-Befehle, dynamische MQTT-Listen, FP400-Praxistests, Erkennen-Migration, Dokumentationsprüfung, Abgleich mit Beta 5.43 und Grenzen der Prüfungen.
-- [Arbeitsplan / Work plan](WORK_PLAN.md) – Ereignisse, Geräteinterviews und Versionswechsel sowie Ergebnisse der Arbeitspakete 10 bis 15.
+- [Arbeitsplan / Work plan](WORK_PLAN.md) – Geräteinterviews und Versionswechsel sowie Ergebnisse der Arbeitspakete 10 bis 16.
+- [Ereignisse / Events](VERIFICATION.md#tastendrücke-und-bewegungsmeldungen) – Tastendrücke, Bewegungsmeldungen und Reihenfolge der Variablenaktualisierungen.
 - [Skriptbefehle / Script commands](VERIFICATION.md#skriptbefehle-und-geänderte-exposes) – Schreibschutz, unterstützte Empfindlichkeitsstufen und Rückwechsel der Gerätebeschreibung.
 - [Spannungswerte / Voltage readings](VERIFICATION.md#spannungswerte-und-einheiten) – Umrechnung, Einheiten der Kanäle, Archiv und Grenzen des Bestandsvergleichs.
 - [Große RAW-Netzwerkkarten / Large RAW network maps](VERIFICATION.md#raw-export) – abgeschlossene Größen-, Datei- und Blockprüfung einschließlich beider gespeicherten Karten im Produktivsystem.
