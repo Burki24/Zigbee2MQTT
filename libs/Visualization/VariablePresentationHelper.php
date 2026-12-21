@@ -55,11 +55,7 @@ trait VariablePresentationHelper
     protected function BuildStoredFeaturePresentation(array $feature, ?string $groupType = null, string $profileName = ''): ?array
     {
         $property = strtolower((string) ($feature['property'] ?? ''));
-        $unit = isset($feature['unit']) && \is_string($feature['unit'])
-            ? strtolower(str_replace(' ', '', trim($feature['unit'])))
-            : '';
-
-        if ($property === 'voltage' && $unit === 'mv') {
+        if ($property === 'voltage' && self::NormalizeVoltageUnit($feature['unit'] ?? null) === 'mV') {
             $feature['unit'] = 'V';
             foreach (['value_min', 'value_max', 'value_step'] as $key) {
                 if (isset($feature[$key]) && \is_numeric($feature[$key])) {

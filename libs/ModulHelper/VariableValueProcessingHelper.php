@@ -276,7 +276,7 @@ trait VariableValueProcessingHelper
             if ($this->processSpecialVariable($key, $value)) {
                 return true;
             }
-            $value = self::convertMillivoltToVolt($value);
+            $value = $this->VoltageInVolts($key, $value);
             $this->SendDebug(__FUNCTION__, 'Voltage nach Konvertierung: ' . $value, 0);
         }
 
@@ -527,7 +527,7 @@ trait VariableValueProcessingHelper
      *
      * @see \Zigbee2MQTT\ModulBase::convertKelvinToMired()
      * @see \Zigbee2MQTT\ModulBase::normalizeValueToRange()
-     * @see \Zigbee2MQTT\ModulBase::convertMillivoltToVolt()
+     * @see \Zigbee2MQTT\ModulBase::VoltageInVolts()
      * @see \IPSModule::SendDebug()
      * @see is_array()
      * @see json_encode()
@@ -560,8 +560,7 @@ trait VariableValueProcessingHelper
                 $this->SendDebug(__FUNCTION__, 'Converted brightness value: ' . $adjustedValue, 0);
                 return $adjustedValue;
             case 'voltage':
-                // Konvertiere mV zu V
-                $adjustedValue = self::convertMillivoltToVolt($value);
+                $adjustedValue = $this->VoltageInVolts($ident, $value);
                 $this->SendDebug(__FUNCTION__, 'Converted voltage value: ' . $adjustedValue, 0);
                 return $adjustedValue;
             default:
@@ -569,20 +568,50 @@ trait VariableValueProcessingHelper
         }
     }
 
-    /**
-     * convertMillivoltToVolt
-     *
-     * Konvertiert Millivolt in Volt, wenn der Wert größer als 400 ist.
-     *
-     * @param float $value Der zu konvertierende Wert in Millivolt.
-     * @return float Der konvertierte Wert in Volt.
-     */
-    private static function convertMillivoltToVolt(float $value): float
+    /** Die Sondervariable voltage speichert Volt. Kanalwerte behalten ihre eigene Einheit. */
+    private function VoltageInVolts(string $property, float $value): float
     {
-        if ($value > 400) { // Werte über 400 sind in mV
-            return $value * 0.001; // Umrechnung von mV in V mit Faktor 0.001
+        $unit = $this->GetVoltageUnit($property);
+        // Den bisherigen Faktor beibehalten, damit gleiche Messungen bitgleich bleiben.
+        if ($unit === 'mV' || ($unit === null && $value > 400)) {
+            return $value * 0.001;
         }
-        return $value; // Werte <= 400 sind bereits in V
+        return $value;
+    }
+
+    /** Der Variablenkatalog kann ältere Einträge enthalten. Nur aktuelle, eindeutige Exposes zählen. */
+    private function GetVoltageUnit(string $property): ?string
+    {
+        $unit = null;
+        $pending = $this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES);
+        while ($pending !== []) {
+            $feature = array_pop($pending);
+            if (!\is_array($feature) || $this->IsExposeCompositeContainer($feature)) {
+                continue;
+            }
+            if (($feature['property'] ?? $feature['name'] ?? '') === $property) {
+                $candidate = self::NormalizeVoltageUnit($feature['unit'] ?? null);
+                if (($feature['type'] ?? '') !== 'numeric' || $candidate === null || ($unit !== null && $unit !== $candidate)) {
+                    return null;
+                }
+                $unit = $candidate;
+            }
+            if (\is_array($feature['features'] ?? null)) {
+                foreach ($feature['features'] as $child) {
+                    $pending[] = $child;
+                }
+            }
+        }
+        return $unit;
+    }
+
+    private static function NormalizeVoltageUnit(mixed $unit): ?string
+    {
+        return match (\is_string($unit) ? strtolower(str_replace(' ', '', trim($unit))) : '') {
+            'mv'    => 'mV',
+            'v'     => 'V',
+            default => null
+        };
     }
 
     /**

@@ -92,6 +92,7 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 - **MQTT reconnects.** Late replies from a previous session no longer confirm pending Bridge, Extension or watchdog requests. Availability reports received during an outage no longer refill the Bridge cache. An interrupted RAW scan preserves the last topology and requires a manual restart.
 
 - **Device compatibility.** The Heiman S1-TL tile distinguishes alarm levels. Scripts can no longer write the protected measurements and alarms of the S1-TL, Heatzy Micro Duo and Third Reality 3RSP02028BZ. AVATTO TS0601_thermostat_14 keeps retired variables and prevents unintended valve commands.
+- **Voltage.** With an explicit unit, the module now handles `voltage` readings at or below 400 mV and above 400 V correctly. The switch tile and its history chart label channel readings in mV correctly. Existing archive values are unchanged.
 
 - **Light groups and scenes.** After a complete refresh with extension 6.16 (2.x) or 6.12 (1.x), unsupported lighting values no longer persist in the group cache. Existing variables are preserved. The group option `transition` accepts fractional seconds and rejects negative values before sending.
 

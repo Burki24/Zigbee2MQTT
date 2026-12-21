@@ -218,6 +218,145 @@ trait ConverterCompatibilityCases
         $this->assertSilent();
     }
 
+    public static function voltageReadings(): iterable
+    {
+        yield 'normal battery' => ['mV', 3000, 3.0];
+        yield 'below old limit' => ['mV', 399, 0.399];
+        yield 'at old limit' => ['mV', 400, 0.4];
+        yield 'above old limit' => ['mV', 401, 0.401];
+        yield 'zero' => ['mV', 0, 0.0];
+        yield 'negative' => ['mV', -500, -0.5];
+        yield 'scale once' => ['mV', 415000, 415.0];
+        yield 'volts at old limit' => ['V', 400, 400.0];
+        yield 'volts above old limit' => ['V', 415, 415.0];
+        yield 'fractional volts' => [' V ', 400.5, 400.5];
+    }
+
+    #[DataProvider('voltageReadings')]
+    public function testVoltageUsesDeclaredUnitOnEveryReport(string $unit, float $raw, float $expected): void
+    {
+        $this->install('Meter', [self::measurement('voltage', $unit, 1)]);
+        $id = $this->variable('voltage');
+        $this->device->directWrites = [];
+        foreach ([false, false, true] as $retained) {
+            $this->receive(['voltage' => $raw], $retained);
+            $this->assertEqualsWithDelta($expected, GetValue($id), 1e-10);
+        }
+        $this->receive(['voltage' => null]);
+        $this->receive(['battery' => 80]);
+        $this->assertSame(['voltage', 'voltage', 'voltage'], $this->device->directWrites);
+        $this->assertNotContains('voltage', $this->device->writes);
+        $this->assertSame(' V', IPS_GetVariable($id)['VariablePresentation']['SUFFIX']);
+        $this->assertSame($id, $this->variable('voltage'));
+        $this->assertSilent();
+    }
+
+    public function testVoltageRefreshAndRestartKeepHistoryAndCustomPresentation(): void
+    {
+        $mv = self::measurement('voltage', 'mV', 1) + ['value_min' => 0, 'value_max' => 5000, 'value_step' => 1];
+        $volt = self::measurement('voltage', 'V', 1);
+        $this->install('Meter', [$mv]);
+        $id = $this->variable('voltage');
+        $this->assertEquals(5, IPS_GetVariable($id)['VariablePresentation']['MAX']);
+        $custom = ['PRESENTATION' => VARIABLE_PRESENTATION_VALUE_PRESENTATION, 'SUFFIX' => ' custom'];
+        IPS_SetVariableCustomPresentation($id, $custom);
+        $archive = IPS_CreateInstance('{43192F0B-135B-4CE7-A0A7-1475603F3060}');
+        AC_SetLoggingStatus($archive, $id, true);
+        $past = [['TimeStamp' => time() - 60, 'Value' => 400.0]];
+        AC_AddLoggedValues($archive, $id, $past);
+        $this->receive(['voltage' => 3000]);
+        $this->device->directWrites = [];
+        $this->refresh([$volt], true);
+        $this->device->restartWithEmptyBuffers();
+        $this->assertSame([], $this->device->directWrites);
+        $this->assertSame(3.0, GetValue($id));
+        $this->receive(['voltage' => 415]);
+        $this->assertSame(415.0, GetValue($id));
+        $this->assertSame(415, $this->device->GetVariableMaintenanceInputs()['LastPayload']['voltage']);
+        $this->refresh([$mv]);
+        $this->assertSame(415.0, GetValue($id));
+        $this->receive(['voltage' => 400]);
+        $this->assertSame(0.4, GetValue($id));
+        $this->assertSame(400, $this->device->GetVariableMaintenanceInputs()['LastPayload']['voltage']);
+        $this->assertSame(['voltage', 'voltage'], $this->device->directWrites);
+        $this->assertSame($id, $this->variable('voltage'));
+        $this->assertSame($custom, IPS_GetVariable($id)['VariableCustomPresentation']);
+        $this->assertTrue(AC_GetLoggingStatus($archive, $id));
+        $this->assertSame($past, AC_GetLoggedValues($archive, $id, 0, $past[0]['TimeStamp'], 0));
+        $this->assertSilent();
+    }
+
+    public function testVoltageFallbackDoesNotDependOnDefinitionOrderOrOtherFields(): void
+    {
+        $mv = self::measurement('voltage', 'mV', 1);
+        $volt = self::measurement('voltage', 'V', 1);
+        $missing = $mv;
+        unset($missing['unit']);
+        $this->install('Meter', [$volt]);
+        $id = $this->variable('voltage');
+        foreach ([[$missing], [$mv, $volt], [$volt, $mv], [$missing, $volt], [self::measurement('voltage', '?')]] as $definitions) {
+            $this->refresh($definitions);
+            $this->receive(['voltage' => 400]);
+            $this->assertSame(400.0, GetValue($id));
+            $this->receive(['voltage' => 3000]);
+            $this->assertSame(3.0, GetValue($id));
+        }
+        $this->assertSilent();
+    }
+
+    public function testVoltageUsesCurrentMqttDefinitionWithoutReplayingEarlierReports(): void
+    {
+        $mv = self::measurement('voltage', 'mV', 1);
+        $volt = self::measurement('voltage', 'V', 1);
+        $this->install('Meter', [$volt]);
+        $id = $this->variable('voltage');
+        $this->receive(['voltage' => 415]);
+        $this->device->directWrites = [];
+        $this->receive(['exposes' => [$mv]]);
+        $this->assertSame([], $this->device->directWrites);
+        $this->assertSame(415.0, GetValue($id));
+        $this->receive(['voltage' => 400]);
+        $this->assertSame(0.4, GetValue($id));
+        $this->receive(['exposes' => [$volt, $volt], 'voltage' => 415]);
+        $this->assertSame(415.0, GetValue($id));
+        $this->receive(['exposes' => [], 'voltage' => 3000]);
+        $this->assertSame(3.0, GetValue($id));
+        $this->assertSame(['voltage', 'voltage', 'voltage'], $this->device->directWrites);
+        $this->assertSilent();
+    }
+
+    public function testVoltageChannelUnitsAndCompositeValuesStayIndependent(): void
+    {
+        $this->install('Meter', [
+            ['type' => 'switch', 'features' => [self::binary('state_1'), self::binary('state_2'), self::measurement('voltage', 'V', 1)]],
+            ['type' => 'composite', 'property' => 'diagnostics', 'features' => [self::measurement('voltage', 'mV', 1)]],
+            ['name' => 'voltage', 'endpoint' => '1'] + self::measurement('voltage_1', 'mV', 1),
+            ['name' => 'voltage', 'endpoint' => '2'] + self::measurement('voltage_2', 'V', 1),
+            self::measurement('battery_voltage', 'V', 1),
+            self::measurement('valve_motor_running_voltage', 'mV', 1)
+        ]);
+        $sample = ['voltage' => 415, 'voltage_1' => 3000, 'voltage_2' => 420, 'battery_voltage' => 3.1, 'valve_motor_running_voltage' => 2500];
+        $this->receive($sample);
+        foreach ($sample as $key => $raw) {
+            $this->assertEquals($raw, GetValue($this->variable($key)), $key);
+        }
+        $this->assertSame(['voltage_1', 'voltage_2', 'battery_voltage', 'valve_motor_running_voltage'], $this->device->writes);
+        $archive = IPS_CreateInstance('{43192F0B-135B-4CE7-A0A7-1475603F3060}');
+        $id = $this->variable('voltage_1');
+        AC_SetLoggingStatus($archive, $id, true);
+        AC_AddLoggedValues($archive, $id, [['TimeStamp' => time() - 60, 'Value' => 2900]]);
+        $this->device->RequestAction('MeteredSwitchTile.OpenArchive', '{"ident":"voltage_1","range":"day"}');
+        $tile = json_decode($this->device->lastTile, true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame('mV', $tile['archive']['unit']);
+        $this->assertSame(2900, $tile['archive']['points'][0]['value']);
+        $values = $tile['values'];
+        $this->assertSame('mV', $values['voltage_1']['unit']);
+        $this->assertSame('3000.0 mV', $values['voltage_1']['formatted']);
+        $this->assertSame('420.0 V', $values['voltage_2']['formatted']);
+        $this->assertSame('415.0 V', $values['voltage']['formatted']);
+        $this->assertSilent();
+    }
+
     public function testRealtimeMeterEnergyDoesNotRefreshPhaseValues(): void
     {
         $this->install('TO-Q-SA1', [self::measurement('voltage', 'V', 1), self::measurement('current', 'A', 1),

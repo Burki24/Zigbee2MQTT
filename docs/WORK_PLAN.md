@@ -1,12 +1,12 @@
-# Arbeitsplan nach Arbeitspaket 13
+# Arbeitsplan nach Arbeitspaket 14
 
-**Stand 21.12.2026 · Modul 7.0 Build 2761 · `Symcon-9.1_MQTT5`**
+**Stand 21.12.2026 · Modul 7.0 Build 2764 · `Symcon-9.1_MQTT5`**
 
-Arbeitspaket 13 ist mit der [Praxisprüfung der RAW-Exporte](VERIFICATION.md#raw-export) abgeschlossen. Der separate Schreibtest für den Zemismart-Datenpunkt 13 aus Arbeitspaket 9 bleibt zurückgestellt.
+Die [Spannungsumrechnung](VERIFICATION.md#spannungswerte-und-einheiten) ist für eingehende Meldungen korrigiert. Der separate Schreibtest für den Zemismart-Datenpunkt 13 aus Arbeitspaket 9 bleibt zurückgestellt.
 
 ## Nächste Arbeitspakete
 
-**Zuerst die Spannungsumrechnung in Arbeitspaket 14 prüfen.** Selbst bei eindeutiger Einheit kann Build 2761 eine um den Faktor 1.000 falsche Spannung speichern. Zwei weitere lokale Befunde betreffen die zulässigen Skriptbefehle in Arbeitspaket 15. Die Pakete 16 und 17 bereiten mögliche Upstream-Änderungen vor. Paket 18 wird beim nächsten Versionswechsel fällig.
+**Als Nächstes folgt Arbeitspaket 15.** Vor einer Einschränkung von Skriptbefehlen die bisherigen Einsatzfälle prüfen. Die Pakete 16 und 17 bereiten mögliche Upstream-Änderungen vor. Paket 18 wird beim nächsten Versionswechsel fällig.
 
 ### Berichtslage am 21.12.2026
 
@@ -18,28 +18,7 @@ Ausgewertet wurden die Tagesberichte vom 19. und 20. Dezember bis **20.12., 07:5
 | [Zigbee2MQTT dev](https://github.com/Koenkk/zigbee2mqtt/blob/62eabeff0240671ca6f56c4b0786bc71dad178d4/package.json) | Unverändert bei `62eabeff` mit [Herdsman 11.4.2](https://github.com/Koenkk/zigbee-herdsman/releases/tag/v11.4.2) und [Convertern 26.144.0](https://github.com/Koenkk/zigbee-herdsman-converters/releases/tag/v26.144.0). |
 | [Zigbee2MQTT 2.15.0](https://github.com/Koenkk/zigbee2mqtt/pull/33886) und [Converter 26.145.0](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14203) | Beide Release-PRs offen. Die folgenden Vorschläge sind keine Zusage für diese Versionen. |
 
-### 14 · Spannungswerte und Einheiten · hohe Priorität
-
-[Heiman, eWeLink und Tuya](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14215) sollen Batteriespannungen ergänzen. Das [Standard-Expose](https://github.com/Koenkk/zigbee-herdsman-converters/blob/v26.144.0/src/lib/exposes.ts) verwendet dafür `voltage` in mV. [Shelly WS90](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14214) sieht dagegen `battery_voltage` in V vor. Die [Wertverarbeitung](../libs/ModulHelper/VariableValueProcessingHelper.php) teilt bei `voltage` bisher jeden Wert über 400 durch 1.000.
-
-Lokale Probe mit synthetischen Exposes, dem [Testgerät](../tests/DeviceCompatibilityTest.php) und MQTT-Empfang bis zum gespeicherten Symcon-Wert. Die Grenzwerte belegen das Verhalten des Moduls. Ob ein bestimmtes Gerät sie tatsächlich sendet, ist offen.
-
-| Eigenschaft | Empfang | Gespeichert mit Anzeige in V | Erwartet in V |
-|---|---:|---:|---:|
-| `voltage` | 3.000 mV | 3 | 3 |
-| `voltage` | 400 mV | 400 | 0,4 |
-| `voltage` | 401 mV | 0,401 | 0,401 |
-| `voltage` | 400 V | 400 | 400 |
-| `voltage` | 415 V | 0,415 | 415 |
-| `battery_voltage` | 3,1 V | 3,1 | 3,1 |
-
-| Schritt | Aufgabe und Abnahmekriterium |
-|---|---|
-| 14.1 | Datenfluss von der Definition über direkten und regulären Schreibweg bis zu Darstellung, Kachel und Archiv erfassen. Endpunkte, weitere Spannungsfelder und selbst angepasste Darstellungen einbeziehen. |
-| 14.2 | Kompatibilitätsregeln festlegen. Eindeutige Einheit der passenden Eigenschaft hat Vorrang. Bei fehlender oder widersprüchlicher Einheit die Kompatibilität der bisherigen Umrechnung mit Bestandsgeräten prüfen. Keine pauschale Umdeutung alter Werte, keine Änderung der Variablen-ID oder Archivhistorie. |
-| 14.3 | Dauerhafte Tests für die Tabelle, null Volt, fehlende Einheit, Teilmeldungen, unveränderte Wiederholungen, Retain, Neustart und Wechsel der Definition ergänzen. Vor einer Korrektur beide Fehlerrichtungen reproduzieren. |
-| 14.4 | Nur belegte Umrechnungsfehler beheben. Jeder empfangene Wert wird höchstens einmal skaliert. Bei einer reinen Aktualisierung der Definition entstehen weder Messereignisse noch MQTT-Befehle. |
-| 14.5 | Bestehende Geräte- und Kacheltests, Gesamtlauf und deutsch-englische Dokumentation prüfen. In der Praxis zunächst nur vorhandene Werte mit der zugehörigen Einheit vergleichen. |
+## Geplante Arbeiten
 
 ### 15 · Skriptbefehle und geänderte Exposes · hohe Priorität
 
@@ -69,7 +48,7 @@ Ein Zwischenstand darf keine Löschung oder automatische Neuzuordnung bewirken. 
 2. [Wiederverbindung und Transaktionen](VERIFICATION.md#wiederverbindung-und-versionswechsel) einschließlich Namensschutz, Retain und RAW-Export erneut prüfen. PHP- und JavaScript-Gesamtlauf, Stil, Syntax und Dokumentation abschließen. Für einen notwendigen Versionswechsel kann diese Prüfung vorgezogen werden.
 3. Je Paket Befund, Korrektur und Prüfgrenze getrennt dokumentieren. Praxisprüfungen beginnen mit einer Versions- und Bestandsprüfung. Schreibtests bedürfen einer eigenen Festlegung von Ziel, Umfang und Rückstellung.
 
-## Rückblick auf die Arbeitspakete 10 bis 13
+## Rückblick auf die Arbeitspakete 10 bis 14
 
 Die folgenden Abschnitte halten den damaligen Prüfauftrag und das Ergebnis fest. Offene Upstream-Vorschläge werden in Paket 18 erneut bewertet.
 
@@ -132,3 +111,15 @@ Der [Prüfnachweis](VERIFICATION.md#wiederverbindung-und-versionswechsel) vergle
 | 13.7–13.8 | Temporäre Kopien pro Instanz, begrenzte Blockgröße, Prüfsumme, Sperre und automatische Bereinigung. |
 | 13.9 | [Regression und Dokumentation](VERIFICATION.md#raw-export) einschließlich der Aufrufbeispiele in beiden Sprachen geprüft. |
 | 13.10 | [Praxisprüfung](VERIFICATION.md#raw-export) für beide gespeicherten Karten bestanden. Direktausgabe, Dateisätze, private Kopien und 41 Blöcke geprüft. Testdateien entfernt, Freigabe und automatischen Ablauf bestätigt. |
+
+## 14 · Spannungswerte und Einheiten · abgeschlossen
+
+[Heiman, eWeLink und Tuya](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14215) sollen Batteriespannungen ergänzen. Das [Standard-Expose](https://github.com/Koenkk/zigbee-herdsman-converters/blob/v26.144.0/src/lib/exposes.ts) verwendet dafür `voltage` in mV. [Shelly WS90](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14214) sieht dagegen `battery_voltage` in V vor. Die [Wertverarbeitung](../libs/ModulHelper/VariableValueProcessingHelper.php) teilte bis Build 2763 bei `voltage` jeden Wert über 400 durch 1.000.
+
+| Teilpaket | Ergebnis |
+|---|---|
+| 14.1 | Eingangsweg, Rohdaten, gespeicherte Messwerte und Archivanzeige verglichen. Die feste Grenze verfälschte 400 mV und 415 V. Die Schalterkachel beschriftete Kanalwerte in mV mit V. |
+| 14.2 | Die aktuelle eindeutige Einheit der jeweiligen Eigenschaft entscheidet. Bei fehlender oder widersprüchlicher Einheit bleibt das bisherige Verhalten erhalten. |
+| 14.3 | [14 Regressionstests](../tests/ConverterCompatibilityCases.php) decken Messwerte, Grenzfälle, Ereignisse, Wechsel der Definition, Archiv und Kacheldaten ab. |
+| 14.4 | `voltage` wird in Volt gespeichert. Kanalwerte behalten ihre Einheit auch in der Schalterkachel und im Verlauf. Bestehende Werte werden nicht neu geschrieben. |
+| 14.5 | [Gesamtlauf und Dokumentation](VERIFICATION.md#spannungswerte-und-einheiten) abgeschlossen. Bestandsvergleich im Produktivsystem mit Build 2761 rein lesend. Der neue Build wurde lokal geprüft. |

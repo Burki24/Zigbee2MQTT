@@ -14,9 +14,10 @@ All module directories and `actions/` include German and English READMEs coverin
 ## Entwicklung und Nachweise / Development and evidence
 
 - [Prüfnachweis / Verification](VERIFICATION.md) – Geräteereignisse, Lichtgruppen, Szenen, Gerätekompatibilität, MQTT-Befehle, dynamische MQTT-Listen, FP400-Praxistests, Erkennen-Migration, Dokumentationsprüfung, Abgleich mit Beta 5.43 und Grenzen der Prüfungen.
-- [Arbeitsplan / Work plan](WORK_PLAN.md) – Prioritäten für Spannungswerte, Skriptbefehle, Ereignisse, Geräteinterviews und Versionswechsel sowie Ergebnisse der Arbeitspakete 10 bis 13.
+- [Arbeitsplan / Work plan](WORK_PLAN.md) – Skriptbefehle, Ereignisse, Geräteinterviews und Versionswechsel sowie Ergebnisse der Arbeitspakete 10 bis 14.
+- [Spannungswerte / Voltage readings](VERIFICATION.md#spannungswerte-und-einheiten) – Umrechnung, Einheiten der Kanäle, Archiv und Grenzen des Bestandsvergleichs.
 - [Große RAW-Netzwerkkarten / Large RAW network maps](VERIFICATION.md#raw-export) – abgeschlossene Größen-, Datei- und Blockprüfung einschließlich beider gespeicherten Karten im Produktivsystem.
-- [Gerätekompatibilität / Device compatibility](../tests/DeviceCompatibility.md) – Fehlernachweise, Migrations- und Ereignistests für Arbeitspakete 9 und 11.
+- [Gerätekompatibilität / Device compatibility](../tests/DeviceCompatibility.md) – Fehlernachweise, Migrations- und Ereignistests für Arbeitspakete 9, 11 und 14.
 - [Simulator Deutsch](../tests/DeviceSimulator/README.md) / [English simulator guide](../tests/DeviceSimulator/README.en.md): isolierte MQTT-Simulation ohne Funkhardware.
 - [Übersetzungssuche](SymconScripts/FindMissingTranslations.php): bewusst auszuführendes Symcon-Skript, das standardmäßig einen Bericht als Stringvariable unterhalb des Skripts erzeugt. `refreshInstancesBeforeScan` ist standardmäßig aus; die Aktivierung kann Instanzen neu übernehmen und MQTT-Kommunikation auslösen. Nur nach Prüfung der Optionen verwenden.
 

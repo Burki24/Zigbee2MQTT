@@ -74,7 +74,7 @@ trait PayloadVariableHelper
      * @see \Zigbee2MQTT\ModulBase::processSpecialVariable()
      * @see \Zigbee2MQTT\ModulBase::getOrRegisterVariable()
      * @see \Zigbee2MQTT\ModulBase::handleColorVariable()
-     * @see \Zigbee2MQTT\ModulBase::convertMillivoltToVolt()
+     * @see \Zigbee2MQTT\ModulBase::VoltageInVolts()
      * @see \Zigbee2MQTT\ModulBase::getKnownVariables()
      * @see \IPSModule::SendDebug()
      * @see \IPSModule::GetIDForIdent()

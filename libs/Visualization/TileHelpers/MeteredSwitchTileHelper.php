@@ -144,12 +144,13 @@ trait MeteredSwitchTileHelper
             }
 
             $rawValue = GetValue($variableID);
+            $unit = $this->GetMeteredSwitchTileUnit($ident);
             $values[$ident] = [
                 'available' => true,
                 'label'     => $this->GetMeteredSwitchTileLabel($ident),
-                'unit'      => $this->GetMeteredSwitchTileUnit($ident),
+                'unit'      => $unit,
                 'value'     => $rawValue,
-                'formatted' => $this->FormatMeteredSwitchTileValue($ident, $rawValue),
+                'formatted' => $this->FormatMeteredSwitchTileValue($ident, $rawValue, $unit),
                 'archived'  => $this->IsMeteredSwitchTileValueArchived($variableID, $archiveID)
             ];
         }
@@ -579,6 +580,10 @@ trait MeteredSwitchTileHelper
      */
     private function GetMeteredSwitchTileUnit(string $ident): string
     {
+        // Kanalwerte bleiben wie im Archiv in der vom Endpunkt gelieferten Einheit.
+        if (str_starts_with($ident, 'voltage_')) {
+            return $this->GetVoltageUnit($ident) ?? 'V';
+        }
         $definition = $this->GetMeteredSwitchTileMetricDefinitions()[$this->GetMeteredSwitchTileBaseIdent($ident)] ?? null;
         return $definition['unit'] ?? '';
     }
@@ -602,7 +607,7 @@ trait MeteredSwitchTileHelper
     /**
      * Formatiert Messwerte fuer die Kachel.
      */
-    private function FormatMeteredSwitchTileValue(string $ident, mixed $value): string
+    private function FormatMeteredSwitchTileValue(string $ident, mixed $value, string $unit = ''): string
     {
         $baseIdent = $this->GetMeteredSwitchTileBaseIdent($ident);
         if ($baseIdent === 'state') {
@@ -611,7 +616,7 @@ trait MeteredSwitchTileHelper
 
         $definition = $this->GetMeteredSwitchTileMetricDefinitions()[$baseIdent] ?? null;
         if ($definition !== null && \is_numeric($value)) {
-            $unit = $definition['unit'] === '' ? '' : ' ' . $definition['unit'];
+            $unit = $unit === '' ? '' : ' ' . $unit;
             return \sprintf('%.' . $definition['decimals'] . 'f%s', (float) $value, $unit);
         }
 

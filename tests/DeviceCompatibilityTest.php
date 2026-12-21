@@ -21,6 +21,7 @@ final class CompatibilityDevice extends Zigbee2MQTTDevice
     public bool $interruptAfterExposes = false;
 
     public array $directWrites = [];
+    public string $lastTile = '';
 
     public function replaceCompatibilityRecord(string $raw): void
     {
@@ -60,6 +61,12 @@ final class CompatibilityDevice extends Zigbee2MQTTDevice
     public function primary(): array
     {
         return $this->BuildSecurityTileData()['primary'];
+    }
+
+    protected function UpdateCustomTileVisualizationValue(string $value): void
+    {
+        $this->lastTile = $value;
+        parent::UpdateCustomTileVisualizationValue($value);
     }
 
     protected function WriteAttributeString(string $Name, string $Value): bool

@@ -2,6 +2,30 @@
 
 Stand **21.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
 
+## Spannungswerte und Einheiten
+
+**Arbeitspaket 14 · 21.12.2026 · Modul 7.0 Build 2764**
+
+Ausgangsstand `e441d75` mit Build 2763. Die [Wertverarbeitung](../libs/ModulHelper/VariableValueProcessingHelper.php) leitete die Einheit allein aus der Zahl ab. Sieben der ersten 13 Testfälle scheiterten vor der Korrektur. Ein weiterer Test prüft den Wechsel der Definition innerhalb der MQTT-Verarbeitung.
+
+| Eigenschaft und Rohwert | Vorher | Jetzt |
+|---|---:|---:|
+| `voltage` mit 400 mV | 400 V | 0,4 V |
+| `voltage` mit 401 mV | 0,401 V | 0,401 V |
+| `voltage` mit 415 V | 0,415 V | 415 V |
+| `voltage` mit 3.000 ohne Einheit | 3 V | 3 V |
+| `voltage_1` mit 3.000 mV in der Schalterkachel | 3.000 V | 3.000 mV |
+
+**Datenfluss.** Die gespeicherten MQTT-Rohdaten bleiben unverändert. Für `voltage` gilt die aktuelle numerische Definition der passenden Eigenschaft. Mehrere gleichlautende Angaben sind zulässig. Fehlt eine eindeutige Einheit in mV oder V, werden weiterhin nur Werte über 400 mit 0,001 multipliziert. Diese Annahme kann bei fehlenden Metadaten falsch sein. Die bisherige Multiplikation bleibt für identische Gleitkommawerte erhalten.
+
+Kanalwerte, `battery_voltage` und Ventilspannungen durchlaufen die reguläre Verarbeitung in ihrer eigenen Einheit. Die [Schalterkachel](../libs/Visualization/TileHelpers/MeteredSwitchTileHelper.php) verwendet für Kanalwert und Archivdiagramm dieselbe Einheit. Das Diagramm verwendet die aktuelle Definition. Bei einem früheren Einheitenwechsel kann es historische Abschnitte nicht eigenständig umrechnen.
+
+**Lokaler Nachweis.** Die [14 Fälle](../tests/ConverterCompatibilityCases.php) bestanden mit 156 Assertions. Sie prüfen auch null Volt, identische Wiederholungen, Retain, Teilmeldungen, fehlende und widersprüchliche Einheiten, verschachtelte Eigenschaften, neue oder entfernte Exposes, erneutes Anwenden mit leeren Puffern und beide Schreibwege. Die Aktualisierung der Definition allein schreibt keinen Messwert und sendet keinen MQTT-Befehl. Die Tests bestätigen ID, eigene Darstellung, Archivierung, einen unveränderten historischen Messpunkt und die Daten der Kachel einschließlich Verlauf.
+
+Der vollständige Lauf unter PHP 8.5.10 bestand mit 1.214 Tests und 14.803 Assertions. Alle 85 JavaScript-Tests, der projektweite Stiltest, PHP-Syntax, JSON und Dokumentationsprüfung bestanden. Eine zusätzliche Stilprüfung aller geänderten PHP-Dateien außerhalb der üblichen Dateiauswahl meldete ausschließlich die schon auf dem Ausgangsstand vorhandene Methodensortierung in `VariablePresentationHelper.php`.
+
+**Praxisgrenze.** Auf Symcon 10.0 mit Build 2761 wurden ausschließlich vorhandene Definitionen, letzte MQTT-Rohwerte und gespeicherte Variablen verglichen. Alle 46 vergleichbaren Werte stimmten überein. Keiner lag im betroffenen Grenzbereich. Bei 48 weiteren Variablen fehlte die passende Definition oder ein Rohwert. Es gab keine Geräteabfragen, Installationen oder Schreibtests. Die Grenzfälle und der neue Build sind lokal belegt. Ein Live-Nachweis nach Installation steht aus.
+
 ## RAW-Export
 
 **Arbeitspaket 13 · 13.1 bis 13.10 abgeschlossen · 21.12.2026 · Modul 7.0 Build 2761**

@@ -1,4 +1,4 @@
-# Gerätekompatibilität – Regressionstests aus den Arbeitspaketen 9 und 11
+# Gerätekompatibilität – Regressionstests aus den Arbeitspaketen 9, 11 und 14
 
 [ConverterCompatibilityCases.php](ConverterCompatibilityCases.php) ergänzt die bestehende Testklasse ab Build 2759. Der MQTT-Client zeichnet Befehle auf. Das Testgerät protokolliert reguläre und direkte Wertzuweisungen getrennt, weil Helligkeit und Spannung den direkten Weg verwenden. Für die automatisierten Nachweise und die Grenzen der Simulation siehe [Verification](../docs/VERIFICATION.md).
 
@@ -64,6 +64,10 @@ Für 9.11i prüft ein zusätzlicher Test die nutzbare Höhe bei 192 × 164 Pixel
 phpunit -c tests/phpunit.xml --do-not-cache-result --group ap9-zemismart tests/DeviceCompatibilityTest.php
 node --test tests/MeteredSwitchTileTest.cjs
 ```
+
+## Spannungswerte in Arbeitspaket 14
+
+Der Filter `--filter testVoltage` in [DeviceCompatibilityTest.php](DeviceCompatibilityTest.php) startet die 14 Fälle für Spannung und Einheiten. Die Tests vergleichen MQTT-Rohwert und Symcon-Wert, protokollieren direkte und reguläre Schreibvorgänge und öffnen die Archivansicht der Schalterkachel mit synthetischen Messpunkten. Die [Ergebnisse](../docs/VERIFICATION.md#spannungswerte-und-einheiten) enthalten die Grenzfälle und den rein lesenden Bestandsvergleich.
 
 ## Nachweisgrenzen und ergänzende Tests
 
