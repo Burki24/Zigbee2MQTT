@@ -894,6 +894,17 @@ trait DeviceFormHelper
             if (!\is_array($row)) {
                 continue;
             }
+            // Bei älteren Antworten kann die Attributreferenz fehlen. Gleiche Intervalle
+            // reichen dann nicht aus, um zwei Messgrößen als Dublette zu erkennen.
+            $cluster = $row['cluster'] ?? $row['clusterName'] ?? null;
+            $attribute = $row['attribute'] ?? $row['attributeName'] ?? null;
+            if (\is_array($attribute)) {
+                $attribute = $attribute['name'] ?? $attribute['ID'] ?? $attribute['id'] ?? null;
+            }
+            if ($this->FormatBindingClusterValue($cluster) === '' || $this->FormatFormTextValue($attribute) === '') {
+                $unique[] = $row;
+                continue;
+            }
             $key = $row;
             foreach (['manufacturerCode', 'manufacturer_code'] as $field) {
                 if (!isset($key[$field])) {

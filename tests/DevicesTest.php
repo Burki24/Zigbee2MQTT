@@ -3650,6 +3650,61 @@ class DevicesTest extends DumpInclude
         $this->assertSame($rows, $this->findFormItemByName($form, 'DeviceRoutingTableList')['values']);
     }
 
+    public function testInterviewReportingMeterShowsSixMeasurementsFromTenRows(): void
+    {
+        $deviceID = IPS_CreateInstance('{E5BB36C6-A70B-EB23-3716-9151A09AC8A2}');
+        $device = $this->createDeviceOptionFormTestDouble($deviceID);
+        $rows = [];
+        foreach ([
+            ['genOnOff', 'onOff', 1],
+            ['haElectricalMeasurement', 'activePower', 5],
+            ['haElectricalMeasurement', 'rmsCurrent', 50],
+            ['haElectricalMeasurement', 'rmsVoltage', 5],
+            ['seMetering', 'currentSummDelivered', [0, 10]],
+            ['seMetering', 'currentSummDelivered', 100]
+        ] as [$cluster, $attribute, $change]) {
+            $rows[] = [
+                'cluster'               => ['name' => $cluster],
+                'attribute'             => ['name' => $attribute],
+                'minimumReportInterval' => $cluster === 'genOnOff' ? 0 : 10,
+                'maximumReportInterval' => 65000,
+                'reportableChange'      => $change
+            ];
+        }
+        $rows = array_merge($rows, \array_slice($rows, 0, 4));
+        $device->setAttributeArrayForTest('DeviceEndpoints', [1 => ['configured_reportings' => $rows]]);
+        $form = json_decode($device->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
+        $overview = $this->findFormItemByName($form, 'ReportingOverviewList')['values'];
+        $this->assertSame(['onOff', 'activePower', 'rmsCurrent', 'rmsVoltage', 'currentSummDelivered', 'currentSummDelivered'], array_column($overview, 'attribute'));
+        $this->assertSame('6', $this->findFormItemByName($form, 'EndpointList')['values'][0]['reportings']);
+        $this->assertSame($rows, $device->getAttributeArrayForTest('DeviceEndpoints')[1]['configured_reportings']);
+    }
+
+    public function testInterviewReportingKeepsUnknownAttributesAndDistinctMeasurements(): void
+    {
+        $device = $this->createDeviceOptionFormTestDouble();
+        $row = [
+            'cluster'               => ['name' => 'haElectricalMeasurement', 'ID' => 2820],
+            'minimumReportInterval' => 10,
+            'maximumReportInterval' => 65000,
+            'reportableChange'      => 5
+        ];
+        $power = $row + ['attribute' => ['name' => 'activePower', 'ID' => 1291]];
+        $voltage = $row + ['attribute' => ['name' => 'rmsVoltage', 'ID' => 1285]];
+        $meter = ['cluster' => 'seMetering', 'attribute' => 0];
+        $rows = [$power, $voltage, array_reverse($power), $row, $row,
+            $meter + ['reportable_change' => [0, 10]], $meter + ['reportable_change' => 100]];
+        $device->setAttributeArrayForTest('DeviceEndpoints', [1 => ['configured_reportings' => $rows]]);
+        $device->RequestAction('RefreshBindingReportingInfo', true);
+        $overview = json_decode($device->updatedFields['ReportingOverviewList']['values'], true);
+        $this->assertSame(['activePower', 'rmsVoltage', '', '', '0', '0'], array_column($overview, 'attribute'));
+        $this->assertSame('rmsVoltage', json_decode($overview[1]['selection'], true)['attribute']);
+        $this->assertSame(['[0,10]', '100'], array_column(\array_slice($overview, -2), 'reportable_change'));
+        $endpoints = json_decode($device->updatedFields['EndpointList']['values'], true);
+        $this->assertSame('6', $endpoints[0]['reportings']);
+        $this->assertSame($rows, $device->getAttributeArrayForTest('DeviceEndpoints')[1]['configured_reportings']);
+    }
+
     public function testInterviewReportingIgnoresOnlyIdenticalRowsWithoutManufacturerCode(): void
     {
         $device = $this->createDeviceOptionFormTestDouble();

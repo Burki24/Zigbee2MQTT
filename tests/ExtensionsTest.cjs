@@ -276,6 +276,60 @@ function createGroupDevice(ieeeAddr, definition) {
     };
 }
 
+async function readReportingFixture(endpoint, list = false) {
+    const device = createGroupDevice('0x01', {model: 'Meter', exposes: [{type: 'numeric', property: 'power'}]});
+    device.zh = {type: 'Router', interviewState: 'SUCCESSFUL', endpoints: [endpoint]};
+    const h = createHarness('IPSymconExtension2.js', 'demo', [device]);
+    const path = list ? 'lists/request/getDevices' : 'request/getDeviceInfo/' + device.name;
+    await h.extension.onMQTTMessage({topic: 'demo/SymconExtension/' + path, message: '{"transaction":17}'});
+    assert.deepEqual(h.errors, []);
+    const reply = h.published[0].payload;
+    assert.equal(reply.transaction, 17);
+    return list ? reply.list[0] : reply;
+}
+
+test('reporting: shared cluster attributes survive individual and list responses without definition tables', async () => {
+    const activePower = {name: 'activePower', ID: 1291, type: 41};
+    const rmsVoltage = {name: 'rmsVoltage', ID: 1285, type: 33};
+    const cluster = {name: 'haElectricalMeasurement', ID: 2820, manufacturerCode: 0,
+        attributes: {activePower, rmsVoltage}, commands: {large: 'x'.repeat(8000)}, commandsResponse: {}};
+    const rows = Array.from({length: 10}, (_, i) => ({
+        cluster, attribute: i % 2 ? rmsVoltage : activePower,
+        minimumReportInterval: 10, maximumReportInterval: 65000, reportableChange: 5,
+    }));
+    const target = {deviceIeeeAddress: '0x02', ID: 1, clusters: {history: 'x'.repeat(8000)}};
+    const endpoint = {ID: 1, configuredReportings: rows, binds: [{cluster, target}, {cluster, target: {groupID: 5}}]};
+    for (const list of [false, true]) {
+        const reply = await readReportingFixture(endpoint, list);
+        const ep = reply.endpoints['1'];
+        assert.equal(ep.configured_reportings.length, 10);
+        assert.deepEqual(ep.configured_reportings.map(row => row.attribute), rows.map(row => row.attribute));
+        assert.deepEqual(ep.configured_reportings[0].cluster, {name: cluster.name, ID: 2820, manufacturerCode: 0});
+        assert.deepEqual(ep.bindings[0], {cluster: ep.configured_reportings[0].cluster, target: {deviceIeeeAddress: '0x02', ID: 1}});
+        assert.deepEqual(ep.bindings[1].target, {groupID: 5});
+        assert.ok(Buffer.byteLength(JSON.stringify(reply)) < 5000);
+    }
+    assert.equal(cluster.attributes.activePower, activePower);
+    assert.equal(target.clusters.history.length, 8000);
+});
+
+test('reporting: repeated references survive while cyclic references are omitted', async () => {
+    const part = {value: 0};
+    const change = [part, part];
+    part.parent = change;
+    const row = {cluster: 'seMetering', attribute: 0, manufacturer_code: 0, reportable_change: change};
+    const ep = (await readReportingFixture({ID: 1, configured_reportings: new Map([[1, row]])})).endpoints['1'];
+    assert.deepEqual(ep.configured_reportings, [{...row, reportable_change: [{value: 0}, {value: 0}]}]);
+});
+
+test('reporting: legacy identifiers, interval aliases and manufacturer codes stay distinct', async () => {
+    const row = {cluster: 0, attribute: {ID: 0, manufacturerCode: 0}, minimum_report_interval: 0,
+        maximum_report_interval: 60, reportable_change: [0, 10]};
+    const rows = [row, {...row, manufacturerCode: 23}, {...row, attribute: 'other', manufacturerCode: null}];
+    const ep = (await readReportingFixture({ID: 1, zh: {reportings: rows}})).endpoints['1'];
+    assert.deepEqual(ep.configured_reportings, rows);
+});
+
 test('interview: device refresh skips transient definitions and uses only rebuilt endpoints', async () => {
     const device = createGroupDevice('0x01', {model: 'Demo', exposes: [{type: 'binary', property: 'state'}]});
     device.endpoints = [{ID: 1, binds: [{cluster: 'stale'}]}];
@@ -633,7 +687,7 @@ for (const filename of ['IPSymconExtension.js', 'IPSymconExtension2.js']) {
             topic: 'SymconExtension/lists/response/getDevicesLight',
             payload: {list: [], transaction: 42}
         }]);
-        const expectedVersion = filename === 'IPSymconExtension2.js' ? /Version: 6\.17\r?\n/ : /Version: 6\.12\r?\n/;
+        const expectedVersion = filename === 'IPSymconExtension2.js' ? /Version: 6\.18\r?\n/ : /Version: 6\.12\r?\n/;
         assert.match(fs.readFileSync(path.join(__dirname, '..', 'libs', filename), 'utf8'), expectedVersion);
     });
 }

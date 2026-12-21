@@ -1,6 +1,6 @@
 /*
  IPSymconExtension
- Version: 6.17
+ Version: 6.18
 */
 
 const OBSERVED_ROUTE_REFRESH_MS = 60_000;
@@ -646,9 +646,27 @@ class IPSymconExtension {
         });
     }
 
+    // Reporting and binding rows need ZCL identifiers, not the cluster's full
+    // attribute/command tables or the target endpoint's live device graph.
+    #compactEndpointRow(row) {
+        if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+        const result = {...row};
+        const {cluster, target} = row;
+        if (cluster && typeof cluster === 'object') {
+            const {attributes, commands, commandsResponse, ...identity} = cluster;
+            result.cluster = identity;
+        }
+        if (target && typeof target === 'object' && (target.deviceIeeeAddress != null || target.groupID != null)) {
+            const fields = ['type', 'groupID', 'group_id', 'ID', 'id', 'endpoint', 'endpointID', 'endpoint_id',
+                'deviceIeeeAddress', 'ieeeAddr', 'ieee_address', 'friendly_name', 'name'];
+            result.target = Object.fromEntries(fields.filter(key => target[key] != null).map(key => [key, target[key]]));
+        }
+        return result;
+    }
+
     #firstPlainCollection(candidates) {
         for (const candidate of candidates) {
-            const values = this.#plainCollection(candidate);
+            const values = this.#plainCollection(candidate, entry => this.#compactEndpointRow(entry));
             if (values.length > 0) {
                 return values;
             }
@@ -657,26 +675,13 @@ class IPSymconExtension {
         return [];
     }
 
-    #plainCollection(value) {
-        if (Array.isArray(value)) {
-            return value.map(entry => this.#plainValue(entry, new WeakSet(), 0));
-        }
-        if (!value) {
-            return [];
-        }
-        if (typeof value === 'string') {
-            return [value];
-        }
-        if (typeof value.values === 'function') {
-            return Array.from(value.values()).map(entry => this.#plainValue(entry, new WeakSet(), 0));
-        }
-        if (typeof value[Symbol.iterator] === 'function') {
-            return Array.from(value).map(entry => this.#plainValue(entry, new WeakSet(), 0));
-        }
-        if (typeof value === 'object') {
-            return Object.values(value).map(entry => this.#plainValue(entry, new WeakSet(), 0));
-        }
-        return [];
+    #plainCollection(value, prepare = entry => entry) {
+        if (!value) return [];
+        if (typeof value === 'string') return [value];
+        if (typeof value !== 'object') return [];
+        const entries = typeof value.values === 'function' ? value.values()
+            : typeof value[Symbol.iterator] === 'function' ? value : Object.values(value);
+        return Array.from(entries, entry => this.#plainValue(prepare(entry), new WeakSet(), 0));
     }
 
     #plainArray(value) {
@@ -698,23 +703,28 @@ class IPSymconExtension {
             return String(value);
         }
 
+        // Only ancestors are cycles. Sibling fields can share the same Herdsman object.
         seen.add(value);
-        if (Array.isArray(value)) {
-            return value.map(entry => this.#plainValue(entry, seen, depth + 1));
-        }
-
-        const result = {};
-        for (const [key, entry] of Object.entries(value)) {
-            if (typeof entry === 'function') {
-                continue;
+        try {
+            if (Array.isArray(value)) {
+                return value.map(entry => this.#plainValue(entry, seen, depth + 1));
             }
-            const normalized = this.#plainValue(entry, seen, depth + 1);
-            if (typeof normalized !== 'undefined') {
-                result[key] = normalized;
-            }
-        }
 
-        return result;
+            const result = {};
+            for (const [key, entry] of Object.entries(value)) {
+                if (typeof entry === 'function') {
+                    continue;
+                }
+                const normalized = this.#plainValue(entry, seen, depth + 1);
+                if (typeof normalized !== 'undefined') {
+                    result[key] = normalized;
+                }
+            }
+
+            return result;
+        } finally {
+            seen.delete(value);
+        }
     }
 }
 
