@@ -4,7 +4,7 @@ Stand **21.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
 
 ## RAW-Export
 
-**Arbeitspaket 13 · 13.1 bis 13.9 · 21.12.2026 · Modul 7.0 Build 2761**
+**Arbeitspaket 13 · 13.1 bis 13.10 abgeschlossen · 21.12.2026 · Modul 7.0 Build 2761**
 
 Ausgangsstand `b3a1f4a`. Beim ergänzenden Test zu Arbeitspaket 12 meldete der RAW-Aufruf für beide gespeicherten Karten das Symcon-Ausgabelimit von 1.048.576 Byte. Die Formulardaten und der DOT-Export blieben lesbar. Eine synthetische Karte mit 2.000 Verbindungen ergab formatiert 1.118.415 Byte und kompakt 478.674 Byte. Bei 6.000 Verbindungen benötigte auch die kompakte Darstellung noch 1.405.474 Byte. Bei zwei Exporten innerhalb derselben Sekunde überschrieb die zweite Instanz das erste Dateipaket.
 
@@ -23,7 +23,21 @@ Eine zusätzliche Parallelprüfung mit zwei zeitgleich laufenden PHP-Prozessen e
 
 Der vollständige lokale Lauf unter PHP 8.5.10 bestand mit 1.200 Tests und 14.647 Assertions bei unverändertem Speicherlimit von 128 MiB. Alle 85 JavaScript-Tests, StylePHP, PHP-Syntax, JSON- und Dokumentationsprüfung bestanden.
 
-**13.10 bleibt offen.** Lokale PHP-Stubs bilden das tatsächliche Abbruchverhalten des Symcon-Ausgabepuffers und den Transport über JSON-RPC oder MCP nicht nach. Die [Praxisprüfung](WORK_PLAN.md) erfolgt gesondert nach dem Update. Es wurden für diese Umsetzung weder ein produktiver Scan noch ein produktiver Export ausgelöst.
+### 13.10 · Praxisprüfung für beide gespeicherten Karten
+
+Vor dem Export waren Symcon 10.0, Modul 7.0 Build 2761 und Extension 6.16 auf beiden Bridges bestätigt. Beide nutzten Zigbee2MQTT 2.14.4-dev mit Herdsman 11.4.2 und Convertern 26.144.0. Das wirksame Ausgabelimit blieb bei 1.048.576 Byte. `Z2M_ExportNetworkMapRaw()` lieferte beide Karten vollständig als kompaktes JSON.
+
+| Karte | Knoten | Verbindungen | Direkt in Byte | Formatiert in Byte | Blöcke zu höchstens 65.536 Byte |
+|---|---:|---:|---:|---:|---:|
+| A | 98 | 1.909 | 707.809 | 1.298.727 | 20 |
+| B | 102 | 1.990 | 739.169 | 1.355.217 | 21 |
+
+- Beide Dateipakete entstanden in derselben Sekunde unter unterschiedlichen Namen. Die JSON-Datei je Paket und die private RAW-Datei stimmten bytegleich mit der erneut formatierten Direktausgabe überein. DOT und PlantUML entsprachen den jeweiligen Einzelabrufen.
+- Alle 41 Blöcke wurden über MCP übertragen und einzeln dekodiert. Länge, SHA-256 und rekonstruierter JSON-Inhalt stimmten je Karte. Der erste Block war wiederholt identisch. Die jeweils andere Instanz erhielt `not_found`, die Indizes `-1` und `chunks` ergaben `invalid_index`.
+- Pro Karte wurde eine Übertragung ausdrücklich beendet und eine zweite bis zum Ablauf nach 300 Sekunden belassen. Vor einem weiteren Leseversuch bestätigten Dateibestand und inaktive Timer die automatische Bereinigung. Nach Freigabe und Ablauf war kein Zugriff mehr möglich.
+- Alle acht regulären Testdateien und vier temporären Kopien wurden entfernt. Die sechs vorhandenen Exportdateien und beide gespeicherten Karten blieben unverändert. Beide MQTT-Sitzungen blieben stabil. Es gab keine neuen Scans, Schaltbefehle, Konfigurationsänderungen oder relevanten Protokollfehler.
+
+**Prüfgrenze.** In beiden älteren Topologien fehlte das optionale Feld `base_topic`. Der erste Zugriff darauf erzeugte einen Hinweis im temporären Prüfskript. Die aktuelle Zuordnung wurde über Gateway und konfiguriertes Basistopic geprüft. Die historische Herkunft lässt sich daraus allein nicht belegen. Eine auch kompakt übergroße Karte wurde nur lokal simuliert. Für die beiden geprüften Karten ist keine weitere Anpassung erforderlich.
 
 ## Wiederverbindung und Versionswechsel
 
