@@ -34,7 +34,7 @@ When you create a device or change its gateway, base topic, device topic or IEEE
 | MQTT Base Topic | Base topic of this Zigbee2MQTT installation; normally supplied by the Configurator. |
 | MQTT Topic | Device's `friendly_name`, initially usually its IEEE address. Renaming a device in Zigbee2MQTT changes its MQTT topic. Update the Symcon configuration manually or use the Configurator's topic correction. |
 | IEEE address | Stable device identity independent of the friendly name. Do not change it casually. A deliberate one-for-one replacement with an equivalent device is a possible exception. |
-| Device information | Model, documentation link and image. Images may differ from the actual device; validated, size-limited PNGs are cached by model under `user/IPSZigbee2MQTT/icons`. |
+| Device information | The form shows the model and Zigbee2MQTT documentation link even if the image is missing. **Refresh device information** retries missing downloads. The module caches validated PNG and WebP images by model under `user/IPSZigbee2MQTT/icons` and reads them when you open the form. Images may differ from the actual device. |
 | Refresh device information | Reads exposes and device details again. A missing IEEE address discovered for an existing instance is suggested in the form only: check it, then use **Apply** to save. |
 | Visualization | Displays the active combined tile and applicable options. |
 | Advanced device settings | Less frequent regular tasks: maintenance, options, variables, binding and reporting. Only applicable sections are shown. |

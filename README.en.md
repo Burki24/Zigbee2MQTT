@@ -183,7 +183,7 @@ The module uses files in the Symcon data directory for the following features.
 
 - `IPSZigbee2MQTT/backups`: ZIP files created by an explicit bridge backup action and stored outside the WebServer directory. When applying the bridge configuration, the bridge moves existing module backups from `user/IPSZigbee2MQTT/backups`. It picks a free filename on collision and preserves the source and logs a warning if a move fails.
 - `user/IPSZigbee2MQTT/networkmaps`: user-requested map exports.
-- `user/IPSZigbee2MQTT/icons`: shared model-based PNG cache with TLS, size, format and dimension checks.
+- The module caches PNG and WebP device images by model under `user/IPSZigbee2MQTT/icons`. It verifies TLS certificates, limits download time, file size and dimensions, and detects the format from the file contents.
 
 Large backup responses may temporarily use the system temp directory under `IPSZigbee2MQTT`; temporary files are removed after finalization. Legacy expose JSON may be read as upgrade recovery data.
 

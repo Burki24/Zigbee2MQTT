@@ -15,6 +15,7 @@ All module directories and `actions/` include German and English READMEs coverin
 
 - [Prüfnachweis / Verification](VERIFICATION.md) – Geräteereignisse, Lichtgruppen, Szenen, Gerätekompatibilität, MQTT-Befehle, dynamische MQTT-Listen, FP400-Praxistests, Erkennen-Migration, Dokumentationsprüfung, Abgleich mit Beta 5.43 und Grenzen der Prüfungen.
 - [Arbeitsplan / Work plan](WORK_PLAN.md) – Versionswechsel und Ergebnisse der Arbeitspakete 10 bis 17.
+- [Abschluss 17 / Final checks](VERIFICATION.md#abschluss-von-arbeitspaket-17) – Geräteantworten, Karte, Endpunkte und WebP-Gerätebilder.
 - [Reporting / Reporting attributes](VERIFICATION.md#reporting-attribute-und-antwortgröße) – Attributnamen, Dubletten und Antwortgröße mit Extension 6.18.
 - [Geräteinterviews / Device interviews](VERIFICATION.md#geräteinterviews-und-endpunkte) – manuelle und OTA-Abläufe, Endpunktwechsel, Gruppen, Bindings und Reporting.
 - [Ereignisse / Events](VERIFICATION.md#tastendrücke-und-bewegungsmeldungen) – Tastendrücke, Bewegungsmeldungen und Reihenfolge der Variablenaktualisierungen.

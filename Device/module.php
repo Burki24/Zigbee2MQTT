@@ -492,12 +492,15 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
             $this->detectedIEEEFormValue = $detectedIEEE;
         }
 
-        // Model und Icon verarbeiten
-        if (isset($Result['model']) && $Result['model'] !== 'Unknown Model') {
-            $Model = $Result['model'];
-            if ($this->ReadAttributeString('Model') !== $Model) {
-                $this->UpdateDeviceIcon($Model);
-            }
+        // Die Modellkennung steuert auch Gerätefunktionen und darf nicht vom Bildabruf abhängen.
+        if ($Result['exposes'] === [] && $this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES) !== []) {
+            return false;
+        }
+        $model = $Result['model'] ?? null;
+        $knownModel = \is_string($model) && trim($model) !== '' && $model !== 'Unknown Model';
+        if ($knownModel && $this->ReadAttributeString('Model') !== $model) {
+            $this->WriteAttributeString('Icon', '');
+            $this->WriteAttributeString('Model', $model);
         }
 
         try {
@@ -505,6 +508,9 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
         } catch (\RuntimeException $error) {
             $this->SendDebug(__FUNCTION__, $error->getMessage(), 0);
             return false;
+        }
+        if ($knownModel) {
+            $this->UpdateDeviceIcon($model);
         }
         return true;
     }
@@ -521,7 +527,8 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
         if ($model !== '') {
             $imageRaw = $this->ReadDeviceIconCache($model);
             if ($imageRaw !== null) {
-                return 'data:image/png;base64,' . base64_encode($imageRaw);
+                $format = str_starts_with($imageRaw, 'RIFF') ? 'webp' : 'png';
+                return 'data:image/' . $format . ';base64,' . base64_encode($imageRaw);
             }
         }
 
@@ -588,6 +595,36 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
     protected function RoutingTableRefreshFailed(string $message): void
     {
         $this->ShowDeviceMaintenanceMessage('Route refresh failed', $message);
+    }
+
+    /**
+     * Laedt ein Geraetebild mit begrenzter Laufzeit und Groesse.
+     */
+    protected function DownloadDeviceIcon(string $url): ?string
+    {
+        $context = stream_context_create([
+            'http' => [
+                'follow_location' => 0,
+                'timeout'         => self::ICON_DOWNLOAD_TIMEOUT_SECONDS,
+                'user_agent'      => 'IP-Symcon Zigbee2MQTT'
+            ],
+            'ssl' => [
+                'verify_peer'      => true,
+                'verify_peer_name' => true
+            ]
+        ]);
+        $imageRaw = @file_get_contents(
+            $url,
+            false,
+            $context,
+            0,
+            self::ICON_DOWNLOAD_MAX_BYTES + 1
+        );
+        if (!\is_string($imageRaw) || !$this->IsValidDeviceIcon($imageRaw)) {
+            return null;
+        }
+
+        return $imageRaw;
     }
 
     /** Formular und Sammelaktualisierung teilen eine Reihenfolge. Während der MQTT-Anfrage bleibt die Instanz frei. */
@@ -955,21 +992,15 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
     private function UpdateDeviceIcon(string $Model): void
     {
         if ($this->HasCachedDeviceIcon($Model)) {
-            $this->WriteAttributeString('Icon', '');
-            $this->WriteAttributeString('Model', $Model);
             return;
         }
 
-        // Leerzeichen durch Bindestriche für URL ersetzen
-        $ModelUrl = str_replace([' ', '/'], '-', $Model);
+        $ModelUrl = rawurlencode(str_replace([' ', '/'], '-', $Model));
 
         $Url = 'https://raw.githubusercontent.com/Koenkk/zigbee2mqtt.io/master/public/images/devices/' . $ModelUrl . '.png';
         $this->SendDebug('loadImage', $Url, 0);
         $ImageRaw = $this->DownloadDeviceIcon($Url);
-        if ($ImageRaw !== null && $this->WriteDeviceIconCache($Model, $ImageRaw)) {
-            $this->WriteAttributeString('Icon', '');
-            $this->WriteAttributeString('Model', $Model);
-        } else {
+        if ($ImageRaw === null || !$this->WriteDeviceIconCache($Model, $ImageRaw)) {
             $this->LogMessage($this->Translate('Error downloading icon from URL: ') . $Url, KL_WARNING);
         }
     }
@@ -999,51 +1030,24 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
     }
 
     /**
-     * Laedt ein Geraetebild mit begrenzter Laufzeit und Groesse.
-     */
-    private function DownloadDeviceIcon(string $url): ?string
-    {
-        $context = stream_context_create([
-            'http' => [
-                'follow_location' => 0,
-                'timeout'         => self::ICON_DOWNLOAD_TIMEOUT_SECONDS,
-                'user_agent'      => 'IP-Symcon Zigbee2MQTT'
-            ],
-            'ssl' => [
-                'verify_peer'      => true,
-                'verify_peer_name' => true
-            ]
-        ]);
-        $imageRaw = @file_get_contents(
-            $url,
-            false,
-            $context,
-            0,
-            self::ICON_DOWNLOAD_MAX_BYTES + 1
-        );
-        if (!\is_string($imageRaw) || !$this->IsValidDeviceIcon($imageRaw)) {
-            return null;
-        }
-
-        return $imageRaw;
-    }
-
-    /**
-     * Liest nur valide PNG-Dateien aus dem gemeinsam genutzten Cache.
+     * Liest nur geprüfte Bilder mit passender Dateiendung aus dem gemeinsamen Cache.
      */
     private function ReadDeviceIconCache(string $model): ?string
     {
-        $cacheFile = $this->GetDeviceIconCacheFile($model);
-        if (!is_file($cacheFile)) {
-            return null;
+        foreach (['png', 'webp'] as $format) {
+            $cacheFile = $this->GetDeviceIconCacheFile($model, $format);
+            if (!is_file($cacheFile)) {
+                continue;
+            }
+
+            $imageRaw = @file_get_contents($cacheFile, false, null, 0, self::ICON_DOWNLOAD_MAX_BYTES + 1);
+            if (\is_string($imageRaw) && $this->IsValidDeviceIcon($imageRaw)
+                && str_starts_with($imageRaw, 'RIFF') === ($format === 'webp')) {
+                return $imageRaw;
+            }
         }
 
-        $imageRaw = @file_get_contents($cacheFile, false, null, 0, self::ICON_DOWNLOAD_MAX_BYTES + 1);
-        if (!\is_string($imageRaw) || !$this->IsValidDeviceIcon($imageRaw)) {
-            return null;
-        }
-
-        return $imageRaw;
+        return null;
     }
 
     /**
@@ -1057,7 +1061,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
         }
 
         $imageRaw = base64_decode($matches[1], true);
-        if (!\is_string($imageRaw) || !$this->IsValidDeviceIcon($imageRaw)) {
+        if (!\is_string($imageRaw) || !str_starts_with($imageRaw, "\x89PNG\r\n\x1a\n") || !$this->IsValidDeviceIcon($imageRaw)) {
             return null;
         }
 
@@ -1078,24 +1082,30 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
             return false;
         }
 
-        return @file_put_contents($this->GetDeviceIconCacheFile($model), $imageRaw, LOCK_EX) !== false;
+        $format = str_starts_with($imageRaw, 'RIFF') ? 'webp' : 'png';
+        return @file_put_contents($this->GetDeviceIconCacheFile($model, $format), $imageRaw, LOCK_EX) === \strlen($imageRaw);
     }
 
     /**
-     * Akzeptiert ausschliesslich kleine, technisch lesbare PNG-Geraetebilder.
+     * Die Bildsammlung liefert unter .png auch WebP. Nur das tatsächliche Format gilt.
      */
     private function IsValidDeviceIcon(string $imageRaw): bool
     {
         $length = \strlen($imageRaw);
-        if ($length === 0 || $length > self::ICON_DOWNLOAD_MAX_BYTES
-            || !str_starts_with($imageRaw, "\x89PNG\r\n\x1a\n")) {
+        if ($length < 12 || $length > self::ICON_DOWNLOAD_MAX_BYTES) {
+            return false;
+        }
+
+        $webp = str_starts_with($imageRaw, 'RIFF') && substr($imageRaw, 8, 4) === 'WEBP'
+            && unpack('V', substr($imageRaw, 4, 4))[1] === $length - 8;
+        if (!$webp && !str_starts_with($imageRaw, "\x89PNG\r\n\x1a\n")) {
             return false;
         }
 
         $imageInfo = @getimagesizefromstring($imageRaw);
         if (!\is_array($imageInfo)
-            || ($imageInfo[2] ?? null) !== IMAGETYPE_PNG
-            || ($imageInfo['mime'] ?? '') !== 'image/png') {
+            || ($imageInfo[2] ?? null) !== ($webp ? IMAGETYPE_WEBP : IMAGETYPE_PNG)
+            || ($imageInfo['mime'] ?? '') !== ($webp ? 'image/webp' : 'image/png')) {
             return false;
         }
 
@@ -1120,9 +1130,9 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
     /**
      * Liefert den kollisionsfreien Cachepfad eines Geraetemodells.
      */
-    private function GetDeviceIconCacheFile(string $model): string
+    private function GetDeviceIconCacheFile(string $model, string $format): string
     {
         return $this->GetDeviceIconCacheDirectory()
-            . DIRECTORY_SEPARATOR . hash('sha256', $model) . '.png';
+            . DIRECTORY_SEPARATOR . hash('sha256', $model) . '.' . $format;
     }
 }

@@ -347,7 +347,7 @@ Das Modul greift für die nachfolgend beschriebenen Funktionen auf Dateien im Sy
 
 - Die Bridge speichert Zigbee2MQTT-Backups nach einer ausdrücklich gestarteten Backup-Aktion unter `IPSZigbee2MQTT/backups` außerhalb des WebServer-Verzeichnisses. Beim Anwenden der Bridge-Konfiguration übernimmt sie vorhandene Modul-Backups aus `user/IPSZigbee2MQTT/backups` und vergibt bei Namenskonflikten einen freien Dateinamen. Bei Fehlern bleibt die Quelldatei erhalten und Symcon protokolliert eine Warnung.
 - Exportierte Netzwerkkarten werden nach einer ausdrücklich gestarteten Export-Aktion unter `user/IPSZigbee2MQTT/networkmaps` gespeichert.
-- Heruntergeladene Gerätebilder werden gemeinsam unter `user/IPSZigbee2MQTT/icons` zwischengespeichert. Downloads verwenden geprüftes TLS sowie feste Zeit-, Größen-, Format- und Abmessungsgrenzen.
+- Das Modul speichert geprüfte PNG- und WebP-Gerätebilder je Modell unter `user/IPSZigbee2MQTT/icons`. Es prüft das TLS-Zertifikat, begrenzt Downloadzeit, Dateigröße und Abmessungen und erkennt das Format am Dateiinhalt.
 - Große Backup-Antworten werden während der Verarbeitung kurzfristig im System-Temp-Verzeichnis unter `IPSZigbee2MQTT` ausgelagert. Die zugehörige temporäre Datei wird nach der Übernahme in das Backup-Verzeichnis wieder entfernt.
 
 Die Bridge liest für Wartungs-, Diagnose- und OTA-Übersichten Informationen anderer Instanzen dieser Zigbee2MQTT-Bibliothek. Die Variablen-Wartung beschränkt ihre Suche zusätzlich auf Instanzen am selben MQTT-Splitter und mit demselben MQTT-Basistopic. Diese übergreifenden Prüfungen verändern weder fremde Instanzeigenschaften noch deren Variablen.

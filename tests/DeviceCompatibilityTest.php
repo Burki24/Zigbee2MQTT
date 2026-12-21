@@ -25,6 +25,9 @@ final class CompatibilityDevice extends Zigbee2MQTTDevice
     public array $directWrites = [];
     public string $lastTile = '';
 
+    public ?string $downloadedIcon = null;
+    public int $iconRequests = 0;
+
     public function replaceCompatibilityRecord(string $raw): void
     {
         $this->WriteAttributeString('DeviceCompatibility', $raw);
@@ -73,6 +76,12 @@ final class CompatibilityDevice extends Zigbee2MQTTDevice
     public function endpointDetails(): array
     {
         return $this->ReadAttributeArray(self::ATTRIBUTE_DEVICE_ENDPOINTS);
+    }
+
+    protected function DownloadDeviceIcon(string $url): ?string
+    {
+        $this->iconRequests++;
+        return $this->downloadedIcon;
     }
 
     protected function UpdateCustomTileVisualizationValue(string $value): void
@@ -853,6 +862,40 @@ final class DeviceCompatibilityTest extends TestCase
         $this->receive(['contact' => false]);
         $this->assertSame(['alarm', 'contact', 'contact'], $this->device->writes);
         $this->assertTrue(GetValue($this->variable('alarm')));
+    }
+
+    public function testDeviceIconFailureKeepsModelLinkAndRetriesOnlyOnDeviceRefresh(): void
+    {
+        $model = 'IconFixture-' . bin2hex(random_bytes(6));
+        $this->device->definition = ['model' => $model, 'ieeeAddr' => self::IEEE, 'exposes' => [self::measurement('power', 'W', 1)]];
+        $this->device->setModel('PreviousModel');
+        $this->assertTrue($this->device->refreshDefinition());
+        $this->assertStringContainsString($model . '.html', $this->device->GetConfigurationForm());
+        $this->assertSame(1, $this->device->iconRequests);
+        $power = $this->variable('power');
+        $raw = base64_decode('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA', true);
+        $this->device->downloadedIcon = $raw;
+        $file = rtrim(IPS_GetKernelDir(), '\\/') . '/user/IPSZigbee2MQTT/icons/' . hash('sha256', $model) . '.webp';
+        try {
+            $this->assertTrue($this->device->refreshDefinition());
+            $this->assertSame(2, $this->device->iconRequests);
+            $this->assertFileExists($file);
+            $this->assertSame($raw, file_get_contents($file));
+            $form = json_decode($this->device->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
+            $this->assertStringContainsString('data:image/webp;base64,' . base64_encode($raw), json_encode($form, JSON_UNESCAPED_SLASHES));
+            $this->assertTrue($this->device->refreshDefinition());
+            $this->assertSame(2, $this->device->iconRequests);
+            $this->assertSame($power, $this->variable('power'));
+            $this->device->definition['model'] = 'Unconfirmed';
+            $this->device->definition['exposes'] = [];
+            $this->assertFalse($this->device->refreshDefinition());
+            $this->assertStringContainsString($model . '.html', $this->device->GetConfigurationForm());
+            $this->assertSame(2, $this->device->iconRequests);
+        } finally {
+            if (is_file($file)) {
+                unlink($file);
+            }
+        }
     }
 
     public function testInterviewIncompleteDeviceRepliesCannotRetireVariablesOrReplaceEndpoints(): void

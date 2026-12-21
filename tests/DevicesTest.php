@@ -327,6 +327,19 @@ class DevicesTest extends DumpInclude
         $this->assertFalse($method->invoke($device, "\x89PNG\r\n\x1a\n" . str_repeat('x', (2 * 1024 * 1024) + 1)));
     }
 
+    public function testDeviceIconChecksWebpSignatureLengthAndDimensions(): void
+    {
+        $iid = IPS_CreateInstance('{E5BB36C6-A70B-EB23-3716-9151A09AC8A2}');
+        $device = IPS\InstanceManager::getInstanceInterface($iid);
+        $method = new ReflectionMethod($device, 'IsValidDeviceIcon');
+        $webp = base64_decode('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA', true);
+        $this->assertTrue($method->invoke($device, $webp));
+        $this->assertFalse($method->invoke($device, substr($webp, 0, -1)));
+        $this->assertFalse($method->invoke($device, substr_replace($webp, 'FAKE', 8, 4)));
+        $this->assertFalse($method->invoke($device, substr_replace($webp, pack('v', 4097), 26, 2)));
+        $this->assertFalse($method->invoke($device, $webp . '<html>'));
+    }
+
     public function testInvalidPersistedDeviceIconIsNotMigratedToSharedFileCache(): void
     {
         $iid = IPS_CreateInstance('{E5BB36C6-A70B-EB23-3716-9151A09AC8A2}');

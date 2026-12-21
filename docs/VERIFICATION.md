@@ -2,6 +2,41 @@
 
 Stand **21.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
 
+## Abschluss von Arbeitspaket 17
+
+**Teilpakete 17.6 bis 17.9 · 21.12.2026**. Beide Bridges waren online. Geprüft wurden Symcon 10.0, Modul 7.0 Build 2772, Extension 6.18, Zigbee2MQTT 2.14.4-dev, Herdsman 11.4.2 und Converter 26.144.0. Die Korrektur aus 17.9 wurde anschließend lokal getestet.
+
+### 17.6 · Geräteantworten
+
+Bei sieben regulären Aktualisierungen enthielten die Antworten 19 Endpunkte, 22 Bindings und 39 Reporting-Einträge mit Attributnamen. Nach Zusammenfassung identischer Einträge erschienen 35 Zeilen. Beim betroffenen SP 240 umfasste die Antwort 7.024 Byte. Aus zehn Einträgen entstanden sechs unterschiedliche Zeilen. Wirkleistung und Spannung blieben getrennt. Beim FP400 stimmten zehn Endpunkte, acht Bindings und fünf Reporting-Zeilen überein.
+
+### 17.7 · Zuordnung der Netzwerkkarte
+
+Die historische zweite Karte vom 4. Juli enthielt den Koordinator des ersten Netzes und kein Basistopic. Die Ursache ließ sich daraus nicht rekonstruieren. Nach Abgleich von Gateway und Basistopic wurde die alte Karte als private RAW-Datei gesichert und ihre SHA-256-Prüfsumme vor und nach dem Scan bestätigt.
+
+Ein Schnellscan ohne Routen dauerte 321 Sekunden. Die neue Karte enthält den zweiten Koordinator, alle 73 für die Karte relevanten Geräte dieses Netzes und 557 Verbindungen. Die sechs weiteren Geräte sind [Green-Power-Geräte](https://github.com/Koenkk/zigbee2mqtt/blob/62eabeff0240671ca6f56c4b0786bc71dad178d4/lib/extension/networkMap.ts#L222). Alle 37 Bindings zum Koordinator des zweiten Netzes passten. Die 96 Zuordnungen im ersten Netz blieben unverändert. Bei sechs Routern und einem unbekannten Gerät scheiterte die Abfrage der Nachbartabelle (`lqi`). Die Karte kann daher Verbindungen auslassen. Daraus lässt sich kein Geräteausfall ableiten.
+
+### 17.8 · Endpunktprüfung
+
+Beide MQTT-Clients abonnierten einmal kurz das jeweilige genaue Topic `bridge/devices`. Nach erneuter Zustellung des gespeicherten Bestands wurden beide Zusatzabos entfernt. Die bisherigen Sammelabos blieben erhalten. Ein neu zugestellter Bestand belegt den zuletzt gemeldeten Interviewstatus. Es wurde kein Interview gestartet.
+
+| Bestand | Erfolgreiche Interviews | Bestätigte Endpunkte | Zugeordnete Geräteinstanzen |
+|---|---:|---:|---:|
+| Erstes Netz | 95 von 95 | 165 | 91 |
+| Zweites Netz | 78 von 79 | 116 | 75 |
+
+Alle 19 Mitgliedschaften der neun zugeordneten Gruppen passten. Das unbekannte Gerät mit `FAILED` hatte weder eine zugeordnete Instanz noch eine Gruppenmitgliedschaft. Der rohe Endpunkt blieb unbestätigt. Der lokale Test mit der anonymisierten Verteilung der Endpunktlisten prüfte die Nummern 1 bis 255 je Gerät. Von 44.370 Kombinationen wurden genau 281 zugelassen und 44.089 abgelehnt. Bei `FAILED` blieben auch Anfragen ohne Endpunkt und mit Alias gesperrt. Es gab keine produktiven Testbefehle an diese Empfänger.
+
+### 17.9 · Fehlendes Gerätebild
+
+Der Abruf für SBTR-001AEU lieferte HTTP 200 und 25.216 Byte WebP mit 512 × 512 Pixeln unter einer PNG-Adresse. Ein regulärer Abruf mit Build 2772 ließ Bild und Dokumentationslink leer. Alle zehn Reporting-Zeilen blieben erhalten. Bei der abschließenden Bestandsprüfung waren die IDs, Idents, Typen und Aktionen von 2.745 Variablen sowie der Status aller 175 Geräte- und Gruppeninstanzen unverändert.
+
+Die lokale Korrektur speichert die Modellkennung unabhängig vom Bilddownload. Das Formular verwendet den zum Bildinhalt passenden Medientyp. Der Abruf des Originalbilds gelang lokal. Die [Formular- und Cachetests](../tests/DeviceCompatibilityTest.php) prüfen fehlende Bilder, erneuten Abruf, Wiederverwendung des Cache, stabile Variablen-ID und unvollständige Definitionen. Die [Formatprüfungen](../tests/DevicesTest.php) decken PNG, WebP, ungültige Header, Längen und Abmessungen ab.
+
+**Lokaler Gesamtlauf** mit PHP 8.5.10 und 512 MiB Speichergrenze bestanden. 1.248 PHP-Tests mit 15.211 Assertions und 90 JavaScript-Tests waren erfolgreich. PHP CS Fixer meldete bei 102 Dateien keinen Änderungsbedarf. PHP-Syntax und JSON waren fehlerfrei.
+
+**Nach dem Modulupdate** beim SBTR-001AEU einmal **Geräteinformationen aktualisieren**, das Formular neu öffnen und Bild, Dokumentationslink und Reporting prüfen. Die native Darstellung der Korrektur ist auf Build 2772 noch nicht prüfbar. Die Extension benötigt dafür kein Update.
+
 ## Reporting-Attribute und Antwortgröße
 
 **Teilpakete 17.1 bis 17.5 · 21.12.2026 · Modul 7.0 Build 2772 · Extension 6.18 für Zigbee2MQTT 2.x**
@@ -30,7 +65,7 @@ Lokaler Vergleich mit den veröffentlichten Clusterdefinitionen aus `zigbee-herd
 
 Die alte Vergleichsantwort überschritt die Grenze von 65.535 Byte des lokalen MQTT-Beobachters. Das ist eine mögliche Ursache für die ausgebliebenen Beobachtungen. Die Grenze gilt für diesen Beobachter. Andere Geräte, vollständige Listen und umfangreiche Exposes können weiterhin größere Nachrichten erzeugen.
 
-Die [dauerhaften Regressionstests](../tests/DeviceCompatibility.md#reporting-attribute) prüfen unter anderem Einzel- und Listenabruf, echte Zyklen, mehrfach genutzte Referenzen, Endpunktübersicht und Zeilenauswahl. Lokal bestanden 1.246 PHP-Tests mit 15.190 Assertions und 90 JavaScript-Tests. Der PHP-Lauf benötigte 130 MB bei 512 MB Prozesslimit. Keine Installation oder produktive Übernahme mit 6.18 im Rahmen von 17.1 bis 17.5. Die nächsten Praxisprüfungen stehen im [Arbeitsplan](WORK_PLAN.md).
+Die [dauerhaften Regressionstests](../tests/DeviceCompatibility.md#reporting-attribute) prüfen unter anderem Einzel- und Listenabruf, echte Zyklen, mehrfach genutzte Referenzen, Endpunktübersicht und Zeilenauswahl. Lokal bestanden 1.246 PHP-Tests mit 15.190 Assertions und 90 JavaScript-Tests. Der PHP-Lauf benötigte 130 MB bei 512 MB Prozesslimit. Keine Installation oder produktive Übernahme mit 6.18 im Rahmen von 17.1 bis 17.5. Die [anschließende Praxisprüfung](#abschluss-von-arbeitspaket-17) bestätigt die getrennte Anzeige am SP 240.
 
 
 ## Geräteinterviews und Endpunkte

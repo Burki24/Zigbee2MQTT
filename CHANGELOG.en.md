@@ -87,6 +87,7 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## Fixes
 
+- The model and documentation link remain available if the device image cannot be downloaded. The module recognizes WebP images served at PNG addresses, including the SBTR-001AEU image. Refreshing device information manually retries missing images.
 - **Reporting.** Extension 6.18 for Zigbee2MQTT 2.x preserves shared attributes and reduces device response sizes. The view keeps older rows without a clear attribute identity separate. If names are missing, select **Refresh device information** on the affected device after updating the extension.
 
 - **Device interviews.** Extension 6.17 for Zigbee2MQTT 2.x reports incomplete interviews. Devices and groups retain their previous definitions when intermediate results are detected. Commands to numeric endpoints missing from a confirmed inventory are rejected. The reporting view combines identical entries per endpoint.
@@ -123,7 +124,7 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 - Switch values are not marked successful prematurely; repeated incoming values update the write timestamp again. Partial MQTT payloads are merged, nested objects are retained and lists are replaced as a whole. GET requests include only readable, unfiltered properties.
 - Large exposes, device, discovery and transaction data use bounded or compressed buffers. Forms use caches, Discovery can refresh stale data asynchronously, and catalog changes are batched rather than saved repeatedly.
 - Configurators and group lists distinguish MQTT connections even when their base topics are identical. Already assigned instances remain visible when the physical device is missing; creating or moving configurators and changing properties require the relevant user selection.
-- Device-image downloads verify TLS, size and PNG format. Direct Discovery connections using MQTT over TLS verify the certificate and hostname unless explicitly disabled; there is no automatic fallback to an unencrypted connection. Credentials, tokens and install codes are masked in the designated diagnostic outputs.
+- Device-image downloads verify TLS, size and image format (PNG or WebP). Direct Discovery connections using MQTT over TLS verify the certificate and hostname unless explicitly disabled; there is no automatic fallback to an unencrypted connection. Credentials, tokens and install codes are masked in the designated diagnostic outputs.
 - Exposes migrations retain recovery data, user customizations and controlled error states. Temporarily unavailable instance interfaces during module updates no longer cause the known form/timer warnings. OTA status messages no longer cause a recursive MessageSink storm.
 - Additional German device, energy, protection, weather and mode translations have been added. Missing enum/preset translations are detected again; diagnostic reports include the necessary information without exposing the secrets intended to be protected.
 - The extension installation path has been corrected; read failures abort installation. Additional MQTT subscriptions by the extension have been removed. Installation and updates occur only following a user action.
