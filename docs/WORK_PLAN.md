@@ -2,7 +2,7 @@
 
 **Stand 21.12.2026 · Modul 7.0 Build 2766 · `Symcon-9.1_MQTT5`**
 
-Die [Befehlsprüfung für geänderte Exposes](VERIFICATION.md#skriptbefehle-und-geänderte-exposes) ist lokal abgeschlossen. Der separate Schreibtest für den Zemismart-Datenpunkt 13 aus Arbeitspaket 9 bleibt zurückgestellt.
+Die [Befehlsprüfung für geänderte Exposes](VERIFICATION.md#skriptbefehle-und-geänderte-exposes) ist einschließlich der verfügbaren Praxisfälle abgeschlossen. Der separate Schreibtest für den Zemismart-Datenpunkt 13 aus Arbeitspaket 9 bleibt zurückgestellt.
 
 ## Nächste Arbeitspakete
 
@@ -123,3 +123,6 @@ Der [Prüfnachweis](VERIFICATION.md#wiederverbindung-und-versionswechsel) vergle
 | 15.3 | [Gemeinsame Prüfung](../libs/DeviceCompatibility.php) für Aktionen, Skripte, gemischte Aufträge und freie Befehle mit bekanntem Empfänger. Unbekannte Converter bleiben frei. |
 | 15.4 | [Atlantic](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14224) mit und ohne GET, [SONOFF](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14210) mit null Sekunden und [Moes](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14220) mit getrennter Fehlermeldung und Kalibrierung geprüft. |
 | 15.5 | [13 Regressionstests](../tests/ConverterCommandCases.php), beide Anleitungen und [Gesamtlauf](VERIFICATION.md#skriptbefehle-und-geänderte-exposes) abgeschlossen. Endgültige Converter-Definitionen bei der Versionsabnahme in Paket 18 vergleichen. |
+| Praxis | Auf Build 2766 wurden der MINI-ZBDIM mit 0,5 Sekunden und 42 weitere Standardaktionen geprüft. Null Sekunden und die vier fehlenden Zielmodelle bleiben in Paket 18 zu prüfen, sobald die Voraussetzungen vorliegen. |
+
+**Für die Variablenwartung vorgemerkt.** Die ältere Ganzzahlvariable aus Paket 14 und die weiterhin aktiven Standardaktionen von `indicator_mode` beim MINI-ZB1GP sowie `calibration` beim MINI-ZBRBS getrennt auf Nutzung prüfen. Keine automatische Löschung oder Umleitung auf andere Eigenschaften.

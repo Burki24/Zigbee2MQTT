@@ -18,7 +18,17 @@ Sechs der ersten neun Fälle scheiterten mit dem Modulcode von Build 2764. Unter
 
 Die [Befehlsprüfung](../libs/DeviceCompatibility.php) prüft den zugeordneten Empfänger auch bei `CommandExt` aus einer anderen Instanz über Namen und IEEE-Adresse. Eine Ablehnung vor der Transaktionsprobe verhindert sämtliche Veröffentlichungen des Auftrags. Eine gültige Anfrage im Test erzeugte genau eine Probe und einen Schreibauftrag. Eigene Aktionen bleiben zugeordnet. Die bisherigen Rückgabewerte der [Skriptfunktionen](../libs/ModulHelper/DeviceCommandHelper.php) bleiben erhalten. Im Repository fand sich kein konkretes Anwenderskript für die zusätzlichen Philips-Stufen.
 
-**Prüfumfang.** Alle 13 gezielten Fälle mit 164 Assertions bestanden. Der vollständige Lauf unter PHP 8.5.10 bestand mit 1.227 Tests und 14.967 Assertions. Alle 85 JavaScript-Tests, Stil, PHP-Syntax, JSON und Dokumentationsprüfung bestanden. Der Testclient belegt den Versand durch das Modul. Die Wirkung auf konkrete Firmware und außerhalb des Moduls versendete MQTT-Befehle bleiben offen. Keine Prüfung produktiver Skripte oder Geräte. Die endgültigen Definitionen werden in Arbeitspaket 18 erneut abgeglichen.
+**Lokaler Prüfumfang.** Alle 13 gezielten Fälle mit 164 Assertions bestanden. Der vollständige Lauf unter PHP 8.5.10 bestand mit 1.227 Tests und 14.967 Assertions. Alle 85 JavaScript-Tests, Stil, PHP-Syntax, JSON und Dokumentationsprüfung bestanden. Der Testclient belegt den Versand durch das Modul. Die Wirkung auf konkrete Firmware und außerhalb des Moduls versendete MQTT-Befehle bleiben offen. Die endgültigen Definitionen werden in Arbeitspaket 18 erneut abgeglichen.
+
+### Ergänzende Praxisprüfung mit Build 2766
+
+Auf Symcon 10.0 waren Modul 7.0 Build 2766 (`247e876`) und auf beiden Bridges Extension 6.16, Zigbee2MQTT 2.14.4-dev, Herdsman 11.4.2 und Converter 26.144.0 aktiv. Alle elf verglichenen Dateien stimmten mit dem Entwicklungsbranch überein. Alle 166 Geräteinstanzen waren aktiv und jeweils eindeutig einem der 174 Netzwerkeinträge zugeordnet. Ein weiterer Eintrag hatte keine auswertbare Modellkennung.
+
+- Unter den erkannten Modellen war nur der SONOFF MINI-ZBDIM direkt betroffen. Für `delayed_power_on_time` stimmten Rohwert und Float-Variable mit 0,5 Sekunden überein. Die Definition reichte von 0,5 bis 3.599,5 Sekunden in Schritten von 0,5. Bei wiederholten Meldungen stieg der Aktualisierungszeitpunkt, der Änderungszeitpunkt blieb gleich. Die Standardaktion war vorhanden. Es gab keine eigene Aktion, direkte Ereigniszuordnung oder von der Referenzsuche erkannte Verwendung.
+- Bei 28 weiteren Geräten stimmten alle 42 Standardaktionen mit dem Schreibrecht überein. Geprüft wurden 13-mal `backlight_mode`, 21-mal `indicator_mode` und achtmal `calibration`.
+- Zwei ältere Variablen außerhalb der Zielmodelle hatten noch eine Standardaktion, obwohl die Eigenschaft in den gespeicherten Exposes und Nutzdaten fehlte. Das betrifft `indicator_mode` beim MINI-ZB1GP und `calibration` beim MINI-ZBRBS. Die aktuellen Eigenschaften `network_indicator` bzw. `motor_travel_calibration_action` und `motor_travel_calibration_status` waren angelegt. Die letzten Aktualisierungen der Altvariablen lagen vor dem Update. Die Referenzsuche ergab keine Treffer. Dynamische Skriptzugriffe sind damit nicht ausgeschlossen.
+
+Die Prüfung blieb lesend. Im geprüften Protokoll gab es keine einschlägigen Warnungen oder Fehler. Keine Schaltung, Kalibrierung, MQTT-Anfrage oder Bereinigung. Null Sekunden und die vier fehlenden Zielmodelle bleiben für die Versionsabnahme offen.
 
 ## Spannungswerte und Einheiten
 
