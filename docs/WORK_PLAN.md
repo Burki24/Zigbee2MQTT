@@ -1,12 +1,12 @@
 # Arbeitsplan nach Arbeitspaket 17
 
-**Stand 21.12.2026 · Produktivstand 7.0 Build 2772 · `Symcon-9.1_MQTT5`**
+**Stand 21.12.2026 · Produktivstand 7.0 Build 2774 · `Symcon-9.1_MQTT5`**
 
-Die [Praxisprüfung von Arbeitspaket 17](VERIFICATION.md#abschluss-von-arbeitspaket-17) ist abgeschlossen. Die ergänzende Korrektur für Gerätebilder ist lokal geprüft. Der separate Schreibtest für den Zemismart-Datenpunkt 13 aus Arbeitspaket 9 bleibt zurückgestellt.
+Die [Praxisprüfung von Arbeitspaket 17](VERIFICATION.md#abschluss-von-arbeitspaket-17) ist abgeschlossen. Die Nachprüfung mit Build 2774 bestätigt Bilddaten und Dokumentationslink im Geräteformular. Der separate Schreibtest für den Zemismart-Datenpunkt 13 aus Arbeitspaket 9 bleibt zurückgestellt.
 
 ## Nächste Arbeitspakete
 
-**Nach dem nächsten Modulupdate** beim SBTR-001AEU einmal die Geräteinformationen aktualisieren und im neu geöffneten Formular Bild und Dokumentationslink prüfen. Die Extension bleibt bei 6.18. Arbeitspaket 18 folgt beim nächsten Versionswechsel.
+**Arbeitspaket 18** folgt beim nächsten Versionswechsel.
 
 ### Berichtslage am 21.12.2026
 
@@ -132,4 +132,4 @@ Der [Prüfnachweis](VERIFICATION.md#wiederverbindung-und-versionswechsel) vergle
 - **17.6** Bei sieben Geräten die regulären Antworten mit den Reporting-Zeilen, Endpunkten und Bindings verglichen. Wirkleistung und Spannung erscheinen getrennt.
 - **17.7** Alte Karte privat gesichert. Ein Schnellscan bestätigte die Zuordnung zum zweiten Netz. Sieben Nachbartabellen blieben unvollständig.
 - **17.8** Beide Gerätebestände erneut empfangen und die Endpunkte aller Gruppenmitglieder geprüft. Ein unbekanntes Gerät mit fehlgeschlagenem Interview bleibt gesperrt.
-- **17.9** [Gerätebilder und Modellzuordnung](VERIFICATION.md#abschluss-von-arbeitspaket-17) lokal korrigiert und getestet. Die Sichtprüfung der aktualisierten Version steht noch aus.
+- **17.9** [Gerätebilder und Modellzuordnung](VERIFICATION.md#abschluss-von-arbeitspaket-17) mit Build 2774 und Extension 6.18 am SBTR-001AEU geprüft. Nach einmaliger Aktualisierung lieferte das Formular das WebP-Bild und den passenden Dokumentationslink. Reporting und Variablenzuordnung blieben unverändert.

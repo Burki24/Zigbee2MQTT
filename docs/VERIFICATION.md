@@ -4,7 +4,7 @@ Stand **21.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
 
 ## Abschluss von Arbeitspaket 17
 
-**Teilpakete 17.6 bis 17.9 · 21.12.2026**. Beide Bridges waren online. Geprüft wurden Symcon 10.0, Modul 7.0 Build 2772, Extension 6.18, Zigbee2MQTT 2.14.4-dev, Herdsman 11.4.2 und Converter 26.144.0. Die Korrektur aus 17.9 wurde anschließend lokal getestet.
+**Teilpakete 17.6 bis 17.9 · 21.12.2026**. Beide Bridges waren online. Geprüft wurden Symcon 10.0, Modul 7.0 Build 2772, Extension 6.18, Zigbee2MQTT 2.14.4-dev, Herdsman 11.4.2 und Converter 26.144.0. Die Nachprüfung für 17.9 erfolgte mit Build 2774 und unveränderter Extension 6.18.
 
 ### 17.6 · Geräteantworten
 
@@ -31,11 +31,13 @@ Alle 19 Mitgliedschaften der neun zugeordneten Gruppen passten. Das unbekannte G
 
 Der Abruf für SBTR-001AEU lieferte HTTP 200 und 25.216 Byte WebP mit 512 × 512 Pixeln unter einer PNG-Adresse. Ein regulärer Abruf mit Build 2772 ließ Bild und Dokumentationslink leer. Alle zehn Reporting-Zeilen blieben erhalten. Bei der abschließenden Bestandsprüfung waren die IDs, Idents, Typen und Aktionen von 2.745 Variablen sowie der Status aller 175 Geräte- und Gruppeninstanzen unverändert.
 
-Die lokale Korrektur speichert die Modellkennung unabhängig vom Bilddownload. Das Formular verwendet den zum Bildinhalt passenden Medientyp. Der Abruf des Originalbilds gelang lokal. Die [Formular- und Cachetests](../tests/DeviceCompatibilityTest.php) prüfen fehlende Bilder, erneuten Abruf, Wiederverwendung des Cache, stabile Variablen-ID und unvollständige Definitionen. Die [Formatprüfungen](../tests/DevicesTest.php) decken PNG, WebP, ungültige Header, Längen und Abmessungen ab.
+Die Korrektur speichert die Modellkennung unabhängig vom Bilddownload. Das Formular verwendet den zum Bildinhalt passenden Medientyp. Der Abruf des Originalbilds gelang lokal. Die [Formular- und Cachetests](../tests/DeviceCompatibilityTest.php) prüfen fehlende Bilder, erneuten Abruf, Wiederverwendung des Cache, stabile Variablen-ID und unvollständige Definitionen. Die [Formatprüfungen](../tests/DevicesTest.php) decken PNG, WebP, ungültige Header, Längen und Abmessungen ab.
 
 **Lokaler Gesamtlauf** mit PHP 8.5.10 und 512 MiB Speichergrenze bestanden. 1.248 PHP-Tests mit 15.211 Assertions und 90 JavaScript-Tests waren erfolgreich. PHP CS Fixer meldete bei 102 Dateien keinen Änderungsbedarf. PHP-Syntax und JSON waren fehlerfrei.
 
-**Nach dem Modulupdate** beim SBTR-001AEU einmal **Geräteinformationen aktualisieren**, das Formular neu öffnen und Bild, Dokumentationslink und Reporting prüfen. Die native Darstellung der Korrektur ist auf Build 2772 noch nicht prüfbar. Die Extension benötigt dafür kein Update.
+**Nachprüfung mit Build 2774 am 21.12.2026.** Beide Bridges meldeten Extension 6.18 als geladen und aktuell. Direkt nach dem Modulupdate fehlten Bild und Link weiterhin. Nach einmaligem **Geräteinformationen aktualisieren** am SBTR-001AEU lieferte das erneut abgerufene Symcon-Formular den passenden, sichtbar geschalteten Dokumentationslink und das Bild als `image/webp`. Die SHA-256-Prüfsummen von Formularbild, Modellcache und lokal dekodierbarer Originaldatei stimmten überein. Ein zweiter Formularabruf bestätigte das Ergebnis. Die Darstellung auf einem konkreten Client wurde nicht visuell geprüft.
+
+Alle zehn benannten Reporting-Zeilen blieben inhaltlich identisch. Bei den 25 Variablen des Geräts blieben IDs, Idents, Typen und Standard- sowie Benutzeraktionen erhalten. Der Instanzstatus blieb aktiv. Die fünf gezielten Bildtests bestanden mit 40 Assertions auch auf dem ausgelieferten Stand.
 
 ## Reporting-Attribute und Antwortgröße
 
