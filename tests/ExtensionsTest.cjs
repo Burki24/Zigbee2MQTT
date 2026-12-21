@@ -276,6 +276,54 @@ function createGroupDevice(ieeeAddr, definition) {
     };
 }
 
+test('interview: device refresh skips transient definitions and uses only rebuilt endpoints', async () => {
+    const device = createGroupDevice('0x01', {model: 'Demo', exposes: [{type: 'binary', property: 'state'}]});
+    device.endpoints = [{ID: 1, binds: [{cluster: 'stale'}]}];
+    device.endpointName = endpoint => endpoint.ID === 2 ? 'left' : 'right';
+    device.zh.endpoints = [{ID: 2, binds: []}];
+    const h = createHarness('IPSymconExtension2.js', 'house/z2m', [device]);
+    const read = async () => {
+        await h.extension.onMQTTMessage({topic: 'house/z2m/SymconExtension/request/getDeviceInfo/' + device.name, message: '{"transaction":17}'});
+        return h.published.at(-1).payload;
+    };
+    for (const state of ['PENDING', 'IN_PROGRESS', 'FAILED']) {
+        device.zh.interviewState = state;
+        const reply = await read();
+        assert.equal(reply.transaction, 17);
+        assert.equal(reply.interview_state, state);
+        assert.equal(reply.exposes, undefined);
+        assert.equal(reply.endpoints, undefined);
+    }
+    device.zh.interviewState = 'SUCCESSFUL';
+    const reply = await read();
+    assert.equal(reply.interview_state, 'SUCCESSFUL');
+    assert.deepEqual(Object.keys(reply.endpoints), ['2']);
+    assert.deepEqual(reply.endpoints['2'].bindings, []);
+    assert.equal(reply.endpoints['2'].name, 'left');
+    assert.deepEqual(reply.exposes, device.definition.exposes);
+});
+
+test('interview: incomplete group members and retired endpoints cannot confirm a capability loss', async () => {
+    const device = createGroupDevice('0x01', {exposes: [{type: 'light', features: [{property: 'brightness', name: 'brightness', access: 7}]}]});
+    const h = createHarness('IPSymconExtension2.js', 'house/z2m', [device]);
+    const read = async () => {
+        await h.extension.onMQTTMessage({topic: 'house/z2m/SymconExtension/request/getGroupInfo/Floor/Lights', message: '{"transaction":22}'});
+        return h.published.at(-1).payload;
+    };
+    device.zh.endpoints = [{ID: 1}];
+    for (const state of ['IN_PROGRESS', 'FAILED', 'SUCCESSFUL']) {
+        device.zh.interviewState = state;
+        if (state === 'SUCCESSFUL') device.zh.endpoints = [{ID: 2}];
+        const reply = await read();
+        assert.equal(reply.interview_incomplete, true);
+        assert.equal(reply.light.group_capabilities, null);
+    }
+    h.group.zh.members[0].ID = 2;
+    const complete = await read();
+    assert.equal(complete.interview_incomplete, undefined);
+    assert.deepEqual(complete.light.group_capabilities, ['brightness']);
+});
+
 for (const filename of ['IPSymconExtension.js', 'IPSymconExtension2.js']) {
     test(`${filename}: transaction IDs retain exact JSON integer precision`, async () => {
         for (const transaction of [1794785036000001, Number.MAX_SAFE_INTEGER]) {
@@ -585,7 +633,7 @@ for (const filename of ['IPSymconExtension.js', 'IPSymconExtension2.js']) {
             topic: 'SymconExtension/lists/response/getDevicesLight',
             payload: {list: [], transaction: 42}
         }]);
-        const expectedVersion = filename === 'IPSymconExtension2.js' ? /Version: 6\.16\r?\n/ : /Version: 6\.12\r?\n/;
+        const expectedVersion = filename === 'IPSymconExtension2.js' ? /Version: 6\.17\r?\n/ : /Version: 6\.12\r?\n/;
         assert.match(fs.readFileSync(path.join(__dirname, '..', 'libs', filename), 'utf8'), expectedVersion);
     });
 }

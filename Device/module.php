@@ -396,7 +396,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
             return $result;
         }
 
-        $definition = $this->LoadDeviceInfo();
+        $definition = $this->ReadDeviceDefinition();
         if (!$matches() || $this->BUFFER_PROCESSING_MIGRATION) {
             return $result;
         }
@@ -409,6 +409,10 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
             return $result;
         }
 
+        if (!$this->IsCurrentDeviceDefinition($definition)) {
+            $result['status'] = 'unavailable';
+            return $result;
+        }
         $before = IPS_GetChildrenIDs($this->InstanceID);
         $this->preservedVariableIdents = [];
         foreach ($before as $childID) {
@@ -419,7 +423,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
         }
         $result['status'] = 'ok';
         try {
-            $this->ApplyDeviceVariableDefinitions($definition, false);
+            $this->ApplyDeviceVariableDefinitions($definition, !empty($definition['endpoints']));
         } catch (\Throwable $error) {
             $result['status'] = 'error';
             $result['detail'] = $error->getMessage();
@@ -464,17 +468,12 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
         $this->detectedIEEEFormValue = '';
 
         $scope = IPS_InstanceExists($this->InstanceID) ? $this->CompatibilityScope() : null;
-        $Result = $this->LoadDeviceInfo();
+        $Result = $this->ReadDeviceDefinition();
         if ($scope !== null && (!IPS_InstanceExists($this->InstanceID) || $scope !== $this->CompatibilityScope())) {
             return false;
         }
-        if (!$Result) {
+        if (!$Result || !$this->IsCurrentDeviceDefinition($Result)) {
             return false;
-        }
-        if (!count($Result)) {
-            trigger_error($this->Translate('Device not found. Check topic.'), E_USER_NOTICE);
-            return false;
-
         }
         if (!isset($Result['ieeeAddr'])) {
             $this->LogMessage($this->Translate('IEEE-Address missing.'), KL_WARNING);
@@ -499,11 +498,6 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
             if ($this->ReadAttributeString('Model') !== $Model) {
                 $this->UpdateDeviceIcon($Model);
             }
-        }
-
-        // Exposes enthalten?
-        if (!\is_array($Result['exposes'] ?? null)) {
-            return false;
         }
 
         try {
@@ -596,6 +590,32 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
         $this->ShowDeviceMaintenanceMessage('Route refresh failed', $message);
     }
 
+    /** Formular und Sammelaktualisierung teilen eine Reihenfolge. Während der MQTT-Anfrage bleibt die Instanz frei. */
+    private function ReadDeviceDefinition(): array|false
+    {
+        $request = bin2hex(random_bytes(12));
+        $this->SetBuffer('DeviceInfoRequest', $request);
+        $reply = $this->LoadDeviceInfo();
+        return \is_array($reply) && $this->GetBuffer('DeviceInfoRequest') === $request ? $reply : false;
+    }
+
+    private function IsCurrentDeviceDefinition(array $reply): bool
+    {
+        if (\Zigbee2MQTT\DeviceInterview::Incomplete($reply) || !\is_array($reply['exposes'] ?? null)) {
+            return false;
+        }
+        $topic = $this->ReadPropertyString(self::MQTT_TOPIC);
+        $target = $this->ConfiguredMQTTRecipient($topic, $this->ReadMQTTRoutes());
+        if ($target === null || \Zigbee2MQTT\DeviceInterview::Incomplete($target)
+            || (($target['id'] ?? '') !== '' && (!\is_string($reply['ieeeAddr'] ?? null) || strcasecmp($target['id'], $reply['ieeeAddr']) !== 0))) {
+            return false;
+        }
+        $endpoints = \array_key_exists('endpoints', $reply) ? $reply['endpoints'] : [];
+        $ids = \is_array($endpoints) ? \Zigbee2MQTT\DeviceInterview::EndpointIDs($endpoints) : null;
+        return $ids !== null && ($ids !== [] || $this->ReadAttributeArray(self::ATTRIBUTE_DEVICE_ENDPOINTS) === [])
+            && (!isset($target['endpoint_ids']) || $ids === $target['endpoint_ids']);
+    }
+
     private function BuildVisualizationTile(): string
     {
         $tile = $this->GetVisualizationTileDefinition();
@@ -629,11 +649,16 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
             ? $deviceOptions['filtered_attributes']
             : ($Result['filtered_attributes'] ?? []);
 
+        if (($Result['exposes'] ?? []) === [] && $this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES) !== []) {
+            throw new \RuntimeException('Incomplete device definition');
+        }
         $this->WriteAttributeArray(parent::ATTRIBUTE_DEVICE_OPTIONS, $deviceOptions);
         $this->WriteAttributeArray(parent::ATTRIBUTE_DEVICE_OPTION_DEFINITIONS, $definitionOptions);
         if ($refreshEndpoints) {
             $endpoints = \is_array($Result['endpoints'] ?? null) ? $Result['endpoints'] : [];
-            $this->WriteAttributeArray(parent::ATTRIBUTE_DEVICE_ENDPOINTS, $this->MergeBridgeCachedDeviceEndpoints($endpoints));
+            // Ab Extension 6.17 sind auch bewusst leere Bindings und Reportings Teil der aktuellen Antwort.
+            $this->WriteAttributeArray(parent::ATTRIBUTE_DEVICE_ENDPOINTS, ($Result['interview_state'] ?? '') === 'SUCCESSFUL'
+                ? $endpoints : $this->MergeBridgeCachedDeviceEndpoints($endpoints));
         }
         $this->WriteAttributeArray(parent::ATTRIBUTE_FILTERED, \is_array($filteredAttributes) ? $filteredAttributes : []);
         $this->WriteAttributeBoolean(parent::ATTRIBUTE_DEVICE_SUPPORTS_OTA, (bool) ($Result['supports_ota'] ?? false));

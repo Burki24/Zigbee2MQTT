@@ -248,7 +248,7 @@ class Zigbee2MQTTGroup extends \Zigbee2MQTT\ModulBase
         $request = bin2hex(random_bytes(12));
         $this->SetBuffer('GroupInfoRequest', $request);
         $reply = $this->LoadDeviceInfo();
-        if (!$reply || $scope !== $this->ReportScope() || $this->GetBuffer('GroupInfoRequest') !== $request) {
+        if (!$reply || !empty($reply['interview_incomplete']) || $scope !== $this->ReportScope() || $this->GetBuffer('GroupInfoRequest') !== $request) {
             return false;
         }
         if (($reply['foundGroup'] ?? false) !== true) {
@@ -270,9 +270,21 @@ class Zigbee2MQTTGroup extends \Zigbee2MQTT\ModulBase
             if ($scope !== $this->ReportScope() || $this->GetBuffer('GroupInfoRequest') !== $request) {
                 return false;
             }
+            // Auch Antworten älterer Extensions mit dem aktuellen Gerätebestand abgleichen.
+            $members = \is_array($reply['members'] ?? null) ? GroupLightState::MemberKeys($reply['members']) : null;
+            if ($members) {
+                $routes = $this->ReadMQTTRoutes();
+                foreach ($members as $member) {
+                    [$address, $endpoint] = explode('/', $member, 2);
+                    $target = $routes['targets'][$address] ?? [];
+                    if ($target === false || !\Zigbee2MQTT\DeviceInterview::AllowsEndpoint($target, $endpoint)) {
+                        return false;
+                    }
+                }
+            }
             $marked = \is_array($reply['light'] ?? null) && \array_key_exists('group_capabilities', $reply['light']);
             $supported = $marked && $id !== null ? GroupLightState::Capabilities($reply) : null;
-            $keys = $supported === null ? null : GroupLightState::MemberKeys($reply['members']);
+            $keys = $supported === null ? null : $members;
             if ($keys !== null && !$this->GroupMembershipMatches($keys)) {
                 $this->SendDebug(__FUNCTION__, 'Group members differ from bridge inventory', 0);
                 return false;

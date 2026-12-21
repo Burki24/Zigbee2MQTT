@@ -528,6 +528,44 @@ final class MQTTCommandRoutingTest extends TestCase
         $this->assertContains($result['status'], ['invalid', 'unavailable']);
     }
 
+    public function testInterviewEndpointChangeBlocksOldDeviceAndBindingRoutes(): void
+    {
+        $device = IPS\InstanceManager::getInstanceInterface($this->target('Desk'));
+        $bridge = IPS\InstanceManager::getInstanceInterface($this->bridge);
+        $row = ['friendly_name' => 'Desk', 'ieee_address' => self::A, 'type' => 'Router'];
+        $report = function (string $state, array $endpoints) use ($row): void
+        {
+            $this->report('devices', [$row + ['interview_state' => $state, 'endpoints' => $endpoints],
+                ['friendly_name' => 'Lamp', 'ieee_address' => self::B, 'type' => 'Router']]);
+        };
+        $report('SUCCESSFUL', [1 => ['name' => 'left']]);
+        $this->assertTrue($device->Command('1/set', '{"state":"ON"}'));
+        $this->assertSame(['home/Desk/1/set'], $this->topics());
+        $this->client->publications = [];
+        foreach (['IN_PROGRESS', 'FAILED'] as $state) {
+            $report($state, []);
+            $this->assertFalse($device->Command('1/set', '{"state":"ON"}'));
+            $this->assertFalse($device->CommandExt('bridge/request/device/bind', '{"from":"Desk","from_endpoint":"1","to":"Lamp"}'));
+        }
+        $report('SUCCESSFUL', []);
+        $this->assertFalse($device->Command('1/set', '{"state":"ON"}'));
+        $report('SUCCESSFUL', [2 => ['name' => 'left']]);
+        $this->assertFalse($device->Command('1/set', '{"state":"ON"}'));
+        $this->assertFalse($device->CommandExt(self::A . '/1/get', '{"state":""}'));
+        $this->assertFalse($bridge->BindWithOptions('Desk', 'Lamp', 'genOnOff', false, '1'));
+        $this->assertFalse($bridge->UnbindWithOptions('Lamp', 'Desk', 'genOnOff', false, '', '1'));
+        $this->assertFalse($device->CommandExt('bridge/request/device/unbind', '{"from":"Lamp","to":"Desk","to_endpoint":1}'));
+        $this->assertFalse($device->CommandExt('bridge/request/device/bind', '{"from":"Desk/1","to":"Lamp"}'));
+        $this->assertFalse($device->CommandExt('bridge/request/device/reporting/configure', '{"id":"Desk","endpoint":1}'));
+        $this->assertFalse($device->CommandExt('bridge/request/group/members/add', '{"group":"Room","device":"Desk","endpoint":1}'));
+        $this->assertSame([], $this->topics());
+        $this->assertTrue($device->Command('2/set', '{"state":"ON"}'));
+        $this->assertTrue($device->Command('left/set', '{"state":"ON"}'));
+        $this->assertTrue($device->CommandExt('bridge/request/device/bind', '{"from":"Desk","from_endpoint":"2","to":"Lamp"}'));
+        $this->assertSame(['home/Desk/2/set', 'home/Desk/left/set', 'home/bridge/request/device/bind'], $this->topics());
+        $this->assertSame([2], array_keys(json_decode($bridge->GetCachedDeviceEndpoints('Desk'), true)));
+    }
+
     public function testExplicitEndpointTargetIsAllowedWhenItMatchesTheDevice(): void
     {
         $this->inventory([self::A => 'Desk']);

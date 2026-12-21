@@ -1,6 +1,6 @@
 /*
  IPSymconExtension
- Version: 6.16
+ Version: 6.17
 */
 
 const OBSERVED_ROUTE_REFRESH_MS = 60_000;
@@ -321,6 +321,12 @@ class IPSymconExtension {
             return payload;
         }
 
+        // Do not export transient exposes while herdsman is rebuilding endpoint objects.
+        if (device.zh.interviewState != null) {
+            payload.interview_state = device.zh.interviewState;
+            if (boolExposes && payload.interview_state !== 'SUCCESSFUL') return payload;
+        }
+
         if (device.zh.softwareBuildID != null) {
             payload.softwareBuildID = device.zh.softwareBuildID;
         }
@@ -373,6 +379,14 @@ class IPSymconExtension {
             try {
                 const device = devices[index];
                 if (!device) {
+                    complete = false;
+                    return;
+                }
+                const state = device.zh?.interviewState;
+                const endpoints = device.zh?.endpoints;
+                if (state != null && (state !== 'SUCCESSFUL' || (endpoints != null &&
+                    !this.#matchingEndpoint(endpoints, member.endpoint)))) {
+                    groupExposes.interview_incomplete = true;
                     complete = false;
                     return;
                 }
@@ -514,7 +528,8 @@ class IPSymconExtension {
     }
 
     #createEndpointPayload(device) {
-        const endpoints = device.endpoints ?? device.zh?.endpoints ?? {};
+        const endpoints = device.zh?.interviewState === 'SUCCESSFUL' && device.zh.endpoints != null
+            ? device.zh.endpoints : device.endpoints ?? device.zh?.endpoints ?? {};
         const entries = this.#endpointEntries(endpoints);
 
         const result = {};
@@ -523,7 +538,7 @@ class IPSymconExtension {
             const zhEndpoint = this.#matchingEndpoint(device.zh?.endpoints, id);
             result[id] = {
                 id,
-                name: endpoint.name ?? endpoint.endpoint_name ?? zhEndpoint?.name ?? zhEndpoint?.endpoint_name ?? '',
+                name: endpoint.name ?? endpoint.endpoint_name ?? zhEndpoint?.name ?? zhEndpoint?.endpoint_name ?? device.endpointName?.(endpoint) ?? '',
                 bindings: this.#endpointBindings(endpoint, zhEndpoint),
                 configured_reportings: this.#endpointConfiguredReportings(endpoint, zhEndpoint),
                 clusters: this.#endpointClusters(endpoint, zhEndpoint),

@@ -401,14 +401,22 @@ trait DeviceFormHelper
     /**
      * Ergaenzt Endpoint-Daten um den Bridge-Cache aus bridge/devices.
      */
-    protected function MergeBridgeCachedDeviceEndpoints(array $endpoints): array
+    protected function MergeBridgeCachedDeviceEndpoints(array $endpoints, bool $cacheRefresh = false): array
     {
+        $target = $this->ConfiguredMQTTRecipient($this->ReadPropertyString(self::MQTT_TOPIC), $this->ReadMQTTRoutes());
+        if ($target === null || DeviceInterview::Incomplete($target)) {
+            return $endpoints;
+        }
         $cachedEndpoints = $this->ReadBridgeCachedDeviceEndpoints();
         if ($cachedEndpoints === []) {
             return $endpoints;
         }
 
-        return $this->MergeEndpointCollections($endpoints, $cachedEndpoints);
+        // Nur ein bestätigter Bridge-Stand darf beim Cache-Abruf alte Endpunkte und Bindings entfernen.
+        if ($cacheRefresh && isset($target['endpoint_ids'])) {
+            return DeviceInterview::EndpointIDs($cachedEndpoints) === $target['endpoint_ids'] ? $cachedEndpoints : $endpoints;
+        }
+        return $this->MergeEndpointCollections($endpoints, $cachedEndpoints, $cacheRefresh || !$endpoints);
     }
 
     /**
@@ -780,7 +788,7 @@ trait DeviceFormHelper
     private function RefreshEndpointDataFromBridgeCache(): void
     {
         $currentEndpoints = $this->ReadAttributeArray(self::ATTRIBUTE_DEVICE_ENDPOINTS);
-        $mergedEndpoints = $this->MergeBridgeCachedDeviceEndpoints($currentEndpoints);
+        $mergedEndpoints = $this->MergeBridgeCachedDeviceEndpoints($currentEndpoints, true);
         if ($mergedEndpoints !== $currentEndpoints) {
             $this->WriteAttributeArray(self::ATTRIBUTE_DEVICE_ENDPOINTS, $mergedEndpoints);
         }
@@ -877,9 +885,28 @@ trait DeviceFormHelper
         return $values;
     }
 
-    /**
-     * Baut die Endpoint-Uebersicht fuer Binding und Reporting.
-     */
+    /** Nur die Anzeige vereinheitlichen. Abweichende Intervalle und Herstellerkennungen bleiben erhalten. */
+    private function DistinctEndpointReportings(array $endpoint): array
+    {
+        $rows = $endpoint['configured_reportings'] ?? [];
+        $unique = [];
+        foreach (\is_array($rows) ? $rows : [] as $row) {
+            if (!\is_array($row)) {
+                continue;
+            }
+            $key = $row;
+            foreach (['manufacturerCode', 'manufacturer_code'] as $field) {
+                if (!isset($key[$field])) {
+                    unset($key[$field]);
+                }
+            }
+            ksort($key);
+            $unique[serialize($key)] = $row;
+        }
+        return array_values($unique);
+    }
+
+    /** Baut die Endpoint-Uebersicht fuer Binding und Reporting. */
     private function BuildEndpointFormValues(): array
     {
         $values = [];
@@ -890,7 +917,7 @@ trait DeviceFormHelper
 
             $clusters = \is_array($endpoint['clusters'] ?? null) ? $endpoint['clusters'] : [];
             $bindings = \is_array($endpoint['bindings'] ?? null) ? $endpoint['bindings'] : [];
-            $reportings = \is_array($endpoint['configured_reportings'] ?? null) ? $endpoint['configured_reportings'] : [];
+            $reportings = $this->DistinctEndpointReportings($endpoint);
 
             $values[] = [
                 'endpoint'   => (string) ($endpoint['id'] ?? $endpointID),
@@ -969,7 +996,7 @@ trait DeviceFormHelper
             }
 
             $sourceEndpoint = trim((string) ($endpoint['id'] ?? $endpoint['ID'] ?? $endpointID));
-            foreach ($endpoint['configured_reportings'] as $reporting) {
+            foreach ($this->DistinctEndpointReportings($endpoint) as $reporting) {
                 if (!\is_array($reporting)) {
                     continue;
                 }
@@ -2692,7 +2719,7 @@ trait DeviceFormHelper
     /**
      * Fuehrt zwei Endpoint-Listen anhand ihrer Endpoint-ID zusammen.
      */
-    private function MergeEndpointCollections(array $primary, array $fallback): array
+    private function MergeEndpointCollections(array $primary, array $fallback, bool $append): array
     {
         $merged = $primary;
         foreach ($fallback as $fallbackID => $fallbackEndpoint) {
@@ -2703,7 +2730,9 @@ trait DeviceFormHelper
             $endpointID = $this->ResolveEndpointCollectionID($fallbackID, $fallbackEndpoint);
             $primaryKey = $this->FindEndpointCollectionKey($merged, $endpointID);
             if ($primaryKey === null) {
-                $merged[$endpointID] = $fallbackEndpoint;
+                if ($append) {
+                    $merged[$endpointID] = $fallbackEndpoint;
+                }
                 continue;
             }
 

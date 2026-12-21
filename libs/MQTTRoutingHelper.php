@@ -33,7 +33,7 @@ trait MQTTRoutingHelper
                     continue;
                 }
                 $id = \is_int($id) || \is_string($id) ? strtolower((string) $id) : '';
-                $target = compact('kind', 'id', 'name');
+                $target = compact('kind', 'id', 'name') + array_intersect_key($entry, ['interview_state' => true, 'endpoint_ids' => true]);
                 // Doppelte Namen oder IDs dürfen nicht von der Listenreihenfolge abhängen.
                 foreach (array_unique([$name, $id]) as $alias) {
                     if ($alias !== '') {
@@ -102,6 +102,51 @@ trait MQTTRoutingHelper
         return !str_ends_with($topic, $suffix) || !isset($routes['targets'][substr($topic, 0, -\strlen($suffix))])
             || !\in_array($payload['state'] ?? null, ['online', 'offline'], true);
     }
+
+    /** Auch freie Bridge-Aufträge können Endpunkte getrennt oder als Teil des Gerätenamens adressieren. */
+    private function ValidateBridgeEndpoints(string $operation, array $payload): bool
+    {
+        $pairs = match ($operation) {
+            'device/bind', 'device/unbind'                              => ['from' => 'from_endpoint', 'to' => 'to_endpoint'],
+            'device/reporting/configure', 'device/reporting/read'       => ['id' => 'endpoint'],
+            'group/members/add', 'group/members/remove'                 => ['device' => 'endpoint'],
+            'device/binds/clear'                                        => ['target' => 'endpoint'],
+            default                                                     => []
+        };
+        if (!$pairs) {
+            return true;
+        }
+        $routes = $this->ReadMQTTRoutes();
+        foreach ($pairs as $field => $selector) {
+            $name = $payload[$field] ?? '';
+            $endpoint = $payload[$selector] ?? '';
+            if (!is_scalar($name) || !is_scalar($endpoint)) {
+                return false;
+            }
+            $name = (string) $name;
+            $endpoint = trim((string) $endpoint);
+            if ($name === '' || $name === 'coordinator') {
+                continue;
+            }
+            if (!isset($routes['targets'][$name]) && ($slash = strrpos($name, '/')) !== false
+                && isset($routes['targets'][substr($name, 0, $slash)])) {
+                $suffix = substr($name, $slash + 1);
+                if ($endpoint !== '' && $endpoint !== $suffix) {
+                    return false;
+                }
+                $endpoint = $suffix;
+                $name = substr($name, 0, $slash);
+            }
+            if (self::IsMQTTIEEEAddress($name)) {
+                $name = strtolower($name);
+            }
+            if (!$this->MatchesExplicitMQTTRecipient($name, $routes)
+                || !DeviceInterview::AllowsEndpoint($routes['targets'][$name] ?? [], $endpoint)) {
+                return false;
+            }
+        }
+        return true;
+    }
     /** Vergleicht den tatsächlichen Empfänger einschließlich freier Topics und IEEE-Aliase. */
     private function CheckCompatibilityRoute(string $topic, array $payload): bool
     {
@@ -138,6 +183,9 @@ trait MQTTRoutingHelper
             }
         }
         $recipient = $routes['targets'][$target] ?? null;
+        if ($recipient === false || ($endpoint !== '' && !DeviceInterview::AllowsEndpoint($recipient ?? [], $endpoint))) {
+            return false;
+        }
         if (($recipient['kind'] ?? '') === 'groups') {
             return true;
         }

@@ -33,7 +33,7 @@ trait MQTTNameHelper
         }
         $operation = strtolower(substr($topic, \strlen($prefix)));
         if (!\in_array($operation, ['device/rename', 'group/rename', 'group/add'], true)) {
-            return true;
+            return $this->ValidateBridgeEndpoints($operation, $payload);
         }
         $adding = $operation === 'group/add';
         $names = self::CheckedNameVariants($payload[$adding ? 'friendly_name' : 'to'] ?? null);

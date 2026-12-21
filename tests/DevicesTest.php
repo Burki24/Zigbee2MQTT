@@ -3650,6 +3650,24 @@ class DevicesTest extends DumpInclude
         $this->assertSame($rows, $this->findFormItemByName($form, 'DeviceRoutingTableList')['values']);
     }
 
+    public function testInterviewReportingIgnoresOnlyIdenticalRowsWithoutManufacturerCode(): void
+    {
+        $device = $this->createDeviceOptionFormTestDouble();
+        $row = ['cluster' => 'genOnOff', 'attribute' => 'onOff', 'minimum_report_interval' => 1, 'maximum_report_interval' => 60];
+        $rows = [$row, $row + ['manufacturerCode'                                              => null], $row + ['manufacturer_code' => 0],
+            $row + ['manufacturerCode' => 123], array_replace($row, ['maximum_report_interval' => 120])];
+        $device->setAttributeArrayForTest('DeviceEndpoints', [
+            1 => ['id' => '1', 'configured_reportings' => $rows],
+            2 => ['id' => '2', 'configured_reportings' => [$row]]
+        ]);
+        $device->RequestAction('RefreshBindingReportingInfo', true);
+        $reportings = json_decode($device->updatedFields['ReportingOverviewList']['values'], true);
+        $this->assertSame(['1', '1', '1', '1', '2'], array_column($reportings, 'endpoint'));
+        $endpoints = json_decode($device->updatedFields['EndpointList']['values'], true);
+        $this->assertSame(['4', '1'], array_column($endpoints, 'reportings'));
+        $this->assertSame($rows, $device->getAttributeArrayForTest('DeviceEndpoints')[1]['configured_reportings']);
+    }
+
     public function testRefreshBindingReportingUsesBridgeCacheWithoutDeviceInfoRequest(): void
     {
         $device = $this->createDeviceOptionFormTestDouble();

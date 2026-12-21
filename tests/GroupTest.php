@@ -14,6 +14,7 @@ final class GroupSnapshotFixture extends Zigbee2MQTTGroup
     public array $commands = [];
     public ?Closure $duringQuery = null;
     public ?array $inventoryMembers = null;
+    public array $memberRoutes = [];
     public array $writes = [];
     public array $sent = [];
 
@@ -42,6 +43,11 @@ final class GroupSnapshotFixture extends Zigbee2MQTTGroup
     {
         parent::SetValueDirect($ident, $value);
         $this->writes[] = $ident;
+    }
+
+    protected function ReadMQTTRoutes(): array
+    {
+        return $this->memberRoutes ?: parent::ReadMQTTRoutes();
     }
 
     protected function CachedGroupMembers(): ?array
@@ -779,6 +785,39 @@ class GroupTest extends DumpInclude
         $frame['Retain'] = false;
         $group->ReceiveData(json_encode($frame));
         $this->assertArrayHasKey('color', $group->GetVariableMaintenanceInputs()['LastPayload']);
+    }
+
+    public function testInterviewOlderGroupReplyMustMatchConfirmedMemberEndpoints(): void
+    {
+        $group = $this->lightingGroup();
+        $this->dimmerOnly($group);
+        $address = $group->reply['members'][0]['ieee_address'];
+        $group->memberRoutes = ['targets' => [$address => ['interview_state' => 'FAILED']]];
+        $this->assertFalse($group->refresh());
+        $group->memberRoutes['targets'][$address] = ['interview_state' => 'SUCCESSFUL', 'endpoint_ids' => [2]];
+        $this->assertFalse($group->refresh());
+        $this->assertArrayHasKey('color', $group->GetVariableMaintenanceInputs()['LastPayload']);
+        $group->reply['members'][0]['endpoint'] = '2';
+        $this->assertTrue($group->refresh());
+        $this->assertArrayNotHasKey('color', $group->GetVariableMaintenanceInputs()['LastPayload']);
+    }
+
+    public function testInterviewIncompleteMemberPreservesGroupSnapshotAndScenes(): void
+    {
+        $group = $this->lightingGroup();
+        $before = $group->GetVariableMaintenanceInputs();
+        $settings = $group->scenesAndOptions();
+        $this->dimmerOnly($group);
+        $group->reply['interview_incomplete'] = true;
+        $group->reply['scenes'] = [];
+        $group->reply['options'] = ['optimistic' => false];
+        $this->assertFalse($group->refresh());
+        $this->assertSame($settings, $group->scenesAndOptions());
+        $this->assertSame($before, $group->GetVariableMaintenanceInputs());
+        unset($group->reply['interview_incomplete']);
+        $this->assertTrue($group->refresh());
+        $this->assertArrayNotHasKey('color', $group->GetVariableMaintenanceInputs()['LastPayload']);
+        $this->assertSame([], $group->sent);
     }
 
     public function testNewerGroupRefreshWinsWhenAnOlderResponseArrivesLate(): void

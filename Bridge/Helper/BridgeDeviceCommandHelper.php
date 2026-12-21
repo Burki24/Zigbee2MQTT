@@ -23,6 +23,9 @@ trait BridgeDeviceCommandHelper
                     unset($list[$index]);
                     continue;
                 }
+                if ($key === 'devices' && ($entry['interview_state'] ?? '') === 'SUCCESSFUL') {
+                    $list[$index]['endpoint_ids'] = \Zigbee2MQTT\DeviceInterview::EndpointIDs($entry['endpoints'] ?? []) ?? [];
+                }
                 // Keine Cluster- und Endpoint-Definitionen an das Listenformular übertragen.
                 unset($list[$index]['endpoints']);
             }

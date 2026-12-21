@@ -19,6 +19,7 @@ final class CompatibilityDevice extends Zigbee2MQTTDevice
     public array $definition = [];
     public array $writes = [];
     public ?Closure $afterWrite = null;
+    public ?Closure $duringInfoRequest = null;
     public bool $interruptAfterExposes = false;
 
     public array $directWrites = [];
@@ -64,6 +65,16 @@ final class CompatibilityDevice extends Zigbee2MQTTDevice
         return $this->BuildSecurityTileData()['primary'];
     }
 
+    public function refreshDefinition(): bool
+    {
+        return $this->UpdateDeviceInfo();
+    }
+
+    public function endpointDetails(): array
+    {
+        return $this->ReadAttributeArray(self::ATTRIBUTE_DEVICE_ENDPOINTS);
+    }
+
     protected function UpdateCustomTileVisualizationValue(string $value): void
     {
         $this->lastTile = $value;
@@ -81,7 +92,11 @@ final class CompatibilityDevice extends Zigbee2MQTTDevice
 
     protected function LoadDeviceInfo(): array
     {
-        return $this->definition;
+        $reply = $this->definition;
+        if ($this->duringInfoRequest !== null) {
+            ($this->duringInfoRequest)();
+        }
+        return $reply;
     }
 
     protected function SetValueDirect(string $ident, mixed $value): void
@@ -113,6 +128,7 @@ final class DeviceCompatibilityTest extends TestCase
     private const IEEE = '0x00124b0000000001';
     private int $id;
     private int $gateway;
+    private int $bridge;
     private CompatibilityDevice $device;
     private DiscoveryMqtt5Client $client;
 
@@ -127,6 +143,7 @@ final class DeviceCompatibilityTest extends TestCase
         IPS_ApplyChanges($this->gateway);
         $this->client = IPS\InstanceManager::getInstanceInterface($this->gateway);
         $bridge = IPS_CreateInstance('{00160D82-9E2F-D1BD-6D0B-952F945332C5}');
+        $this->bridge = $bridge;
         IPS_SetProperty($bridge, 'MQTTBaseTopic', 'lab');
         IPS_SetProperty($bridge, 'MQTTPublishQoS', 1);
         IPS_ApplyChanges($bridge);
@@ -836,6 +853,116 @@ final class DeviceCompatibilityTest extends TestCase
         $this->receive(['contact' => false]);
         $this->assertSame(['alarm', 'contact', 'contact'], $this->device->writes);
         $this->assertTrue(GetValue($this->variable('alarm')));
+    }
+
+    public function testInterviewIncompleteDeviceRepliesCannotRetireVariablesOrReplaceEndpoints(): void
+    {
+        $items = [self::binary('state', 'ON', 'OFF', 7), self::measurement('power', 'W', 1)];
+        $original = [1 => ['id' => '1', 'bindings' => [['cluster' => 'genOnOff']]]];
+        $this->install('TestMeter', $items, ['endpoints' => $original, 'interview_state' => 'SUCCESSFUL']);
+        $power = $this->variable('power');
+        $this->device->definition['exposes'] = [$items[0]];
+        $this->device->definition['endpoints'] = [];
+        foreach (['PENDING', 'IN_PROGRESS', 'FAILED', 'SUCCESSFUL'] as $state) {
+            $this->device->definition['interview_state'] = $state;
+            $this->assertFalse($this->device->refreshDefinition(), $state);
+            $this->assertNotSame('ok', $this->device->UpdateDeviceVariables($this->gateway, 'lab')['status'], $state);
+            $this->assertSame($items, $this->device->GetVariableMaintenanceInputs()['Exposes']);
+            $this->assertSame($original, $this->device->endpointDetails());
+            $this->assertSame($power, $this->variable('power'));
+            $this->assertNotDeletable('power');
+        }
+        $this->device->definition['endpoints'] = $original;
+        $this->device->definition['exposes'] = $items;
+        $this->assertTrue($this->device->refreshDefinition());
+        $this->assertSame($power, $this->variable('power'));
+        $this->assertSame([], $this->device->writes);
+        $this->assertSilent();
+    }
+
+    public function testInterviewCacheAndExtensionMustAgreeBeforeMovingToAnotherEndpoint(): void
+    {
+        $items = [self::measurement('power', 'W', 1)];
+        $old = [1 => ['id' => '1', 'bindings' => [['cluster' => 'genOnOff']]]];
+        $new = [2 => ['id' => '2', 'bindings' => []]];
+        $this->install('TestMeter', $items, ['endpoints' => $old]);
+        $bridge = IPS\InstanceManager::getInstanceInterface($this->bridge);
+        $publish = static function (array $status, array $endpoints) use ($bridge): void
+        {
+            $data = $status + ['friendly_name' => 'Desk', 'ieee_address' => self::IEEE, 'type' => 'Router', 'endpoints' => $endpoints];
+            $bridge->ReceiveData(json_encode(['Topic' => 'lab/bridge/devices', 'Payload' => bin2hex(json_encode([$data]))]));
+        };
+        $publish(['interviewing' => true], $new);
+        $this->device->definition['endpoints'] = $new;
+        $this->assertFalse($this->device->refreshDefinition());
+        $this->device->RequestAction('RefreshBindingReportingInfo', true);
+        $this->assertSame($old, $this->device->endpointDetails());
+        $publish(['interview_completed' => false], []);
+        $this->assertFalse($this->device->refreshDefinition());
+        $publish(['interview_state' => 'SUCCESSFUL'], $new);
+        $this->device->definition['endpoints'] = $old;
+        $this->assertFalse($this->device->refreshDefinition());
+        $this->device->RequestAction('RefreshBindingReportingInfo', true);
+        $this->assertSame($new, $this->device->endpointDetails());
+        $this->device->definition['endpoints'] = $new;
+        $this->assertTrue($this->device->refreshDefinition());
+        unset($this->device->definition['endpoints']);
+        $this->assertFalse($this->device->refreshDefinition());
+        $this->assertSame($new, $this->device->endpointDetails());
+        $this->assertNotDeletable('power');
+        $this->assertSilent();
+    }
+
+    public function testInterviewFreshEndpointDoesNotInheritObsoleteBindingsFromCache(): void
+    {
+        $bridge = IPS\InstanceManager::getInstanceInterface($this->bridge);
+        $old = [1 => ['bindings' => [['cluster' => 'genOnOff']], 'configured_reportings' => [['attribute' => 'onOff']]]];
+        $inventory = [['friendly_name' => 'Desk', 'ieee_address' => self::IEEE, 'type' => 'Router',
+            'interview_state'          => 'SUCCESSFUL', 'endpoints' => $old]];
+        $bridge->ReceiveData(json_encode(['Topic' => 'lab/bridge/devices', 'Payload' => bin2hex(json_encode($inventory))]));
+        $fresh = [1 => ['id' => '1', 'bindings' => [], 'configured_reportings' => []]];
+        $this->install('TestMeter', [self::measurement('power', 'W', 1)], ['interview_state' => 'SUCCESSFUL', 'endpoints' => $fresh]);
+        $this->assertSame($fresh, $this->device->endpointDetails());
+        $this->device->definition['endpoints'] = [1 => ['id' => '2']];
+        $this->assertFalse($this->device->refreshDefinition());
+        $this->device->definition['endpoints'] = [['id' => '1'], ['id' => '1']];
+        $this->assertFalse($this->device->refreshDefinition());
+        $this->assertSame($fresh, $this->device->endpointDetails());
+        $this->assertSilent();
+    }
+
+    public static function interviewOrders(): iterable
+    {
+        yield 'late form reply' => [true];
+        yield 'late bulk reply' => [false];
+    }
+
+    #[DataProvider('interviewOrders')]
+    public function testInterviewNewerDefinitionWinsAcrossBothRefreshPaths(bool $formFirst): void
+    {
+        $this->install('TestMeter', [self::measurement('power', 'W', 1)], [
+            'interview_state' => 'SUCCESSFUL', 'endpoints' => [1 => ['id' => '1']]
+        ]);
+        $id = $this->variable('power');
+        $this->device->definition['exposes'] = [self::measurement('obsolete', 'W', 1)];
+        $new = [self::measurement('power', 'W', 1), self::measurement('energy', 'kWh', 1)];
+        $this->device->duringInfoRequest = function () use ($formFirst, $new): void
+        {
+            $this->device->duringInfoRequest = null;
+            $this->device->definition['endpoints'] = [2 => ['id' => '2']];
+            $this->refresh($new, $formFirst);
+        };
+        if ($formFirst) {
+            $this->assertFalse($this->device->refreshDefinition());
+        } else {
+            $this->assertNotSame('ok', $this->device->UpdateDeviceVariables($this->gateway, 'lab')['status']);
+        }
+        $this->assertSame($new, $this->device->GetVariableMaintenanceInputs()['Exposes']);
+        $this->assertSame([2 => ['id' => '2']], $this->device->endpointDetails());
+        $this->assertSame($id, $this->variable('power'));
+        $this->assertFalse(@IPS_GetObjectIDByIdent('obsolete', $this->id));
+        $this->assertNotDeletable('power');
+        $this->assertSilent();
     }
 
     public function testMismatchedBridgeReplyDoesNotReplaceDeviceDefinition(): void

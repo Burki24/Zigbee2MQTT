@@ -8,6 +8,7 @@ require_once __DIR__ . '/ModuleUpdateGuard.php';
 
 require_once __DIR__ . '/ModuleConstants.php';
 require_once __DIR__ . '/MQTTNameHelper.php';
+require_once __DIR__ . '/DeviceInterview.php';
 require_once __DIR__ . '/MQTTRoutingHelper.php';
 require_once __DIR__ . '/DeviceCompatibility.php';
 
@@ -361,6 +362,12 @@ trait SendData
      */
     private function SendDataInternal(string $Topic, array $Payload, int $Timeout, bool $Sensitive, bool $trackPublication = false, ?string $DeviceResponseTopic = null, ?\Closure $canPublish = null): array|bool
     {
+        // Auch beim Warten auf die Instanzschnittstelle kann ein Interview den Empfänger ändern.
+        if (str_starts_with(ltrim($Topic, '/'), 'bridge/request/')) {
+            $operation = strtolower(substr(ltrim($Topic, '/'), \strlen('bridge/request/')));
+            $beforeBridgePublish = $canPublish;
+            $canPublish = fn (): bool => ($beforeBridgePublish === null || $beforeBridgePublish()) && $this->ValidateBridgeEndpoints($operation, $Payload);
+        }
         // Die ursprüngliche Nutzlast prüfen, bevor das Transportfeld transaction ergänzt wird.
         if (preg_match('~/(?:set|get)(?:/|$)~', $Topic) && ($Payload !== [] || $DeviceResponseTopic === null)) {
             $previousCheck = $canPublish;

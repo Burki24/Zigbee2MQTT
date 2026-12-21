@@ -331,9 +331,8 @@ trait BridgeDiagnosticHelper
                 $unsupported[] = $row;
             }
 
-            $interviewCompleted = $device['interview_completed'] ?? $device['interviewCompleted'] ?? null;
-            $interviewing = (bool) ($device['interviewing'] ?? false);
-            if ($interviewCompleted === false || $interviewing) {
+            if (\Zigbee2MQTT\DeviceInterview::Incomplete($device)) {
+                $interviewing = \Zigbee2MQTT\DeviceInterview::Status($device) === 'IN_PROGRESS';
                 $row['status'] = $interviewing ? $this->Translate('Interview running') : $this->Translate('Interview incomplete');
                 $interviewIssues[] = $row;
             }
@@ -395,6 +394,7 @@ trait BridgeDiagnosticHelper
             'manufacturerName' => (string) ($device['manufacturerName'] ?? $device['manufacturer_name'] ?? ''),
             'powerSource'      => (string) ($device['powerSource'] ?? $device['power_source'] ?? ''),
             'modelID'          => (string) ($device['modelID'] ?? $device['model_id'] ?? $definition['model'] ?? $device['model'] ?? ''),
+            'interview_state'  => \Zigbee2MQTT\DeviceInterview::Status($device),
             'endpoints'        => \is_array($device['endpoints'] ?? null) ? $device['endpoints'] : []
         ];
     }
