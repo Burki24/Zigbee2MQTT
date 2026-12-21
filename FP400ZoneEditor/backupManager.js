@@ -26,6 +26,8 @@ function createBackupManager(element, text, scope, redraw, zoneSummary) {
         unconfirmed: 'No direct response. Check the FP400 and Symcon Extension 6.14 or later.',
         read_failed: 'Direct read failed. Check the sensor and Symcon Extension 6.14 or later.',
         invalid_zones: 'The FP400 returned an invalid zone list.',
+        invalid_areas: 'Could not read all masks. Check Symcon Extension 6.19 or later.',
+        area_changed: 'The area masks changed. Compare the backup again.',
         offline: 'The MQTT connection is offline.',
         send_failed: 'The MQTT command could not be sent.',
         unavailable: 'The configured FP400 is unavailable.'
@@ -36,6 +38,13 @@ function createBackupManager(element, text, scope, redraw, zoneSummary) {
     let review = null;
     let pending = null;
     let timer = 0;
+
+    function comparisonFailure(status) {
+        if (selection?.version === 2 && ['unconfirmed', 'read_failed', 'unavailable'].includes(status)) {
+            return messages.invalid_areas;
+        }
+        return messages[status] || messages.backup_invalid;
+    }
 
     function send(action, fields = {}) {
         if (pending || !dialog.open) return;
@@ -76,7 +85,7 @@ function createBackupManager(element, text, scope, redraw, zoneSummary) {
         pending = null;
         review = null;
         notice.textContent = text(restoring ? 'Progress updates stopped. The restore may still be running. Compare again before retrying.'
-            : comparing ? messages.unconfirmed : 'No confirmation received. Refresh the list before trying again.');
+            : comparing ? comparisonFailure('unconfirmed') : 'No confirmation received. Refresh the list before trying again.');
         redraw();
     }
 
@@ -89,7 +98,18 @@ function createBackupManager(element, text, scope, redraw, zoneSummary) {
         const date = new Date(row.created).toLocaleString(document.documentElement.lang);
         const count = text('Zones') + ' ' + (row.count ?? row.zones.length);
         const name = row.foreign ? text('Other FP400') : '';
-        return [date, count, name].filter(Boolean).join(' · ') + (row.comment ? '\n' + row.comment : '');
+        const areas = row.version === 2 ? text('Includes three area masks') : '';
+        return [date, count, areas, name].filter(Boolean).join(' · ') + (row.comment ? '\n' + row.comment : '');
+    }
+
+    function summaryItems(data) {
+        const items = data.zones.map(zoneSummary);
+        for (const [id, mask] of Object.entries(data.areas ?? {})) {
+            const row = document.createElement('li');
+            row.textContent = text(fp400AreaLabel(id)) + ' · ' + text('{count} cells').replace('{count}', FP400Grid.decode(mask).size);
+            items.push(row);
+        }
+        return items;
     }
 
     function showList(data) {
@@ -211,7 +231,7 @@ function createBackupManager(element, text, scope, redraw, zoneSummary) {
         } else if (data.status === 'import_ready' && action === 'PreviewNativeZoneImport') {
             review = {...data.preview, kind: 'import'};
             element('importSummary').textContent = [review.device.name, review.device.ieee, summary(review)].join('\n');
-            element('importZones').replaceChildren(...review.zones.map(zoneSummary));
+            element('importZones').replaceChildren(...summaryItems(review));
             element('foreignField').hidden = !review.foreign;
             element('emptyImportField').hidden = review.zones.length > 0;
             element('confirmForeign').checked = false;
@@ -219,7 +239,8 @@ function createBackupManager(element, text, scope, redraw, zoneSummary) {
             notice.textContent = text('Review the file before importing. No zones will be sent to the sensor.');
         } else {
             review = null;
-            notice.textContent = text(messages[data.status] || messages.backup_invalid);
+            notice.textContent = text(action === 'CompareNativeZoneBackup' ? comparisonFailure(data.status)
+                : messages[data.status] || messages.backup_invalid);
             if (['backup_imported', 'backup_deleted', 'backup_duplicate', 'backup_changed'].includes(data.status)) {
                 refresh(data.status === 'backup_imported' ? 1 : page);
             }
@@ -325,6 +346,6 @@ function createBackupManager(element, text, scope, redraw, zoneSummary) {
         },
         busy: () => Boolean(pending),
         clearNotice() { notice.textContent = ''; },
-        refresh, render, receive
+        refresh, render, receive, summaryItems
     };
 }

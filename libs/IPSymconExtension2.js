@@ -1,6 +1,6 @@
 /*
  IPSymconExtension
- Version: 6.18
+ Version: 6.19
 */
 
 const OBSERVED_ROUTE_REFRESH_MS = 60_000;
@@ -183,7 +183,7 @@ class IPSymconExtension {
         }
     }
 
-    async #readFP400Zones(ieee) {
+    async #readFP400Zones(ieee, includeAreas) {
         const device = this.zigbee.resolveEntity(ieee);
         if (device?.ieeeAddr?.toLowerCase() !== ieee || (device.definition ?? device._definition)?.model !== 'FP400') {
             return {status: 'error', error: 'unavailable'};
@@ -192,7 +192,25 @@ class IPSymconExtension {
         if (!endpoint) return {status: 'error', error: 'unavailable'};
         const reply = await endpoint.read('aqaraFp400Config', ['zones'], {manufacturerCode: 0x115f});
         const zones = decodeFP400Zones(reply?.zones);
-        return zones === null ? {status: 'error', error: 'invalid_zones'} : {status: 'ok', native_zones: zones};
+        if (zones === null) return {status: 'error', error: 'invalid_zones'};
+        const result = {status: 'ok', native_zones: zones};
+        if (includeAreas) {
+            // Read separately to keep each attribute reply below the fragmentation threshold.
+            const areas = {};
+            for (const [key, attribute] of [
+                ['entry_exit_mask_hex', 'entryExitRegion'],
+                ['interference_mask_hex', 'interferenceRegion'],
+                ['edge_mask_hex', 'monitoringRegion']
+            ]) {
+                const data = await endpoint.read('aqaraFp400Config', [attribute], {manufacturerCode: 0x115f});
+                const mask = data?.[attribute];
+                if (!Buffer.isBuffer(mask) || mask.length > 40) return {status: 'error', error: 'invalid_areas'};
+                // As in fp400Areas in the converter, omitted trailing bytes represent zero bits.
+                areas[key] = mask.toString('hex').padEnd(80, '0');
+            }
+            result.areas = areas;
+        }
+        return result;
     }
 
     async onMQTTMessage(data) {
@@ -227,7 +245,7 @@ class IPSymconExtension {
         if (zoneDevice) {
             if (typeof transaction !== 'string' || !/^[a-f0-9]{24}$/.test(transaction)) return;
             try {
-                message = await this.#readFP400Zones(zoneDevice);
+                message = await this.#readFP400Zones(zoneDevice, request.areas === true);
             } catch {
                 message = {status: 'error', error: 'read_failed'};
             }

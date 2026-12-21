@@ -630,6 +630,8 @@ Mit der Symcon Extension **6.14** für Zigbee2MQTT 2.x kann ein Skript die nativ
 
 Die [manuelle Sicherung im Zoneneditor](../FP400ZoneEditor/README.md#gerätezonen-manuell-sichern) verwendet diesen Direktabruf. Das zusätzliche Feld `firmware` in `Z2M_GetFP400ZoneState` enthält die zuletzt gemeldete installierte Version oder `null`.
 
+**Bereichsmasken ab Extension 6.19.** Ergänze bei `areaSupported = true` den Direktabruf um `'areas' => true`. Verwende `result.areas` und `result.areaRevision` nur nach derselben Auftragsprüfung. Die Schlüssel `entry_exit_mask_hex`, `interference_mask_hex` und `edge_mask_hex` enthalten jeweils 80 Hex-Zeichen. Eine Maske aus Nullen ist leer. Bei der Randmaske markieren gesetzte Bits ausgeschlossene Zellen. Prüfe bei `invalid_areas` die installierte Extension. Der [Zoneneditor](../FP400ZoneEditor/README.md#bereichsmasken-bearbeiten) übernimmt Bestätigung, erneutes Lesen und das Schreiben einer einzelnen Maske. Der normale MQTT-Gerätestatus kann zwischengespeicherte Felder enthalten und bestätigt den Schreibvorgang daher nicht.
+
 Eine bereits vor dem Auftrag empfangene Zonenliste kann diesen Auftrag auch bei verzögerter Verarbeitung nicht bestätigen. Eine wartende MQTT-Meldung kann die später direkt eingelesenen Zonen nicht ersetzen. Andere Werte derselben Meldung, etwa die Belegung, werden weiterhin verarbeitet.
 
 Verwende in Skripten die gelieferte Revision. Symcon kann die Felder jeder Zone beim Aufruf zwischen Instanzen anders anordnen. Ein SHA-256-Hash über die unverändert erneut kodierte Antwort kann deshalb abweichen. Die Geräteinstanz berechnet die Revision über die nach Zonennummer aufsteigend geordnete Liste mit der Feldfolge `zone_id`, `mask_hex`, `enabled`.

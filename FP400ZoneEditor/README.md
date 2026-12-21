@@ -38,7 +38,26 @@ Beim Speichern und Löschen muss die gesamte gemeldete Liste der erwarteten Änd
 
 Die Prüfung des Inhalts allein belegt nicht, wann der Sensor die Liste gesendet hat. **Zonen einlesen** verwendet weiterhin den normalen MQTT-Gerätestatus. Der [Direktabruf über die Geräteinstanz](../Device/README.md#fp400-gerätezonen-direkt-lesen) ordnet die Antwort einem bestimmten Leseauftrag zu.
 
+## Bereichsmasken bearbeiten
+
+Mit der **Symcon Extension ab 6.19** für Zigbee2MQTT 2.x kannst du drei zusätzliche Bereiche zeichnen. Bestätige das Update in der zuständigen Bridge. Die Geräteinstanz benötigt die eingetragene IEEE-Adresse, native Zonen und alle drei les- und schreibbaren Masken. Fehlt **Bereichsmasken** unter **Zonentyp**, prüfe die [FP400-Funktionen in Zigbee2MQTT](https://www.zigbee2mqtt.io/devices/FP400.html) und aktualisiere die Geräteinformationen in Symcon.
+
+| Bereich | Wirkung der markierten Zellen |
+|---|---|
+| Ein- und Ausgänge | Der Sensor erkennt schneller, wenn jemand den Raum betritt oder verlässt. |
+| Störquellen | Der Sensor ignoriert Bewegungen, beispielsweise von Vorhängen. |
+| Ausgeschlossener Randbereich | **Markiere die Fläche außerhalb des überwachten Bereichs.** Markierte Zellen werden von der Erkennung ausgeschlossen. Wer das ganze Raster markiert, schließt den gesamten Bereich aus. |
+
+1. Wähle **Bereichsmasken** und **Masken einlesen**. Der Editor fragt die Zonen und die drei Masken direkt am Sensor ab. Die Masken belegen keinen der acht Zonenplätze.
+2. Wähle eine Maske und zeichne im Raum oder im Sensorraster. **Andere Masken einblenden** zeigt die übrigen Bereiche zum Vergleich. Farben, Symbole und Zellzahlen helfen bei der Zuordnung. Bearbeitet wird nur die ausgewählte Maske.
+3. Prüfe vor dem Speichern auch das vollständige Sensorraster. **Maske leeren** entfernt im Entwurf alle Markierungen dieser Maske, einschließlich der Zellen außerhalb der Raumansicht. Mit **Entwurf verwerfen** kehrst du zum eingelesenen Stand zurück.
+4. Wähle **Auf Sensor übertragen** und bestätige den Vorgang. Eine vollständig leere Maske erfordert eine zusätzliche Bestätigung. Sie hebt die jeweilige Sonderbehandlung auf.
+
+Vor dem Schreiben liest der Editor die Masken erneut. Bei einer zwischenzeitlichen Änderung stoppt er. Nach dem Schreiben prüft er alle drei Masken und die nummerierten Zonen direkt am Gerät. Jeder Leseauftrag kann bis zu 15 Sekunden dauern. Bearbeite währenddessen keine Bereiche in einem zweiten Editor. Fehlt die Bestätigung, kann die Änderung bereits wirksam sein. Verwirf den Entwurf und lies die Masken vor einem neuen Versuch erneut ein.
+
 ## Gerätezonen manuell sichern
+
+**Umfang auswählen.** Ohne zusätzliche Auswahl entsteht wie bisher eine Sicherung im Format 1. Für Format 2 aktiviere unter **Sicherungen** vor dem Erstellen **Alle drei Bereichsmasken einschließen**. Dafür müssen die Voraussetzungen aus [Bereichsmasken bearbeiten](#bereichsmasken-bearbeiten) erfüllt sein. Auch leere Masken werden gespeichert. Bei fehlenden Masken bricht der Editor ab. Ältere Modulstände können nur Format 1 öffnen.
 
 Für die Sicherung brauchst du Zigbee2MQTT 2.x, die Symcon Extension ab **6.14** und eine Geräteinstanz mit eingetragener IEEE-Adresse. Die Bridge zeigt die installierte Version der Extension an.
 
@@ -51,14 +70,14 @@ Der Editor prüft die vollständige Zonenliste anhand der von der Geräteinstanz
 
 Jede Sicherung liegt als eigene JSON-Datei im privaten Symcon-Datenverzeichnis unter `IPSZigbee2MQTT/fp400/<IEEE-Adresse>/`. Ältere Dateien bleiben erhalten, auch wenn du die Editorinstanz löschst. Die Dateien enthalten die vollständigen Masken, Aktivierungszustände und im Editor gespeicherten Namen sowie Zeitpunkt, Kommentar, Modell, IEEE-Adresse, Gerätename und die verfügbaren Angaben zu Firmware, Montage und Ausrichtung. Nur die Zonenliste kommt aus dem Direktabruf. Die übrigen Angaben stammen aus Symcon.
 
-Die Sicherung umfasst keine Softwarezonen, Belegungsdaten, Grundrisse oder Kalibrierungen. Sie schreibt nichts auf den Sensor.
+Beide Formate enthalten keine Softwarezonen, Belegungsdaten, Grundrisse oder Kalibrierungen. Sie schreibt nichts auf den Sensor.
 
 ## Sicherungen verwalten
 
 Unter **Gerätezonen → Sicherungen** zeigt der Editor die Sicherungen des ausgewählten FP400 mit Datum, Zonenanzahl und Kommentar. Die neueste Sicherung steht oben. Ab elf Dateien kannst du zwischen Seiten wechseln. Mit **Liste aktualisieren** lädst du Änderungen aus anderen Editorinstanzen. Das Öffnen der Liste löst keine Sensorabfrage aus.
 
 - **JSON exportieren** lädt die ausgewählte Sicherung als Datei herunter. Bewahre sie geschützt auf. Sie enthält unter anderem die IEEE-Adresse, den Gerätenamen und die Zonendaten.
-- **Sicherung importieren** öffnet die Dateiauswahl. Wähle eine unveränderte FP400-JSON-Sicherung im Format Version 1 mit höchstens 32 KiB. Prüfe Gerät, Zeitpunkt, Kommentar und Zonen und wähle **Import bestätigen**. Der Editor prüft Dateiformat, Prüfsumme und alle Zonen. Er legt eine neue Datei an und überspringt bereits vorhandene Sicherungen mit derselben Prüfsumme.
+- **Sicherung importieren** öffnet die Dateiauswahl. Wähle eine unveränderte FP400-JSON-Sicherung im Format 1 oder 2 mit höchstens 32 KiB. Prüfe Gerät, Zeitpunkt, Kommentar und Zonen und wähle **Import bestätigen**. Der Editor prüft Dateiformat, Prüfsumme und alle Zonen. Er legt eine neue Datei an und überspringt bereits vorhandene Sicherungen mit derselben Prüfsumme.
 - **Sicherung löschen** zeigt die gewählte Sicherung zur Kontrolle. Erst **Endgültig löschen** entfernt diese einzelne Datei. Hat sich die Datei seit der Auswahl geändert, aktualisiere die Liste und prüfe sie erneut. Eine beschädigte Datei wird gekennzeichnet und lässt sich nicht exportieren.
 
 Bei einer leeren Liste und bei einer Sicherung eines anderen FP400 ist jeweils eine zusätzliche Bestätigung erforderlich. Der Editor speichert eine Kopie beim ausgewählten FP400 und behält die ursprüngliche Gerätekennung in der Datei. Solche Einträge sind als **Anderer FP400** markiert. Ein Import ändert weder Sensorzonen noch Namen im Editor. Import und Export setzen eine Ansicht voraus, die Dateiauswahl und Downloads unterstützt.
@@ -82,7 +101,11 @@ Der Vergleich zeigt den Zeitpunkt der Sicherung und des Abrufs. Er warnt bei ein
 
 Anfangs ist keine Zone ausgewählt. **Fehlende Zonen auswählen** markiert die Zonen, die nur in der Sicherung stehen. **Alle abweichenden Zonen auswählen** umfasst zusätzlich geänderte Masken, Aktivierungszustände und Namen. Identische Zonen und reine Sensorzonen sind nicht auswählbar. Der Vergleich schreibt weder auf den Sensor noch in die Sicherung.
 
+Bei Format 2 vergleicht der Editor mit Extension ab 6.19 zusätzlich alle drei Bereichsmasken und zeigt ihre Unterschiede im selben Raster. Wähle jede gewünschte Maske einzeln aus. Die Sammelauswahl betrifft nur nummerierte Zonen. Bei der Randmaske bedeutet eine hinzugefügte Markierung, dass die Zelle künftig ausgeschlossen ist.
+
 ## Ausgewählte Gerätezonen wiederherstellen
+
+Bei Format 1 bleiben alle Bereichsmasken unverändert. Bei Format 2 folgen die einzeln ausgewählten Masken nach den nummerierten Zonen. Bestätige das Leeren gesondert, wenn die gesicherte Maske leer ist. Nach jedem Schritt prüft der Editor auch die übrigen Masken. Ein Abbruch setzt bereits ausgeführte Schritte nicht zurück.
 
 1. Vergleiche die Sicherung mit dem Sensor. Markiere die gewünschten Zonen und wähle **Ausgewählte Zonen prüfen**.
 2. Prüfe Zielgerät, Sicherungszeitpunkt, Zonennummern und die Anzahl neuer Zonen, überschriebener Masken und geänderter Aktivierungszustände. Bei einem anderen FP400 oder einer abweichenden Montage oder Ausrichtung musst du jeden Hinweis gesondert bestätigen. Der Editor dreht die Masken nicht.

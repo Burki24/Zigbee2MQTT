@@ -38,7 +38,26 @@ After you save or remove a zone, the entire reported list must match the expecte
 
 Content validation alone cannot establish when the sensor sent the list. **Read zones** continues to use the regular MQTT device state. For a response tied to a specific request, use the [direct read through the device instance](../Device/README.en.md#read-fp400-device-zones-directly).
 
+## Edit area masks
+
+With **Symcon Extension 6.19 or later** for Zigbee2MQTT 2.x you can draw three additional areas. Confirm the extension update in the associated bridge. The device instance needs its IEEE address, native zones and read/write support for all three masks. If **Area masks** is missing from **Zone type**, check the [FP400 features in Zigbee2MQTT](https://www.zigbee2mqtt.io/devices/FP400.html) and refresh the device information in Symcon.
+
+| Area | Effect of marked cells |
+|---|---|
+| Entry and exit | The sensor detects people entering or leaving the room faster. |
+| Interference sources | The sensor ignores movement such as curtains blowing in the wind. |
+| Excluded boundary | **Mark the area outside the monitored space.** Marked cells are excluded from detection. Marking the entire grid excludes the entire area. |
+
+1. Select **Area masks** and **Read masks**. The editor reads the zones and all three masks directly from the sensor. Masks use none of the eight numbered zone slots.
+2. Select a mask and draw in the room view or sensor grid. **Show other masks** overlays the other areas for reference. Colours, symbols and cell counts identify each area. Only the selected mask is edited.
+3. Check the full sensor grid before saving. **Clear mask** removes all marked cells in the draft of the selected mask, including cells outside the room view. **Discard draft** returns to the last read state.
+4. Select **Send to sensor** and confirm. Clearing a mask completely requires separate confirmation. This removes its special treatment.
+
+The editor reads the masks again before writing and stops if they have changed. After writing, it checks all three masks and the numbered zones directly on the device. Each read may take up to 15 seconds. Avoid simultaneous edits in another editor. If confirmation is missing, the change may already be in effect. Discard the draft and read the masks again before retrying.
+
 ## Back up device zones manually
+
+**Choose what to include.** Backups default to version 1 as before. For version 2, select **Include all three area masks** under **Backups** before creating the backup. The [area mask requirements](#edit-area-masks) apply. Empty masks are saved too. Missing masks stop the backup. Earlier module releases can only open version 1.
 
 Backups require Zigbee2MQTT 2.x, Symcon Extension **6.14** or later and a device instance with its IEEE address configured. The Bridge displays the installed extension version.
 
@@ -58,7 +77,7 @@ Backups exclude software zones, occupancy data, floor plans and calibration. Cre
 Open **Device zones → Backups** to see the selected FP400’s backups with dates, zone counts and comments. The newest backup appears first. Each page holds ten files. Use **Refresh list** to see changes made in other editor instances. Opening the list does not query the sensor.
 
 - **Export JSON** downloads the selected backup. Store the file securely because it contains the IEEE address, device name and zone data.
-- **Import backup** opens the file picker. Choose an unmodified version 1 FP400 JSON backup of up to 32 KiB. Review the device, time, comment and zones, then select **Confirm import**. The editor checks the format, checksum and every zone. It creates a new file and skips backups with a checksum already present.
+- **Import backup** opens the file picker. Choose an unmodified version 1 or 2 FP400 JSON backup of up to 32 KiB. Review the device, time, comment and zones, then select **Confirm import**. The editor checks the format, checksum and every zone. It creates a new file and skips backups with a checksum already present.
 - **Delete backup** shows the selected backup for review. Only **Delete permanently** removes that file. If the file changed after selection, refresh the list and review it again. The editor marks damaged files and prevents their export.
 
 An empty list and a backup from another FP400 each require separate confirmation. The editor stores a copy for the selected FP400 and preserves the original device identity in the file. The list marks such entries as **Other FP400**. Importing leaves both sensor zones and editor labels unchanged. Import and export require a view that supports file selection and downloads.
@@ -82,7 +101,11 @@ The comparison shows the backup and read times. It warns if the IEEE address, mo
 
 No zones are selected initially. **Select missing zones** marks zones that exist only in the backup. **Select all differences** also includes changes to masks, enabled states and names. Identical zones and sensor-only zones cannot be selected. The comparison leaves the sensor and backup unchanged.
 
+For version 2, the editor also compares all three area masks using Extension 6.19 or later and shows differences on the same grid. Select each desired mask individually. Bulk selection only covers numbered zones. Adding a marked cell to the boundary excludes that cell from detection.
+
 ## Restore selected device zones
+
+Version 1 leaves all area masks unchanged. With version 2, individually selected masks follow the numbered zones. Confirm clearing separately if the saved mask is empty. The editor checks the other masks after each step. Stopping a restore leaves completed steps in place.
 
 1. Compare the backup with the sensor. Select the zones you want to restore and choose **Review selected zones**.
 2. Check the target device, backup time, zone numbers and counts of new zones, masks to overwrite and enabled states to change. Confirm each warning about another FP400 or different mounting or direction separately. The editor does not rotate masks.

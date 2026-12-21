@@ -6,7 +6,7 @@ namespace Zigbee2MQTT;
 
 require_once dirname(__DIR__) . '/libs/FP400Zone.php';
 
-/** Version 1 hashes the compact JSON in its original field order, without the checksum. */
+/** Both versions hash the compact JSON in its original field order, without the checksum. */
 final class NativeZoneBackupFormat
 {
     public const MAX_BYTES = 32768;
@@ -20,8 +20,16 @@ final class NativeZoneBackupFormat
         }
         // Decode objects separately so that {} or {"0": ...} cannot stand in for an array.
         $data = json_decode($bytes, false, 10);
-        if (!self::HasFields($data, ['format', 'version', 'created', 'comment', 'device', 'mounting', 'zones', 'checksum'])
-            || $data->format !== 'Zigbee2MQTT.FP400.NativeZones' || $data->version !== 1
+        $keys = ['format', 'version', 'created', 'comment', 'device', 'mounting', 'zones', 'checksum'];
+        if (($data->version ?? null) === 2) {
+            $keys[] = 'areas';
+            if (!self::HasFields($data->areas ?? null, FP400Zone::AREA_KEYS) || FP400Zone::NormalizeAreas((array) $data->areas) === null) {
+                return null;
+            }
+        } elseif (($data->version ?? null) !== 1) {
+            return null;
+        }
+        if (!self::HasFields($data, $keys) || $data->format !== 'Zigbee2MQTT.FP400.NativeZones'
             || !\is_string($data->created) || strlen($data->created) !== 25 || str_contains($data->created, "\0")
             || !\is_string($data->comment) || !preg_match(self::COMMENT, $data->comment)
             || !\is_string($data->checksum) || !\is_array($data->zones) || \count($data->zones) > 8) {
@@ -37,7 +45,7 @@ final class NativeZoneBackupFormat
             || !self::ValidMounting($data->mounting)) {
             return null;
         }
-        $fields = \count((array) $data) + \count((array) $device) + \count((array) $data->mounting);
+        $fields = \count($keys) + \count((array) $device) + \count((array) $data->mounting) + \count((array) ($data->areas ?? []));
         $seen = [];
         foreach ($data->zones as $zone) {
             if (!self::HasFields($zone, ['zone_id', 'mask_hex', 'enabled', 'label'])

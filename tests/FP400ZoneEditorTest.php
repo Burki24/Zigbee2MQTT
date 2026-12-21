@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 include_once __DIR__ . '/stubs/autoload.php';
+require_once __DIR__ . '/FP400AreaBackupCases.php';
 include_once __DIR__ . '/fixtures/DiscoveryMqtt5Client/module.php';
 include_once __DIR__ . '/../FP400ZoneEditor/module.php';
 include_once __DIR__ . '/../Device/module.php';
@@ -167,6 +168,8 @@ class FP400SoftwareDevice extends Zigbee2MQTTDevice
 
 class FP400ZoneEditorTest extends TestCase
 {
+    use FP400AreaBackupCases;
+
     private const DEVICE_MODULE = '{E5BB36C6-A70B-EB23-3716-9151A09AC8A2}';
     private const EDITOR_MODULE = '{F341517B-5DB8-461F-8666-26B80633C396}';
     private const MQTT_CLIENT = '{7B0A22DD-3D1D-4812-A178-64F11B37A17D}';
@@ -2757,6 +2760,135 @@ class FP400ZoneEditorTest extends TestCase
         $this->assertContains('occupancy_1', $publish($p));
     }
 
+    public function testAreaEditorRequiresAllExposesAndNeverFallsBackToCachedReports(): void
+    {
+        $this->assertFalse($this->tileState()['areaSupported']);
+        $this->assertSame('unavailable', $this->backupAction('ReadAreas')['status']);
+        $this->assertSame([], $this->gateway->publications);
+        $this->enableAreas();
+        $this->assertTrue($this->tileState()['areaSupported']);
+        $this->assertTrue($this->backupAction('ReadAreas')['pending']);
+        $pending = $this->device->GetFP400ZoneState()['pending'];
+        $reply = ['transaction' => $pending['id'], 'ieee_address' => self::IEEE, 'native_zones' => [], 'status' => 'ok'];
+        $this->publishReport($this->areaMasks() + ['native_zones' => []]);
+        $this->publishReport($reply + ['areas' => $this->areaMasks()], self::DIRECT_RESPONSE, true);
+        $this->publishReport(['transaction' => str_repeat('b', 24), 'areas' => $this->areaMasks()] + $reply, self::DIRECT_RESPONSE);
+        $this->assertTrue($this->backupAction('CheckZoneCommand')['pending']);
+        $this->publishReport($reply, self::DIRECT_RESPONSE);
+        $state = $this->backupAction('CheckZoneCommand');
+        $this->assertSame('invalid_areas', $state['status']);
+        $this->assertNull($state['areaRevision']);
+        $this->assertNull($state['areas']);
+        $this->assertCount(1, $this->gateway->publications);
+    }
+
+    public function testAreaWriteRequiresPreflightAndConfirmsAllMasksByDirectReadOnly(): void
+    {
+        $this->enableAreas();
+        $areas = $this->areaMasks();
+        $this->backupAction('ReadAreas');
+        $state = $this->replyAreas([], array_reverse($areas));
+        $this->assertSame('areas_loaded', $state['status']);
+        $this->assertSame('areas', $state['statusMode']);
+        $this->assertSame($areas, $state['areas']);
+        $areas['edge_mask_hex'] = '8a' . str_repeat('0', 78);
+        $edit = ['areaRevision' => $state['areaRevision'], 'confirmed' => true, 'area' => 'edge_mask_hex', 'mask_hex' => strtoupper($areas['edge_mask_hex'])];
+        foreach ([['confirmed' => false], ['area' => 'native_zone'], ['mask_hex' => '12'], ['areaRevision' => 'obsolete']] as $invalid) {
+            $this->assertFalse($this->backupAction('WriteArea', $invalid + $edit)['pending']);
+        }
+        $this->assertCount(1, $this->gateway->publications);
+        $this->assertTrue($this->backupAction('WriteArea', $edit)['pending']);
+        $this->assertTrue($this->replyAreas([], $this->areaMasks())['pending']);
+        $this->assertLastPublication('/set', ['edge_mask_hex' => $areas['edge_mask_hex']]);
+        $this->publishReport(['native_zones' => []] + $areas);
+        $this->assertTrue($this->backupAction('CheckZoneCommand')['pending']);
+        $this->assertTrue($this->backupAction('CheckZoneCommand')['pending']);
+        $this->assertCount(4, $this->gateway->publications);
+        $state = $this->replyAreas([], $areas);
+        $this->assertSame('area_saved', $state['status']);
+        $this->assertSame($areas, $state['areas']);
+        $this->assertNotSame($edit['areaRevision'], $state['areaRevision']);
+        $clear = ['mask_hex' => str_repeat('0', 80), 'areaRevision' => $state['areaRevision']] + $edit;
+        $this->assertSame('invalid', $this->backupAction('WriteArea', $clear)['status']);
+        $this->assertCount(4, $this->gateway->publications);
+        $this->assertTrue($this->backupAction('WriteArea', ['confirmEmpty' => true] + $clear)['pending']);
+        $areas['entry_exit_mask_hex'] = str_repeat('f', 80);
+        $this->assertSame('area_changed', $this->replyAreas([], $areas)['status']);
+        $this->assertCount(5, $this->gateway->publications);
+    }
+
+    public function testOlderExtensionKeepsMatchingNativeStateWithoutProducingAPartialBackup(): void
+    {
+        $this->enableAreas();
+        $this->previewBackup([]);
+        $state = $this->device->GetFP400ZoneState();
+        $this->assertTrue($this->device->listState()['valid']);
+        $this->backupAction('PreviewNativeZoneBackup', ['areas' => true]);
+        $this->publishReport([
+            'transaction'  => $this->device->GetFP400ZoneState()['pending']['id'],
+            'ieee_address' => self::IEEE,
+            'status'       => 'ok',
+            'native_zones' => []
+        ], self::DIRECT_RESPONSE);
+        $reply = $this->backupAction('CheckZoneCommand');
+        $this->assertSame('invalid_areas', $reply['status']);
+        $this->assertArrayNotHasKey('backup', $reply);
+        $this->assertSame($state['revision'], $reply['revision']);
+        $this->assertTrue($this->device->listState()['valid']);
+        $this->assertSame('backup_ready', $this->previewBackup([])['status']);
+    }
+
+    public function testAreaTimeoutAndLateConfirmationNeverRepeatOrConfirmTheWrite(): void
+    {
+        $this->enableAreas();
+        $areas = ['interference_mask_hex' => str_repeat('f', 80)] + $this->areaMasks();
+        $this->backupAction('ReadAreas');
+        $state = $this->replyAreas([], $areas);
+        $request = ['areaRevision' => $state['areaRevision'], 'confirmed' => true, 'area' => 'interference_mask_hex',
+            'mask_hex'             => str_repeat('0', 80), 'confirmEmpty' => true];
+        $this->backupAction('WriteArea', $request);
+        $this->replyAreas([], $areas);
+        $this->assertLastPublication('/set', ['interference_mask_hex' => str_repeat('0', 80)]);
+        $this->backupAction('CheckZoneCommand');
+        $this->expireZoneCommand();
+        $reply = $this->replyAreas([], $this->areaMasks());
+        $this->assertSame('unconfirmed', $reply['status']);
+        $this->assertNull($reply['areaRevision']);
+        $this->assertSame('area_changed', $this->backupAction('WriteArea', $request)['status']);
+        $this->assertCount(4, $this->gateway->publications);
+    }
+
+    public function testAreaPreflightNeverSendsAfterEditorReconfiguration(): void
+    {
+        $this->enableAreas();
+        $this->backupAction('ReadAreas');
+        $state = $this->replyAreas([], $this->areaMasks());
+        $this->backupAction('WriteArea', ['areaRevision' => $state['areaRevision'], 'confirmed' => true,
+            'area'                                       => 'entry_exit_mask_hex', 'mask_hex' => str_repeat('4', 80)]);
+        $id = $this->device->GetFP400ZoneState()['pending']['id'];
+        $this->publishReport(['transaction' => $id, 'ieee_address' => self::IEEE, 'status' => 'ok',
+            'native_zones'                  => [], 'areas' => $this->areaMasks()], self::DIRECT_RESPONSE);
+        $this->assertTrue($this->backupAction('GetZoneEditorState')['pending']);
+        IPS_ApplyChanges($this->editorID);
+        $this->assertFalse($this->backupAction('CheckZoneCommand')['pending']);
+        $this->assertCount(2, $this->gateway->publications);
+    }
+
+    public function testAreaReadRequiresMatchingTextExposesWithReadAndWriteAccess(): void
+    {
+        $this->enableAreas();
+        $items = (new ReflectionMethod($this->device, 'ReadAttributeArray'))->invoke($this->device, 'Exposes');
+        foreach ([['access' => 5], ['access' => 3], ['type' => 'binary']] as $change) {
+            $exposes = $items;
+            $exposes[4] = $change + $items[4];
+            (new ReflectionMethod($this->device, 'WriteAttributeArray'))->invoke($this->device, 'Exposes', $exposes);
+            $this->assertSame('unavailable', $this->backupAction('ReadAreas')['status']);
+            $this->assertFalse($this->tileState()['areaSupported']);
+            $this->assertTrue($this->tileState()['native']);
+        }
+        $this->assertSame([], $this->gateway->publications);
+    }
+
     private function expireZoneCommand(): void
     {
         $raw = (new ReflectionMethod($this->device, 'GetBuffer'))->invoke($this->device, 'FP400ZoneState');
@@ -2853,6 +2985,36 @@ class FP400ZoneEditorTest extends TestCase
         $fields['scope'] = $this->device->GetFP400ZoneState()['scope'];
         $this->editor->RequestAction($action, json_encode($fields, JSON_THROW_ON_ERROR));
         return $this->editor->lastVisualizationState;
+    }
+
+    private function enableAreas(): void
+    {
+        $items = (new ReflectionMethod($this->device, 'ReadAttributeArray'))->invoke($this->device, 'Exposes');
+        foreach (array_keys($this->areaMasks()) as $key) {
+            $items[] = ['property' => $key, 'type' => 'text', 'access' => 7];
+        }
+        (new ReflectionMethod($this->device, 'WriteAttributeArray'))->invoke($this->device, 'Exposes', $items);
+    }
+
+    private function areaMasks(): array
+    {
+        return array_fill_keys(['entry_exit_mask_hex', 'interference_mask_hex', 'edge_mask_hex'], str_repeat('0', 80));
+    }
+
+    private function replyAreas(array $zones, array $areas): array
+    {
+        $request = end($this->gateway->publications);
+        $this->assertSame('room/z2m/SymconExtension/request/getFP400Zones/' . self::IEEE, $request['Topic']);
+        $payload = json_decode(hex2bin($request['Payload']), true);
+        $this->assertTrue($payload['areas']);
+        $this->publishReport([
+            'transaction'  => $payload['transaction'],
+            'ieee_address' => self::IEEE,
+            'status'       => 'ok',
+            'native_zones' => $zones,
+            'areas'        => $areas
+        ], self::DIRECT_RESPONSE);
+        return $this->backupAction('CheckZoneCommand');
     }
 
     private function previewBackup(array $zones): array

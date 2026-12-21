@@ -409,6 +409,8 @@ With Symcon Extension **6.14** for Zigbee2MQTT 2.x, scripts can request native z
 
 [Manual backups in the zone editor](../FP400ZoneEditor/README.en.md#back-up-device-zones-manually) use this direct read. The additional `firmware` field in `Z2M_GetFP400ZoneState` contains the last reported installed version or `null`.
 
+**Area masks from Extension 6.19.** If `areaSupported` is true, add `'areas' => true` to the direct read request. Only use `result.areas` and `result.areaRevision` after the same transaction checks. The keys `entry_exit_mask_hex`, `interference_mask_hex` and `edge_mask_hex` each hold 80 hexadecimal characters. An all-zero mask is empty. Set bits in the last mask exclude cells. If `invalid_areas` is returned, check the installed extension. The [zone editor](../FP400ZoneEditor/README.en.md#edit-area-masks) handles confirmation, rereading and the single-mask write. The ordinary MQTT state can include cached fields and cannot confirm the write.
+
 A zone list received before a command cannot confirm that command, even if processing was delayed. A queued MQTT report cannot replace zones read directly in the meantime. Other values in that report, such as occupancy, are still processed.
 
 Use the supplied revision in scripts. Symcon may reorder each zone’s fields when passing data between instances. Computing a SHA-256 hash directly from the re-encoded response can therefore give a different result. The device instance calculates the revision from the list in ascending zone ID order with fields in the order `zone_id`, `mask_hex`, `enabled`.

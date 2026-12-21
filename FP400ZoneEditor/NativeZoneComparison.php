@@ -16,7 +16,14 @@ trait NativeZoneComparison
         if (!isset($source['data'])) {
             return $source;
         }
-        $id = Z2M_RequestFP400ZoneCommand($this->ReadPropertyInteger('DeviceID'), 'read_direct', ['scope' => $device['scope']]);
+        $query = ['scope' => $device['scope']];
+        if ($source['data']['version'] === 2) {
+            if (!($device['areaSupported'] ?? false)) {
+                return ['status' => 'unavailable'];
+            }
+            $query['areas'] = true;
+        }
+        $id = Z2M_RequestFP400ZoneCommand($this->ReadPropertyInteger('DeviceID'), 'read_direct', $query);
         if (!preg_match('/\A[0-9a-f]{24}\z/', $id)) {
             return ['status' => $id];
         }
@@ -81,6 +88,23 @@ trait NativeZoneComparison
             $rows[] = ['zone_id' => $id, 'saved' => $savedZone, 'current' => $currentZone, 'localLabel' => $localLabel, 'changes' => $changes];
         }
 
+        if ($saved['version'] === 2) {
+            if (!isset($current['areas'])) {
+                return ['status' => 'invalid_areas'];
+            }
+            // Sensor order is fixed by normalization, regardless of the imported JSON key order.
+            foreach ($current['areas'] as $key => $mask) {
+                $original = strtolower($saved['areas'][$key]);
+                $rows[] = [
+                    'zone_id'    => $key,
+                    'saved'      => ['mask_hex' => $original],
+                    'current'    => ['mask_hex' => $mask],
+                    'localLabel' => '',
+                    'changes'    => $original === $mask ? [] : ['mask']
+                ];
+            }
+        }
+
         $changed = [];
         $unknown = [];
         foreach ($current['mounting'] as $field => $value) {
@@ -102,6 +126,7 @@ trait NativeZoneComparison
             }
         }
         $comparison = [
+            'version'         => $saved['version'],
             'token'           => bin2hex(random_bytes(16)),
             'sourceIEEE'      => $saved['device']['ieee'],
             'targetIEEE'      => $ieee,

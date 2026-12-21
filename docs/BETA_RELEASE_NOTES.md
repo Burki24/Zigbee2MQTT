@@ -12,8 +12,9 @@ Diese Texte sind für die nächste Beta vorgesehen. Diese Datei veröffentlicht 
 - Die neue Erkennen-Variable ist eine String-Aufzählung. Die Migration löst keinen Gerätebefehl aus und kann nach einem Abbruch fortgesetzt werden.
 - Einstellungen, die frühere Testing-Versionen bereits entfernt oder verändert haben, können nicht automatisch rekonstruiert werden. Sichtbarkeit und Benutzeraktionen gegebenenfalls anhand eines Backups manuell prüfen.
 - Native Symcon-Darstellungen ersetzen bisherige Modul-Standardprofile. Skripte, die Profilnamen auswerten, müssen geprüft werden. Benutzerdefinierte Profile und Darstellungen bleiben erhalten.
-- Mitgeliefert werden die Symcon-Extensions 6.14 für Zigbee2MQTT 2.x und 6.10 für Zigbee2MQTT 1.x. Das Extension-Update in der Bridge manuell bestätigen.
+- Mitgeliefert werden die Symcon-Extensions 6.19 für Zigbee2MQTT 2.x und 6.12 für Zigbee2MQTT 1.x. Das Extension-Update in der Bridge manuell bestätigen.
 - Der FP400-Zoneneditor kann Gerätezonen mit Extension 6.14 manuell sichern und grafisch mit dem aktuellen Sensorstand vergleichen. Sicherungen lassen sich als JSON exportieren, importieren und einzeln löschen. Du kannst ausgewählte Zonen nach Bestätigung wiederherstellen und den Fortschritt je Zone verfolgen.
+- Mit Extension 6.19 kannst du Ein- und Ausgänge, Störquellen und ausgeschlossene Randbereiche im FP400-Zoneneditor bearbeiten. Die optionale Sicherung im Format 2 enthält alle drei Masken. Du kannst jede Maske einzeln vergleichen und zurückspielen.
 - Im klassischen WebFront können neue Variablen bis zum Neuladen der Browserseite als Rohwerte erscheinen. Die Kachel-Visualisierung ist davon nicht betroffen.
 - Die Zeilenauswahl übernimmt Angaben für Gruppenzugehörigkeit, Szenen, Optionen, Bindings, Reportings und Netzwerksicherheit. Die jeweiligen Aktionen übernehmen Änderungen separat. Binding und Reporting bieten Assistenten, die erst bei der letzten Bestätigung senden.
 - Der Binding-Assistent deaktiviert eindeutig inkompatible Cluster. Geräte- und Gruppenoptionen zeigen passende Eingabefelder für Zahlen, Schalter, Auswahlwerte, Attributlisten und JSON.
@@ -33,8 +34,9 @@ Die [deutsche Moduldokumentation](https://github.com/Burki24/Zigbee2MQTT/blob/Sy
 - The new identify variable is a string enumeration. Migration sends no device command and can resume after an interruption.
 - Settings already removed or changed by earlier testing versions cannot be reconstructed automatically. Review visibility and custom actions against a backup if necessary.
 - Native Symcon presentations replace former module default profiles. Review scripts that depend on profile names. Custom profiles and presentations are retained.
-- The bundled Symcon extensions are 6.14 for Zigbee2MQTT 2.x and 6.10 for Zigbee2MQTT 1.x. Confirm the extension update manually in the bridge.
+- The bundled Symcon extensions are 6.19 for Zigbee2MQTT 2.x and 6.12 for Zigbee2MQTT 1.x. Confirm the extension update manually in the bridge.
 - The FP400 zone editor supports manual backups and a visual comparison with current sensor zones using Extension 6.14. You can export and import JSON files and delete individual backups. Confirm your selection to restore specific zones and track each zone’s progress.
+- With Extension 6.19 you can edit entry and exit areas, interference sources and excluded boundaries in the FP400 zone editor. Optional version 2 backups include all three masks. You can compare and restore each mask individually.
 - In classic WebFront, newly created variables may show raw values until the browser page is reloaded. Tile visualization is unaffected.
 - Selecting a row fills in fields for group members, scenes, options, bindings, reports, and network security. Each change has a separate action. The binding and reporting wizards send their requests only after final confirmation.
 - The binding wizard disables confirmed incompatible clusters. Device and group options show matching inputs for numbers, switches, choices, attribute lists, and JSON.

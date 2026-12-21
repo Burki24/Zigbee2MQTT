@@ -44,6 +44,11 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
         if ($restore !== null) {
             $this->FinishNativeRestore($restore, 'restore_interrupted');
         }
+        // Never resume an uncommitted area edit after a change of editor configuration.
+        $command = json_decode($this->GetBuffer('ZoneCommand'), true);
+        if (($command['command'] ?? '') === 'area_preflight') {
+            $this->SetBuffer('ZoneCommand', '');
+        }
         $this->SetVisualizationType(INSTANCE_VISUALIZATION_TYPE_HTML_FULLSCREEN);
         $this->SetTimerInterval(self::TIMER, $this->GetBuffer('ZoneCommand') === '' ? 0 : 1000);
     }
@@ -126,7 +131,7 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
             )) {
                 $device = $this->ReadDeviceZoneState();
             }
-            $this->CheckCommand($device);
+            $this->CheckCommand($device, true, true);
             return;
         }
         if ($action === 'GetZoneEditorState') {
@@ -210,6 +215,8 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
         }
         $command = match ($action) {
             'PreviewNativeZoneBackup' => 'read_direct',
+            'ReadAreas'               => 'read_areas',
+            'WriteArea'               => 'area_preflight',
             'ReadNativeZones'         => 'read',
             'WriteNativeZone'         => 'write',
             'RemoveNativeZone'        => 'remove',
@@ -229,7 +236,16 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
         }
         $this->SetBuffer('NativeRestoreCandidate', '');
         $this->SetBuffer('NativeBackupPreview', '');
-        $result = Z2M_RequestFP400ZoneCommand($this->ReadPropertyInteger('DeviceID'), $command, $request);
+        $areaMode = \in_array($command, ['read_areas', 'area_preflight'], true);
+        if ($command === 'area_preflight') {
+            $error = $this->ValidateAreaEdit($device, $request);
+            if ($error !== '') {
+                $this->PublishEditorState($device, $error, 'areas');
+                return;
+            }
+        }
+        $payload = $areaMode ? ['scope' => $device['scope'], 'areas' => true] : $request;
+        $result = Z2M_RequestFP400ZoneCommand($this->ReadPropertyInteger('DeviceID'), $areaMode ? 'read_direct' : $command, $payload);
         $zoneId = $request['zone_id'] ?? null;
         $label = \is_string($request['label'] ?? null) ? trim($request['label']) : '';
         if (strlen($label) > 160) {
@@ -239,7 +255,7 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
             $this->SaveZoneLabel($device['identity'], $zoneId, $label);
         }
         if (preg_match('/\A[0-9a-f]{24}\z/', $result) !== 1) {
-            $this->PublishEditorState($this->ReadDeviceZoneState(), $result);
+            $this->PublishEditorState($this->ReadDeviceZoneState(), $result, $areaMode ? 'areas' : '');
             return;
         }
 
@@ -247,6 +263,8 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
             'id'       => $result,
             'scope'    => $device['scope'],
             'command'  => $command,
+            'areas'    => $action === 'PreviewNativeZoneBackup' && ($request['areas'] ?? false) === true,
+            'edit'     => $command === 'area_preflight' ? $request : null,
             'zone_id'  => $zoneId,
             'label'    => $label,
             'deadline' => microtime(true) + 17
@@ -255,19 +273,73 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
         $this->CheckCommand($this->ReadDeviceZoneState());
     }
 
-    private function CheckCommand(array $device, bool $publish = true): void
+    private function ValidateAreaEdit(array $device, array $request): string
+    {
+        if (!($device['areaSupported'] ?? false)) {
+            return 'unavailable';
+        }
+        $area = $request['area'] ?? null;
+        $mask = $request['mask_hex'] ?? null;
+        if (($request['confirmed'] ?? null) !== true || !\in_array($area, \Zigbee2MQTT\FP400Zone::AREA_KEYS, true)
+            || !\is_string($mask) || !preg_match('/\A[0-9a-f]{80}\z/i', $mask)
+            || ($mask === str_repeat('0', 80) && ($request['confirmEmpty'] ?? null) !== true)) {
+            return 'invalid';
+        }
+        if (!isset($device['areaRevision']) || $device['areaRevision'] !== ($request['areaRevision'] ?? null)) {
+            return 'area_changed';
+        }
+        return $device['areas'][$area] === strtolower($mask) ? 'unchanged' : '';
+    }
+
+    private function StartAreaWrite(array $device, array $local): string
+    {
+        $error = $this->ValidateAreaEdit($device, $local['edit']);
+        if ($error !== '') {
+            return $error;
+        }
+        // Consume the preflight before sending. A failed or interrupted send must never be replayed.
+        $this->SetBuffer('ZoneCommand', '');
+        $id = Z2M_RequestFP400ZoneCommand($this->ReadPropertyInteger('DeviceID'), 'write_area', [
+            'scope'           => $local['scope'],
+            'previousCommand' => $local['id'],
+            'area'            => $local['edit']['area'],
+            'mask_hex'        => $local['edit']['mask_hex']
+        ]);
+        if (!preg_match('/\A[0-9a-f]{24}\z/', $id)) {
+            return $id;
+        }
+        $local['command'] = 'write_area';
+        $local['id'] = $id;
+        $local['deadline'] = microtime(true) + 17;
+        $this->SetBuffer('ZoneCommand', json_encode($local, self::JSON));
+        return '';
+    }
+
+    private function CheckCommand(array $device, bool $publish = true, bool $timer = false): void
     {
         $local = json_decode($this->GetBuffer('ZoneCommand'), true);
         $result = $device['result'] ?? [];
         $comparison = null;
+        $mode = \in_array($local['command'] ?? null, ['read_areas', 'area_preflight', 'write_area'], true) ? 'areas' : '';
         $status = '';
         if (\is_array($local)) {
             if ($local['scope'] !== ($device['scope'] ?? null)) {
                 $status = 'unavailable';
             } elseif ($local['id'] === ($result['id'] ?? null)) {
                 $status = $result['status'];
-                if ($local['command'] === 'read_direct' && $status === 'direct') {
-                    $status = $this->PrepareNativeZoneBackup($device);
+                if ($local['command'] === 'area_preflight' && $status === 'direct') {
+                    if ($local['deadline'] <= microtime(true)) {
+                        $status = 'unconfirmed';
+                    } elseif (!$timer) {
+                        $status = '';
+                    } else {
+                        $status = $this->StartAreaWrite($device, $local);
+                        $device = $this->ReadDeviceZoneState();
+                    }
+                } elseif ($mode === 'areas' && $status === 'direct') {
+                    $status = $local['command'] === 'write_area' ? 'area_saved' : 'areas_loaded';
+                } elseif ($local['command'] === 'read_direct' && $status === 'direct') {
+                    $status = $this->PrepareNativeZoneBackup($device, !empty($local['areas']));
                 } elseif ($status === 'reported' && \in_array($local['command'], ['write', 'remove'], true)) {
                     $this->SaveZoneLabel($device['identity'], $local['zone_id'], $local['command'] === 'remove' ? '' : $local['label']);
                 }
@@ -288,7 +360,7 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
             $this->SetTimerInterval(self::TIMER, 0);
         }
         if ($publish) {
-            $this->PublishEditorState($device, $comparison !== null && $status === 'direct' ? '' : $status);
+            $this->PublishEditorState($device, $comparison !== null && $status === 'direct' ? '' : $status, $mode);
         }
         if ($comparison !== null) {
             $reply = $status === 'direct' ? $this->FinishNativeZoneComparison($device, $comparison) : ['status' => $status];
@@ -311,6 +383,9 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
         if ($status === 'backup_ready') {
             $preview = json_decode($this->GetBuffer('NativeBackupPreview'), true, flags: JSON_THROW_ON_ERROR);
             $state['backup'] = ['token' => $preview['token'], 'zones' => $preview['data']['zones']];
+            if (isset($preview['data']['areas'])) {
+                $state['backup'] += ['version' => 2, 'areas' => $preview['data']['areas']];
+            }
         }
         $state['statusMode'] = $statusMode;
         if ($softwareRemoval !== null) {
@@ -334,22 +409,25 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
         $savedPlacement = ($placement['device'] ?? null) === $identity && ($placement['media'] ?? null) === $media
             ? $placement['value'] : null;
         $state = [
-            'device'      => $scope !== '' ? IPS_GetName($id) : '',
-            'devicePath'  => $parent > 0 ? IPS_GetLocation($parent) : '',
-            'deviceID'    => $scope !== '' ? $id : 0,
-            'scope'       => $scope,
-            'zones'       => $device['zones'] ?? null,
-            'revision'    => $device['revision'] ?? null,
-            'native'      => $device['native'] ?? false,
-            'software'    => $device['software'] ?? null,
-            'pending'     => ($device['pending'] ?? null) !== null || $this->GetBuffer('NativeRestore') !== '',
-            'status'      => $status,
-            'language'    => str_replace('_', '-', IPS_GetSystemLanguage()),
-            'labels'      => ($labels['device'] ?? null) === $identity ? $labels['values'] : [],
-            'media'       => $media,
-            'mounting'    => $device['mounting'] ?? [],
-            'calibration' => $savedCalibration,
-            'placement'   => $savedPlacement
+            'device'        => $scope !== '' ? IPS_GetName($id) : '',
+            'devicePath'    => $parent > 0 ? IPS_GetLocation($parent) : '',
+            'deviceID'      => $scope !== '' ? $id : 0,
+            'scope'         => $scope,
+            'zones'         => $device['zones'] ?? null,
+            'revision'      => $device['revision'] ?? null,
+            'native'        => $device['native'] ?? false,
+            'areaSupported' => $device['areaSupported'] ?? false,
+            'areas'         => !empty($device['areaSupported']) ? ($device['areas'] ?? null) : null,
+            'areaRevision'  => !empty($device['areaSupported']) ? ($device['areaRevision'] ?? null) : null,
+            'software'      => $device['software'] ?? null,
+            'pending'       => ($device['pending'] ?? null) !== null || $this->GetBuffer('NativeRestore') !== '' || $this->GetBuffer('ZoneCommand') !== '',
+            'status'        => $status,
+            'language'      => str_replace('_', '-', IPS_GetSystemLanguage()),
+            'labels'        => ($labels['device'] ?? null) === $identity ? $labels['values'] : [],
+            'media'         => $media,
+            'mounting'      => $device['mounting'] ?? [],
+            'calibration'   => $savedCalibration,
+            'placement'     => $savedPlacement
         ];
         if ($includeImage) {
             $state['floorPlan'] = $this->ReadFloorPlan($media);

@@ -2,6 +2,38 @@
 
 Stand **21.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
 
+## Arbeitspaket 19 · Bereichsmasken des FP400
+
+**Stand 21.12.2026.** Lokale Umsetzung auf Modul 7.0 Build 2780, mitgelieferte Symcon Extension 6.19 für Zigbee2MQTT 2.x. Die Extension 6.12 für 1.x bleibt unverändert. [Arbeitsplan und offene Abnahme](WORK_PLAN.md).
+
+### 19.1 bis 19.4 · Masken und Schreibschutz
+
+Der [Converter 26.144.0](https://github.com/Koenkk/zigbee-herdsman-converters/blob/v26.144.0/src/lib/lumi.ts#L2968-L3025) ordnet drei unterschiedliche Attribute des Clusters `aqaraFp400Config` dem Endpunkt 1 zu. Jede Maske umfasst 20 Zeilen mit je 16 Zellen. Die erste Zeile liegt am Sensor. Das höchstwertige Bit steht in der Übertragung zuerst. Raster und Koordinatenumrechnung entsprechen den nummerierten Gerätezonen.
+
+| MQTT-Feld | Attribut | Wirkung gesetzter Bits |
+|---|---|---|
+| `entry_exit_mask_hex` | `entryExitRegion` | Schnellere Erfassung beim Betreten und Verlassen |
+| `interference_mask_hex` | `interferenceRegion` | Bewegung ignorieren |
+| `edge_mask_hex` | `monitoringRegion` | Aus der Erkennung ausschließen |
+
+Die [Extension](../libs/IPSymconExtension2.js) fragt bei `areas: true` die drei Attribute einzeln nach der Zonenliste ab und ergänzt wie der Converter fehlende Endbytes eines übermittelten Bytepuffers mit Nullen. Fehlende Attribute, falsche Typen und mehr als 40 Bytes verhindern die erweiterte Antwort. Jede Maske hat nach der Umwandlung genau 80 Hex-Zeichen. Eine vollständig leere Maske ist zulässig. Der bisherige Direktabruf ohne Zusatzfeld bleibt bei einer einzelnen Zonenabfrage.
+
+Die [Geräteinstanz](../Device/Helper/FP400ZoneDevice.php) prüft Gerätezuordnung, Exposes, Transaktion und vollständige Daten. Der Editor vergleicht vor jeder manuellen Übertragung den neu gelesenen Stand aller drei Masken mit dem Entwurf. Nach dem einzelnen Schreibbefehl prüft er beim nächsten Timerlauf über die Extension die erwartete Änderung, die übrigen Masken und die Zonenliste. Ein Empfang auf dem gewöhnlichen Statustopic bestätigt keinen Maskenauftrag. Die Abfragen erfolgen nacheinander. Eine gleichzeitige externe Änderung während des Schreibens kann die Nachprüfung erkennen, aber nicht verhindern. Es gibt keinen automatischen zweiten Schreibversuch.
+
+### 19.5 bis 19.7 · Sicherung, Vergleich und lokale Regression
+
+- Format 1 bleibt Standard. Der Editor importiert und vergleicht alte Dateien ohne Maskenanforderung. Eine Auswahl für eine Bereichsmaske in einem Auftrag zu Format 1 wird abgewiesen. Frühere Modulstände unterstützen nur Format 1.
+- Format 2 enthält zusätzlich genau die drei Masken. Die Reihenfolge der Felder an der Instanzgrenze wird für die interne Revision vereinheitlicht. Die Dateiprüfsumme umfasst alle Masken. Ein Fehler erzeugt keine Teilsicherung. Bei älteren Extensions bleibt eine übereinstimmende, bereits bestätigte Zonenliste gültig.
+- [PHP-Tests](../tests/FP400AreaBackupCases.php) prüfen unter anderem gemischte Aufträge, das Leeren nach Bestätigung, Änderungen an abgewählten Masken, fehlerhafte Importe und mehrere aufeinanderfolgende Übertragungen. [Weitere Tests](../tests/FP400ZoneEditorTest.php) sichern abweichende Exposes, Retain, verspätete Antworten, Konfigurationswechsel und Timeouts ab.
+- Die [Editorprüfungen](../tests/FP400ZoneEditorTest.cjs) verwenden synthetische Daten. Lokale Chromium-Prüfungen in Deutsch und Englisch umfassten Breiten von 320 bis 1366 Pixeln, Scrollen mit Mausrad, Tastaturbedienung, Raum- und Sensoransicht, Überlagerung, Vorschau, Vergleich und Bestätigung beim Leeren. Die Sammelauswahl im Vergleich betrifft nur nummerierte Zonen.
+- Gesamtlauf mit 1.289 PHP-Tests und 15.891 Assertions sowie 104 JavaScript-Tests bestanden. PHP- und JavaScript-Syntax, PHP CS Fixer mit der StylePHP-Konfiguration und JSON-Prüfung bestanden.
+
+### 19.8 · Praxisprüfung vor dem Update
+
+Symcon 10.0, Modul 7.0 Build 2778 und Extension 6.18 auf beiden aktiven Bridges. Die Zuordnung zwischen Editor, Gerät und Bridge wurde geprüft. Alle drei Masken lagen bereits als Textvariablen vor. Pro Maske wurde genau eine reguläre `/get`-Abfrage gesendet. Die Werte blieben bei jeweils 80 Nullen. Auch andere Masken erhielten denselben Aktualisierungszeitpunkt. Der Zeitstempel allein belegt daher keine Einzelantwort des Sensors.
+
+Die Prüfung umfasste weder Sensoränderungen noch eine Installation. Offen sind die native Bedienung, die erweiterte Direktabfrage mit 6.19 sowie Sicherung und Vergleich mit der aktualisierten Installation. Die Schreib- und Wiederherstellungstests liefen ausschließlich mit simuliertem Sensor.
+
 ## Vorprüfung für Arbeitspaket 18
 
 **Teilpakete 18.1 bis 18.4 · 21.12.2026 · Basis 7.0 Build 2776**. Der [Arbeitsplan](WORK_PLAN.md) unterscheidet den installierbaren Entwicklungsstand von offenen Upstream-Vorschlägen. Die folgenden Tests verwenden lokale Symcon- und MQTT-Testinstanzen mit synthetischen Definitionen. Die [ergänzende Praxisprüfung auf Build 2778](#praxisprüfung-der-cache-korrekturen) ist separat dokumentiert.

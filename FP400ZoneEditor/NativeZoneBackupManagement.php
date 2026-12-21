@@ -78,6 +78,7 @@ trait NativeZoneBackupManagement
             $row = ['id' => $id, 'digest' => $readable ? hash('sha256', $bytes) : null, 'valid' => $data !== null];
             if ($data !== null) {
                 $row += [
+                    'version' => $data['version'],
                     'created' => $data['created'],
                     'comment' => $data['comment'],
                     'count'   => \count($data['zones']),
@@ -150,6 +151,8 @@ trait NativeZoneBackupManagement
         ], JSON_THROW_ON_ERROR));
         return ['status' => 'import_ready', 'preview' => [
             'token'   => $token,
+            'version' => $data['version'],
+            'areas'   => $data['areas'] ?? null,
             'created' => $data['created'],
             'comment' => $data['comment'],
             'device'  => $data['device'],

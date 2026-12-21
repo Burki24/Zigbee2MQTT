@@ -103,6 +103,31 @@ test('FP400 direct read rejects incomplete or ambiguous results without publishi
     assert.equal(failed.published[0].payload.native_zones, undefined);
 });
 
+test('extended FP400 read retrieves all three masks separately and preserves excluded bits', async () => {
+    const replies = [{zones: []}, {entryExitRegion: Buffer.from([0x80])},
+        {interferenceRegion: Buffer.alloc(40)}, {monitoringRegion: Buffer.from('00'.repeat(39) + '01', 'hex')}];
+    const h = fp400Harness(() => replies.shift());
+    await h.extension.onMQTTMessage({topic: fp400Request, message: JSON.stringify({transaction: fp400Transaction, areas: true})});
+    assert.deepEqual(h.calls, ['zones', 'entryExitRegion', 'interferenceRegion', 'monitoringRegion']
+        .map(name => ['aqaraFp400Config', [name], {manufacturerCode: 0x115f}]));
+    assert.deepEqual(h.published[0].payload.areas, {
+        entry_exit_mask_hex: '80' + '00'.repeat(39), interference_mask_hex: '00'.repeat(40),
+        edge_mask_hex: '00'.repeat(39) + '01'
+    });
+    assert.equal(h.published[0].options.clientOptions.retain, false);
+});
+
+test('extended FP400 read never returns partial data or assumes missing fields mean empty', async () => {
+    for (const bad of [null, undefined, '00', [], Buffer.alloc(41)]) {
+        const replies = [{zones: []}, {entryExitRegion: Buffer.alloc(40)}, {interferenceRegion: bad}];
+        const h = fp400Harness(() => replies.shift());
+        await h.extension.onMQTTMessage({topic: fp400Request, message: JSON.stringify({transaction: fp400Transaction, areas: true})});
+        assert.equal(h.published[0].payload.error, 'invalid_areas');
+        assert.equal(h.published[0].payload.areas, undefined);
+        assert.equal(h.published[0].payload.native_zones, undefined);
+    }
+});
+
 test('FP400 direct read requires a known FP400, exact route and valid command ID', async () => {
     const h = fp400Harness(() => ({zones: []}), 'FP1E');
     for (const tx of [null, 123, [], 'invalid']) await h.request(tx);
@@ -687,7 +712,7 @@ for (const filename of ['IPSymconExtension.js', 'IPSymconExtension2.js']) {
             topic: 'SymconExtension/lists/response/getDevicesLight',
             payload: {list: [], transaction: 42}
         }]);
-        const expectedVersion = filename === 'IPSymconExtension2.js' ? /Version: 6\.18\r?\n/ : /Version: 6\.12\r?\n/;
+        const expectedVersion = filename === 'IPSymconExtension2.js' ? /Version: 6\.19\r?\n/ : /Version: 6\.12\r?\n/;
         assert.match(fs.readFileSync(path.join(__dirname, '..', 'libs', filename), 'utf8'), expectedVersion);
     });
 }

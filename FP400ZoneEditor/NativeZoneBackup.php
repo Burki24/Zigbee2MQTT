@@ -53,7 +53,7 @@ trait NativeZoneBackup
         // Only the direction in normalized editor coordinates, never plan, position or calibration.
         $points = $editor['placement']['points'] ?? array_slice($editor['calibration']['points'] ?? [], 2);
         $direction = \count($points) === 2 ? [$points[1][0] - $points[0][0], $points[1][1] - $points[0][1]] : null;
-        return [
+        $snapshot = [
             'format'   => 'Zigbee2MQTT.FP400.NativeZones',
             'version'  => 1,
             'created'  => date(DATE_ATOM),
@@ -68,13 +68,25 @@ trait NativeZoneBackup
             ],
             'zones'    => $zones
         ];
+        if (array_key_exists('areas', $result)) {
+            $areas = FP400Zone::NormalizeAreas($result['areas']);
+            if ($areas === null || ($result['areaRevision'] ?? null) !== hash('sha256', json_encode($areas, JSON_THROW_ON_ERROR))) {
+                return 'invalid_areas';
+            }
+            $snapshot['version'] = 2;
+            $snapshot['areas'] = $areas;
+        }
+        return $snapshot;
     }
 
-    private function PrepareNativeZoneBackup(array $device): string
+    private function PrepareNativeZoneBackup(array $device, bool $areas = false): string
     {
         $data = $this->DirectNativeZoneSnapshot($device);
         if (\is_string($data)) {
             return $data;
+        }
+        if ($areas !== isset($data['areas'])) {
+            return 'invalid_areas';
         }
         $this->SetBuffer('NativeBackupPreview', json_encode([
             'scope'    => $device['scope'],

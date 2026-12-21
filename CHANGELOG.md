@@ -11,6 +11,8 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## 7.0 gegenüber dev_V6
 
+- Mit der Symcon Extension 6.19 kannst du im FP400-Zoneneditor Ein- und Ausgänge, Störquellen und ausgeschlossene Randbereiche einzeichnen. Du kannst alle drei Masken mitsichern, grafisch vergleichen und einzeln wiederherstellen. Bisherige Sicherungen bleiben verwendbar und lassen die Bereichsmasken unverändert.
+
 - Der [Konfigurator](Configurator/README.md#3-verwendung-der-instanzen) warnt vor mehrdeutigen MQTT-Namen. Für bestehende Namen wie `Raum/request` sind [Geräteanfragen](Device/README.md#bestätigte-gerätebefehle) nach erfolgreicher Probe möglich. Klassische Befehle und Szenen erfordern aktuelle Meldungen ohne Retain-Flag für `online` und eine stabile Version bis einschließlich 2.14.4. Das Modul verhindert unsichere Ersatzbefehle und lehnt mehrdeutige neue Namen ab. Bestehende Namen bleiben unverändert.
 - Beim Anlegen von Gruppen und beim Umbenennen prüft die Bridge neue MQTT-Namen auf Konflikte mit bekannten Geräten und Gruppen in beiden Richtungen. Der Konfigurator zeigt beide betroffenen Namen an. Geräte und Gruppen mit dem Topic `0` können wieder Meldungen empfangen.
 - Fehlerhafte MQTT-Listen für Geräte oder Gruppen lassen den letzten gültigen Bestand der Bridge unverändert. Eine leere Liste `[]` leert weiterhin den jeweiligen Bestand.

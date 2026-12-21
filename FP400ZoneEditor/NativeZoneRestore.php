@@ -22,7 +22,7 @@ trait NativeZoneRestore
         $this->SetBuffer('NativeRestoreCandidate', '');
         $selected = $request['zones'] ?? null;
         if (($request['confirmed'] ?? null) !== true || !\is_bool($request['labels'] ?? null)
-            || !\is_array($selected) || !array_is_list($selected) || !$selected || \count($selected) > 8
+            || !\is_array($selected) || !array_is_list($selected) || !$selected || \count($selected) > \count($comparison['rows'])
             || ($comparison['foreign'] && ($request['confirmForeign'] ?? null) !== true)
             || ($comparison['mountingChanges'] && ($request['confirmMounting'] ?? null) !== true)) {
             return ['status' => 'restore_expired'];
@@ -31,6 +31,18 @@ trait NativeZoneRestore
         $run['jobs'] = [];
         foreach ($comparison['rows'] as $row) {
             $id = $row['zone_id'];
+            if (\is_string($id)) {
+                // Area masks are independent of the numbered zones and have no labels or enabled flag.
+                $run['expectedAreas'][$id] = $row['current']['mask_hex'];
+                if ($row['changes'] && \in_array($id, $selected, true)) {
+                    $mask = $row['saved']['mask_hex'];
+                    if ($mask === str_repeat('0', 80) && ($request['confirmClearAreas'] ?? null) !== true) {
+                        return ['status' => 'restore_expired'];
+                    }
+                    $run['jobs'][$id] = ['zone' => ['area' => $id, 'mask_hex' => $mask], 'label' => null, 'status' => 'waiting'];
+                }
+                continue;
+            }
             if ($row['current'] !== null) {
                 $run['expected'][$id] = FP400Zone::Normalize($row['current']);
             }
@@ -65,24 +77,30 @@ trait NativeZoneRestore
         return $this->RequestRestoreStep($run, 'preflight');
     }
 
-    private function RequestRestoreStep(array $run, string $phase, ?int $zone = null, ?string $revision = null): array
+    private function RequestRestoreStep(array $run, string $phase, int|string|null $zone = null, ?string $revision = null): array
     {
         $write = $phase === 'writing';
+        $action = 'read_direct';
         $request = ['scope' => $run['scope']];
         if (isset($run['id'])) {
             $request['previousCommand'] = $run['id'];
         }
         if ($write) {
+            $action = \is_string($zone) ? 'write_area' : 'write';
             $request += ['revision' => $revision] + $run['jobs'][$zone]['zone'];
+        } elseif (isset($run['expectedAreas'])) {
+            $request['areas'] = true;
         }
-        $id = Z2M_RequestFP400ZoneCommand($this->ReadPropertyInteger('DeviceID'), $write ? 'write' : 'read_direct', $request);
+        $id = Z2M_RequestFP400ZoneCommand($this->ReadPropertyInteger('DeviceID'), $action, $request);
         if (!preg_match('/\A[0-9a-f]{24}\z/', $id)) {
             if ($write && $id === 'send_failed') {
                 $run['jobs'][$zone]['status'] = 'unverified';
             }
             return $this->FinishNativeRestore($run, $id);
         }
-        if ($write) {
+        if ($action === 'write_area') {
+            $run['expectedAreas'][$zone] = $run['jobs'][$zone]['zone']['mask_hex'];
+        } elseif ($write) {
             $run['expected'][$zone] = $run['jobs'][$zone]['zone'];
             ksort($run['expected']);
         }
@@ -142,7 +160,8 @@ trait NativeZoneRestore
         if ($device['pending'] !== null || ($result['id'] ?? null) !== $run['id']) {
             return $this->FinishNativeRestore($run, 'refresh');
         }
-        $writing = $run['phase'] === 'writing';
+        // The device performs a correlated direct read itself after each area write.
+        $writing = $run['phase'] === 'writing' && \is_int($run['active']);
         if ($result['status'] !== ($writing ? 'reported' : 'direct')) {
             return $this->FinishNativeRestore($run, $result['status']);
         }
@@ -158,6 +177,7 @@ trait NativeZoneRestore
         // The direct snapshot has verified the revision against the normalized device data.
         $expectedRevision = hash('sha256', json_encode(array_values($run['expected']), JSON_THROW_ON_ERROR));
         if ($snapshot['device']['ieee'] !== $run['ieee'] || $snapshot['mounting'] !== $run['mounting']
+            || ($snapshot['areas'] ?? null) !== ($run['expectedAreas'] ?? null)
             || $result['revision'] !== $expectedRevision) {
             return $this->FinishNativeRestore($run, 'refresh');
         }
@@ -209,7 +229,7 @@ trait NativeZoneRestore
         return $stored['device'] === $identity ? $stored['values'] : [];
     }
 
-    private function CompleteRestoreZone(array &$run, int $id): bool
+    private function CompleteRestoreZone(array &$run, int|string $id): bool
     {
         $label = $run['jobs'][$id]['label'];
         if ($label !== null && ($run['labels'][$id] ?? '') !== $label) {

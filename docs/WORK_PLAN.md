@@ -1,4 +1,21 @@
-# Arbeitsplan für Arbeitspaket 18
+# Arbeitsplan für die Arbeitspakete 18 und 19
+
+## 19 · Bereichsmasken des FP400
+
+**Vorgezogen am 21.12.2026 auf Basis von Build 2780.** Die [Bedienung](../FP400ZoneEditor/README.md#bereichsmasken-bearbeiten) und der [Prüfstand](VERIFICATION.md#arbeitspaket-19--bereichsmasken-des-fp400) sind dokumentiert.
+
+| Teilpaket | Stand |
+|---|---|
+| 19.1 | Drei zusätzliche Masken, Rasterrichtung, Rand als ausgeschlossene Fläche und leere Masken mit Converter 26.144.0 abgeglichen. |
+| 19.2 und 19.3 | Auswahl, Bearbeitung, Legende und Überlagerung in der Raumansicht und im Sensorraster umgesetzt. |
+| 19.4 | Erweiterte Direktabfrage mit Extension 6.19, Vorprüfung, einzelner Schreibbefehl und direkte Nachprüfung umgesetzt. |
+| 19.5 und 19.6 | Freiwillige Sicherung im Format 2, Vergleich und selektive Wiederherstellung einschließlich Bestätigung beim Leeren umgesetzt. Format 1 bleibt Standard. |
+| 19.7 | Lokale Regression und zweisprachige Dokumentation abgeschlossen. |
+| 19.8 | Bestandsprüfung und drei reguläre Leseabfragen am Sensor mit Build 2778 und Extension 6.18 durchgeführt. Abnahme der neuen Funktionen nach Installation ausstehend. |
+
+Nach dem Update Modulstand und Extension 6.19 auf der zuständigen Bridge prüfen. Im Editor alle drei Masken direkt lesen, mit dem gemeldeten Stand abgleichen und die neue Sicherung sowie den Vergleich prüfen. Eine vorhandene Sicherung im Format 1 darf keine Masken zum Zurückspielen anbieten. Vor produktiven Schreibtests Ausgangsstand sichern und Ziel, Umfang und Rückstellung abstimmen.
+
+## 18 · Versionsabnahme
 
 **Stand 21.12.2026 · 15:14 Uhr MEZ · `Symcon-9.1_MQTT5` · Modul 7.0 Build 2778 · Extension 6.18**
 

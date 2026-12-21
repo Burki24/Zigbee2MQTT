@@ -42,7 +42,7 @@ trait FP400ZoneDevice
 
     public function RequestFP400ZoneCommand(string $action, array $request): string
     {
-        if (!\in_array($action, ['read', 'read_direct', 'write', 'remove'], true)) {
+        if (!\in_array($action, ['read', 'read_direct', 'write', 'remove', 'write_area'], true)) {
             return 'invalid';
         }
 
@@ -65,7 +65,8 @@ trait FP400ZoneDevice
 
             $zone = null;
             $zoneId = null;
-            if ($action === 'read_direct' && $this->GetConfiguredIEEE() === '') {
+            $extended = $action === 'write_area' || ($action === 'read_direct' && ($request['areas'] ?? false) === true);
+            if (($extended && !$state['areaSupported']) || ($action === 'read_direct' && $this->GetConfiguredIEEE() === '')) {
                 return 'unavailable';
             }
             if ($action === 'write' || $action === 'remove') {
@@ -97,6 +98,29 @@ trait FP400ZoneDevice
                 'zone'     => $zone,
                 'deadline' => microtime(true) + self::FP400_ZONE_TIMEOUT
             ];
+            if ($extended) {
+                $pending['areas'] = true;
+            }
+            if ($action === 'write_area') {
+                $area = $request['area'] ?? null;
+                $mask = $request['mask_hex'] ?? null;
+                if (!\in_array($area, FP400Zone::AREA_KEYS, true) || !\is_string($mask) || !preg_match('/\A[0-9a-f]{80}\z/i', $mask)) {
+                    return 'invalid';
+                }
+                $snapshot = $state['result'];
+                if (!isset($request['previousCommand'], $snapshot['areas']) || $snapshot['status'] !== 'direct'
+                    || $snapshot['revision'] !== $state['revision'] || $snapshot['areas'] !== ($state['areas'] ?? null)) {
+                    return 'refresh';
+                }
+                if ($snapshot['areas'][$area] === strtolower($mask)) {
+                    return 'unchanged';
+                }
+                $pending['area'] = $area;
+                $pending['expected'] = $snapshot['areas'];
+                $pending['expected'][$area] = strtolower($mask);
+                $pending['zoneRevision'] = $snapshot['revision'];
+                $state['areaRevision'] = null;
+            }
             $state['pending'] = $pending;
             $this->SetBuffer(self::FP400_ZONE_BOUNDARY, (string) hrtime(true));
             $this->StoreFP400ZoneState($state);
@@ -109,6 +133,7 @@ trait FP400ZoneDevice
         $context = $this->GetFP400ZoneContext();
         try {
             if (($context['native'] ?? false) && ($context['scope'] ?? '') === ($request['scope'] ?? null)
+                && (empty($operation['areas']) || $context['areaSupported'])
                 && $this->SendFP400ZoneCommand($operation)) {
                 return $operation['id'];
             }
@@ -121,6 +146,9 @@ trait FP400ZoneDevice
             $state = $this->ReadFP400ZoneState();
             if (($state['pending']['id'] ?? null) === $operation['id']) {
                 $state['pending'] = null;
+                if (!empty($operation['areas'])) {
+                    $state['areaRevision'] = null;
+                }
                 if (\in_array($operation['action'], ['write', 'remove'], true)) {
                     $state['revision'] = null;
                 }
@@ -132,32 +160,37 @@ trait FP400ZoneDevice
     }
 
     /**
-     * Requests one fresh zone list if a native write or removal has not been confirmed.
+     * Verify each area write directly. Numbered zones retain their delayed MQTT fallback.
      */
     public function VerifyPendingFP400ZoneCommand(string $scope, string $commandID): bool
     {
-        $read = $this->WithFP400ZoneLock(function () use ($scope, $commandID): bool
+        $read = $this->WithFP400ZoneLock(function () use ($scope, $commandID): bool|string
         {
             $state = $this->ReadFP400ZoneState();
             $pending = $state['pending'] ?? null;
             if (($state['scope'] ?? null) !== $scope || !($state['native'] ?? false)
-                || $pending === null || $pending['id'] !== $commandID || !\in_array($pending['action'], ['write', 'remove'], true)
+                || $pending === null || $pending['id'] !== $commandID || !\in_array($pending['action'], ['write', 'remove', 'write_area'], true)
                 || ($pending['readBackRequested'] ?? false)
-                || $pending['deadline'] - microtime(true) > self::FP400_ZONE_TIMEOUT - self::FP400_ZONE_READ_BACK_DELAY
+                || ($pending['action'] !== 'write_area' && $pending['deadline'] - microtime(true) > self::FP400_ZONE_TIMEOUT - self::FP400_ZONE_READ_BACK_DELAY)
                 || !$this->HasActiveParent()
             ) {
                 return false;
             }
             $state['pending']['readBackRequested'] = true;
             $this->StoreFP400ZoneState($state);
-            return true;
+            return $pending['action'];
         });
-        if ($read !== true) {
+        if (!\is_string($read)) {
             return false;
         }
         $context = $this->GetFP400ZoneContext();
-        return ($context['native'] ?? false) && ($context['scope'] ?? null) === $scope
-            && $this->Command('get', json_encode(self::FP400_ZONE_READ_PAYLOAD, JSON_THROW_ON_ERROR));
+        if (!($context['native'] ?? false) || $context['scope'] !== $scope) {
+            return false;
+        }
+        if ($read === 'write_area') {
+            return $context['areaSupported'] && $this->SendFP400ZoneCommand(['action' => 'read_direct', 'areas' => true, 'id' => $commandID]);
+        }
+        return $this->Command('get', json_encode(self::FP400_ZONE_READ_PAYLOAD, JSON_THROW_ON_ERROR));
     }
 
     /**
@@ -223,7 +256,7 @@ trait FP400ZoneDevice
             }
 
             $pending = $state['pending'];
-            if (($pending['action'] ?? null) === 'read_direct') {
+            if (\in_array($pending['action'] ?? null, ['read_direct', 'write_area'], true)) {
                 return false;
             }
             $previous = $state;
@@ -317,14 +350,15 @@ trait FP400ZoneDevice
             $ieee = $this->GetConfiguredIEEE();
             return $ieee !== '' && $this->SendData(
                 self::SYMCON_EXTENSION_REQUEST . self::FP400_ZONE_QUERY . $ieee,
-                ['transaction' => $operation['id']],
+                ['transaction' => $operation['id']] + (!empty($operation['areas']) ? ['areas' => true] : []),
                 0
             ) === true;
         }
         [$topic, $payload] = match ($operation['action']) {
-            'read'   => ['get', self::FP400_ZONE_READ_PAYLOAD],
-            'write'  => ['set', ['native_zone' => $operation['zone']]],
-            'remove' => ['set', ['native_zone_remove' => $operation['zone_id']]]
+            'read'       => ['get', self::FP400_ZONE_READ_PAYLOAD],
+            'write'      => ['set', ['native_zone' => $operation['zone']]],
+            'remove'     => ['set', ['native_zone_remove' => $operation['zone_id']]],
+            'write_area' => ['set', [$operation['area'] => $operation['expected'][$operation['area']]]]
         };
         return $this->Command($topic, json_encode($payload, JSON_THROW_ON_ERROR));
     }
@@ -335,7 +369,8 @@ trait FP400ZoneDevice
         {
             $state = $this->ReadFP400ZoneState();
             $pending = $state['pending'] ?? null;
-            if (($pending['action'] ?? '') !== 'read_direct' || ($reply['transaction'] ?? null) !== $pending['id']
+            $areaWrite = ($pending['action'] ?? '') === 'write_area' && ($pending['readBackRequested'] ?? false);
+            if ((!$areaWrite && ($pending['action'] ?? '') !== 'read_direct') || ($reply['transaction'] ?? null) !== $pending['id']
                 || ($reply['ieee_address'] ?? null) !== $this->GetConfiguredIEEE()) {
                 return;
             }
@@ -343,20 +378,43 @@ trait FP400ZoneDevice
             $state['pending'] = null;
             $zones = ($reply['status'] ?? '') === 'ok' && !array_key_exists('error', $reply)
                 ? $this->NormalizeFP400Zones($reply['native_zones'] ?? null) : null;
-            if ($zones === null) {
+            $extended = !empty($pending['areas']);
+            $areas = $extended && $state['areaSupported'] && ($reply['areas'] ?? null) instanceof \stdClass
+                ? FP400Zone::NormalizeAreas((array) $reply['areas']) : null;
+            if ($extended) {
+                $state['areaRevision'] = null;
+            }
+            if ($zones === null || ($extended && $areas === null)) {
                 $error = $reply['error'] ?? null;
+                if ($extended && $areas === null && ($zones !== null || $error === 'invalid_areas')) {
+                    $error = 'invalid_areas';
+                }
                 $state['result'] = [
                     'id'     => $pending['id'],
-                    'status' => \in_array($error, ['unavailable', 'read_failed'], true) ? $error : 'invalid_zones'
+                    'status' => \in_array($error, ['unavailable', 'read_failed', 'invalid_areas'], true) ? $error : 'invalid_zones'
                 ];
-                $state['revision'] = null;
+                // Earlier extensions return a normal zone list even when asked for masks.
+                // Keep a matching native confirmation, without issuing a new validity event.
+                if ($zones === null || $zones !== $state['zones']) {
+                    $state['revision'] = null;
+                }
             } else {
                 $this->UpdateFP400ZoneList($state, $zones, null);
                 // Later ordinary MQTT reports may update the display, never the correlated snapshot.
                 $state['result'] = ['id' => $pending['id'], 'status' => 'direct', 'zones' => $zones, 'revision' => $state['revision']];
+                if ($areas !== null) {
+                    $state['areas'] = $areas;
+                    if ($areaWrite && ($areas !== $pending['expected'] || $state['revision'] !== $pending['zoneRevision'])) {
+                        $state['result'] = ['id' => $pending['id'], 'status' => 'area_changed'];
+                    } else {
+                        $state['areaRevision'] = hash('sha256', json_encode($areas, JSON_THROW_ON_ERROR));
+                        $state['result']['areas'] = $areas;
+                        $state['result']['areaRevision'] = $state['areaRevision'];
+                    }
+                }
             }
             $this->SetBuffer(self::FP400_ZONE_BOUNDARY, (string) hrtime(true));
-            $this->StoreFP400ZoneState($state, $zones !== null);
+            $this->StoreFP400ZoneState($state, $zones !== null && (!$extended || $areas !== null));
         });
     }
 
@@ -387,18 +445,26 @@ trait FP400ZoneDevice
         if ($base === '' || $topic === '' || !IPS_InstanceExists($this->InstanceID)) {
             return [];
         }
-        $properties = array_column($this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES), 'access', 'property');
+        $exposes = $this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES);
+        $properties = array_column($exposes, 'access', 'property');
         $native = (($properties['native_zones'] ?? 0) & 4) !== 0
             && (($properties['native_zone'] ?? 0) & 2) !== 0 && (($properties['native_zone_remove'] ?? 0) & 2) !== 0;
         if (!$native && !$this->SupportsFP400SoftwareZones($this->ReadAttributeArray(self::ATTRIBUTE_DEVICE_OPTION_DEFINITIONS))) {
             return [];
         }
+        $areaSupported = $native && $this->GetConfiguredIEEE() !== '';
+        $features = array_column($exposes, null, 'property');
+        foreach (FP400Zone::AREA_KEYS as $key) {
+            $areaSupported = $areaSupported && ($features[$key]['type'] ?? null) === 'text'
+                && \is_int($properties[$key] ?? null) && ($properties[$key] & 6) === 6;
+        }
         $ieee = $this->ReadPropertyString('IEEE') ?: $this->ReadAttributeString('IEEE');
         $identity = hash('sha256', json_encode([$this->InstanceID, $ieee ?: [$base, $topic]], JSON_THROW_ON_ERROR));
         return [
-            'identity' => $identity,
-            'native'   => $native,
-            'scope'    => hash('sha256', json_encode([$identity, IPS_GetInstance($this->InstanceID)['ConnectionID'], $base, $topic], JSON_THROW_ON_ERROR))
+            'identity'      => $identity,
+            'native'        => $native,
+            'areaSupported' => $areaSupported,
+            'scope'         => hash('sha256', json_encode([$identity, IPS_GetInstance($this->InstanceID)['ConnectionID'], $base, $topic], JSON_THROW_ON_ERROR))
         ];
     }
 
@@ -471,6 +537,9 @@ trait FP400ZoneDevice
         $pending = $state['pending'];
         if ($pending !== null && $pending['deadline'] <= microtime(true)) {
             $expired = true;
+            if (!empty($pending['areas'])) {
+                $state['areaRevision'] = null;
+            }
             $state['revision'] = null;
             $state['pending'] = null;
             $state['result'] = ['id' => $pending['id'], 'status' => 'unconfirmed'];

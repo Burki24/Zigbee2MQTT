@@ -31,7 +31,21 @@
     const {columns, rows, encode, decode, cellsBetween, fitRoom, roomTransform, snapDirection, rectangleBetween} = FP400Grid;
     const size = canvas.width / columns;
     const initial = JSON.parse(element('initialState').textContent);
+    const areaDialog = element('areaDialog');
+    const areaLayers = [
+        {key: 'entry_exit_mask_hex', color: '#08785a', mark: '↔', hint: 'People are detected and released faster in marked cells.'},
+        {key: 'interference_mask_hex', color: '#a65209', mark: '●', hint: 'Movement in marked cells is ignored.'},
+        {key: 'edge_mask_hex', color: '#a52953', mark: '×', hint: 'Marked cells are excluded from detection. Mark the outside of the monitored area.'}
+    ];
+    let areaIndex = 0;
+    let areaSyncRequired = false;
     const statusMessages = {
+        read_areas: 'Read the masks before editing.',
+        areas_loaded: 'All three masks were read directly from the sensor.',
+        area_saved: 'Mask saved and verified.',
+        invalid_areas: 'Could not read all masks. Check Symcon Extension 6.19 or later.',
+        area_changed: 'Masks changed. Discard any draft and read the masks again.',
+        area_unconfirmed: 'No confirmation. Discard any draft and read the masks again.',
         busy: 'Another zone command is in progress.',
         checking_references: 'Checking references in Symcon…',
         context_changed: 'The device or floor plan changed. Reopen this view.',
@@ -57,7 +71,14 @@
     let state = initial;
     let zoneMode = !initial.native && initial.software ? 'software' : 'native';
     const softwareMode = () => zoneMode === 'software';
-    const zoneState = () => softwareMode() ? state.software ?? {} : state;
+    const areaMode = () => zoneMode === 'areas';
+    const validMasks = masks => masks && Object.keys(masks).length === areaLayers.length
+        && areaLayers.every(({key}) => typeof masks[key] === 'string' && /^[a-f0-9]{80}$/.test(masks[key]));
+    const validAreaState = data => data.areaSupported && typeof data.areaRevision === 'string' && data.areaRevision.length > 0 && validMasks(data.areas);
+    const areaReady = () => !areaSyncRequired && validAreaState(state);
+    const zoneState = () => softwareMode() ? state.software ?? {} : areaMode()
+        ? {revision: areaReady() ? state.areaRevision : null} : state;
+    const activeMask = () => state.areas?.[areaLayers[areaIndex].key];
     const coordinateFields = ['x_min', 'x_max', 'y_min', 'y_max'];
     const validRectangle = rectangle => rectangle && coordinateFields.every(key => Number.isFinite(rectangle[key]))
         && rectangle.x_min < rectangle.x_max && rectangle.y_min < rectangle.y_max;
@@ -163,7 +184,7 @@
 
     function resetDraft() {
         const zone = zoneByID(selected);
-        cells = decode(zone?.mask_hex);
+        cells = decode(areaMode() ? activeMask() : zone?.mask_hex);
         setRectangle(zone?.rectangle ?? null);
         element('label').value = state.labels[selected] || '';
         element('label').placeholder = defaultZoneLabel(selected);
@@ -176,6 +197,7 @@
 
     function dirty() {
         const zone = zoneByID(selected);
+        if (areaMode()) return encode(cells) !== encode(decode(activeMask()));
         if (softwareMode()) return JSON.stringify(rectangle) !== JSON.stringify(zone?.rectangle ?? null);
         return encode(cells) !== (zone?.mask_hex || '0'.repeat(80))
             || element('enabled').checked !== (zone?.enabled ?? true)
@@ -211,12 +233,32 @@
         element('zoneHeading').textContent = title;
     }
 
+    function renderAreas(editing, edited) {
+        const layer = areaLayers[areaIndex];
+        element('areaHint').textContent = text(layer.hint);
+        element('zoneHeading').textContent = text(fp400AreaLabel(layer.key));
+        element('clearArea').disabled = !editing || !cells.size;
+        element('areaOverlay').disabled = !areaReady();
+        areaLayers.forEach(({key, color, mark}, i) => {
+            const row = element('area' + i);
+            const count = i === areaIndex ? cells.size : decode(state.areas?.[key]).size;
+            row.textContent = text(fp400AreaLabel(key)) + (areaReady() ? ' · ' + text('{count} cells').replace('{count}', count) : '');
+            row.style.setProperty('--area-color', color);
+            row.dataset.mark = mark;
+            row.setAttribute('aria-pressed', String(i === areaIndex));
+            row.disabled = !editing || edited;
+        });
+        if (areaDialog.open && element('write').disabled) areaDialog.close();
+    }
+
     function render() {
         const locked = !state.scope || contextChanged || state.pending || Boolean(waitingFor);
         const software = softwareMode();
-        const needsNativeRead = !software && nativeSyncRequired;
+        const area = areaMode();
+        const needsNativeRead = !software && !area && nativeSyncRequired;
         const revision = needsNativeRead ? null : zoneState().revision ?? null;
-        const editing = !locked && revision !== null && positioning === null && !removal;
+        const staleArea = area && draftRevision !== revision;
+        const editing = !locked && revision !== null && !staleArea && positioning === null && !removal;
         const zone = zoneByID(selected);
         const hasCells = cells.size > 0;
         const enabled = element('enabled');
@@ -228,6 +270,8 @@
         if (contextChanged) message = statusMessages.context_changed;
         else if (!state.scope) message = statusMessages.select_device;
         else if (locked) message = waitingFor === 'PreviewSoftwareZoneRemoval' ? statusMessages.checking_references : statusMessages.waiting;
+        else if (area && staleArea && edited && !areaSyncRequired) message = statusMessages.area_changed;
+        else if (area && revision === null && (!message || state.status === 'areas_loaded')) message = statusMessages.read_areas;
         else if (!message && revision === null) message = statusMessages.read_first;
         else if (!message && state.media && !floorPlan && !floorPlanLoading) message = statusMessages.floor_plan_unavailable;
         else if (!message && software && !hasRoom && positioning === null) message = statusMessages.software_position;
@@ -239,19 +283,25 @@
         element('deviceIdentity').textContent = state.deviceID > 0
             ? text('Instance ID {id}').replace('{id}', state.deviceID) : '';
         element('deviceContext').hidden = !state.devicePath && !(state.deviceID > 0);
+        element('read').textContent = text(area ? 'Read masks' : 'Read zones');
         element('read').disabled = locked || positioning !== null || (edited && !needsNativeRead);
         element('backups').hidden = software || !state.native;
         element('backups').disabled = locked || positioning !== null || removal;
         if (backupDialog.open) renderBackup(locked);
         plan.disabled = positioning !== null ? locked : !editing || (software && !hasRoom);
 
-        renderZones(!editing || edited);
-        element('zoneModeField').hidden = !state.native || !state.software;
+        element('zonePanel').hidden = area;
+        element('areaPanel').hidden = !area;
+        element('areaHint').hidden = !area;
+        if (!area) renderZones(!editing || edited);
+        element('areaOption').disabled = element('areaOption').hidden = !state.areaSupported;
+        element('softwareOption').disabled = element('softwareOption').hidden = !state.software;
+        element('zoneModeField').hidden = !state.native || (!state.software && !state.areaSupported && !area);
         element('zoneMode').value = zoneMode;
         element('zoneMode').disabled = locked || edited || removal || positioning !== null;
-        element('zoneNameField').hidden = software;
+        element('zoneNameField').hidden = software || area;
         element('tool').closest('label').hidden = software;
-        element('zoneEnabledField').hidden = software || !hasCells;
+        element('zoneEnabledField').hidden = software || area || !hasCells;
         element('softwareRectangle').hidden = !software;
         for (const field of coordinateFields) element(field).disabled = !editing;
         const present = zone?.occupancy;
@@ -265,7 +315,10 @@
         element('tool').disabled = !editing;
         element('undo').disabled = !editing || !history.length;
         element('discard').disabled = locked || (!edited && !removal);
-        element('write').disabled = !editing || !edited || (software ? !validRectangle(rectangle) : !hasCells) || draftRevision !== revision;
+        element('write').disabled = !editing || !edited || (software ? !validRectangle(rectangle) : !area && !hasCells) || draftRevision !== revision;
+        element('clearArea').hidden = !area;
+        element('remove').hidden = area;
+        if (area) renderAreas(editing, edited);
         element('write').textContent = text(software ? 'Save in Zigbee2MQTT' : 'Send to sensor');
         element('remove').disabled = locked || positioning !== null || edited || revision === null || !zone;
         element('remove').textContent = text(removal ? 'Confirm removal' : 'Remove zone');
@@ -373,7 +426,7 @@
                 ctx.fillRect(0, 0, canvas.width, canvas.height);
             }
             drawGrid(ink, scene === null, activeCells);
-            if (positioning === null && activeCells.size) captionPoint = zoneCaptionPoint(activeCells, scene?.room);
+            if (positioning === null && activeCells.size && !areaMode()) captionPoint = zoneCaptionPoint(activeCells, scene?.room);
             ctx.restore();
         }
         if (scene) drawRoomMarkers(scene);
@@ -427,10 +480,14 @@
         ctx.stroke();
         ctx.globalAlpha = 1;
 
-        for (const zone of state.zones ?? []) {
-            if (zone.zone_id !== selected) drawZone(decode(zone.mask_hex), '#8572bd', zone.enabled, false);
+        if (areaMode()) {
+            drawAreaLayers(activeCells);
+        } else {
+            for (const zone of state.zones ?? []) {
+                if (zone.zone_id !== selected) drawZone(decode(zone.mask_hex), '#8572bd', zone.enabled, false);
+            }
+            drawZone(activeCells, '#147fc0', element('enabled').checked, true);
         }
-        drawZone(activeCells, '#147fc0', element('enabled').checked, true);
         if (keyboardCell && plan === document.activeElement) {
             ctx.strokeStyle = ink;
             ctx.lineWidth = 3;
@@ -442,6 +499,32 @@
             ctx.arc(canvas.width / 2, canvas.height - 4, 6, 0, 2 * Math.PI);
             ctx.fill();
         }
+    }
+
+    function drawAreaLayers(activeCells) {
+        // Keep each symbol in its own part of a cell so overlapping masks remain distinguishable.
+        const overlay = element('areaOverlay').checked && areaReady();
+        const masks = areaLayers.map(({key}, i) => i === areaIndex ? activeCells : overlay ? decode(state.areas[key]) : new Set());
+        areaLayers.forEach(({color}, i) => {
+            if (i !== areaIndex) drawZone(masks[i], color, true, false);
+        });
+        drawZone(activeCells, areaLayers[areaIndex].color, true, true);
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = 'bold ' + (overlay ? 0.46 : 0.63) * size + 'px sans-serif';
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#fff';
+        areaLayers.forEach(({color, mark}, i) => {
+            ctx.fillStyle = color;
+            for (const cell of masks[i]) {
+                const x = (cell % columns + (overlay ? [0.3, 0.72, 0.5][i] : 0.5)) * size;
+                const y = (Math.floor(cell / columns) + (overlay ? [0.3, 0.3, 0.73][i] : 0.5)) * size;
+                ctx.strokeText(mark, x, y);
+                ctx.fillText(mark, x, y);
+            }
+        });
+        ctx.restore();
     }
 
     function drawRoomMarkers({room, placement}) {
@@ -794,11 +877,15 @@
         element('backupStatus').hidden = managing && !creating;
         const empty = backup?.zones.length === 0;
         const message = dirty() && !backup ? 'draft' : backupStatus;
-        element('backupStatus').textContent = text(backupMessages[message] || statusMessages[message] || backupMessages.read_failed);
+        const extendedReadFailure = message === 'read_failed' && element('backupAreas').checked;
+        element('backupStatus').textContent = text(extendedReadFailure ? statusMessages.invalid_areas
+            : backupMessages[message] || statusMessages[message] || backupMessages.read_failed);
         element('backupPreview').hidden = !backup;
         element('confirmEmptyField').hidden = !empty;
         element('confirmEmpty').disabled = locked;
         element('backupComment').disabled = locked;
+        element('backupAreasField').hidden = !state.areaSupported || creating || managing;
+        element('backupAreas').disabled = locked || dirty() || backupFiles.busy();
         element('startBackup').hidden = creating || managing;
         element('startBackup').disabled = locked || dirty() || creating || managing || backupFiles.busy();
         element('saveBackup').hidden = !backup;
@@ -809,9 +896,13 @@
         if (!backupDialog.open) return;
         backupStatus = data.status;
         if (action === 'PreviewNativeZoneBackup' && data.status === 'backup_ready' && data.backup) {
+            if (element('backupAreas').checked && (data.backup.version !== 2 || !validMasks(data.backup.areas))) {
+                backupStatus = 'invalid_areas';
+                return;
+            }
             backup = data.backup;
             if (!backup.zones.length) backupStatus = 'backup_empty';
-            element('backupZones').replaceChildren(...backup.zones.map(zoneSummary));
+            element('backupZones').replaceChildren(...backupFiles.summaryItems(backup));
         } else if (!['invalid_comment', 'backup_empty', 'backup_failed'].includes(data.status)) {
             backup = null;
             if (data.status === 'backup_saved') backupFiles.refresh();
@@ -822,6 +913,7 @@
     element('backups').addEventListener('click', () => {
         backup = null;
         backupStatus = 'start';
+        element('backupAreas').checked = false;
         element('backupDevice').textContent = [state.device, 'Aqara FP400'].filter(Boolean).join(' · ');
         backupDialog.showModal();
         backupFiles.open();
@@ -832,7 +924,7 @@
         element('confirmEmpty').checked = false;
         element('backupComment').value = '';
         backupStatus = 'reading';
-        send('PreviewNativeZoneBackup', {});
+        send('PreviewNativeZoneBackup', state.areaSupported && element('backupAreas').checked ? {areas: true} : {});
     });
     element('confirmEmpty').addEventListener('change', render);
     element('saveBackup').addEventListener('click', () => {
@@ -849,7 +941,12 @@
             backup = null;
             backupStatus = 'save_unknown';
         }
-        if (['ReadNativeZones', 'WriteNativeZone', 'RemoveNativeZone', 'GetZoneEditorState', 'PreviewNativeZoneBackup'].includes(action)) {
+        if (action === 'ReadAreas' || action === 'WriteArea') {
+            areaSyncRequired = true;
+            state.pending = false;
+            state.status = 'area_unconfirmed';
+            state.statusMode = 'areas';
+        } else if (['ReadNativeZones', 'WriteNativeZone', 'RemoveNativeZone', 'GetZoneEditorState', 'PreviewNativeZoneBackup'].includes(action)) {
             nativeSyncRequired = true;
             state.pending = false;
             state.status = 'unconfirmed';
@@ -868,7 +965,7 @@
     function waitForResponse(action) {
         waitingFor = action;
         window.clearTimeout(responseTimer);
-        responseTimer = window.setTimeout(() => handleResponseTimeout(action), 20000);
+        responseTimer = window.setTimeout(() => handleResponseTimeout(action), action === 'WriteArea' ? 40000 : 20000);
     }
 
     function send(action, value) {
@@ -932,6 +1029,7 @@
             contextChanged = true;
             if (backupDialog.open) backupDialog.close();
             if (removalDialog.open) removalDialog.close();
+            if (areaDialog.open) areaDialog.close();
             render();
             return;
         }
@@ -957,7 +1055,12 @@
             }
             return;
         }
-        if (nativeSyncRequired && data.pending && !waitingFor) return;
+        if ((areaMode() ? areaSyncRequired : nativeSyncRequired) && data.pending && !waitingFor) return;
+        // A regular zone update cannot complete an area command or overwrite its draft.
+        const areaRequest = waitingFor === 'WriteArea' || waitingFor === 'ReadAreas';
+        if (areaRequest && data.statusMode !== 'areas' && !['busy', 'invalid', 'unavailable'].includes(data.status)) return;
+        const areaSuccess = waitingFor === 'ReadAreas' ? data.status === 'areas_loaded' : ['area_saved', 'unchanged'].includes(data.status);
+        if (areaRequest && !areaSuccess && ['areas_loaded', 'area_saved', 'unchanged'].includes(data.status)) return;
 
         const hadDraft = dirty();
         const response = waitingFor;
@@ -977,13 +1080,22 @@
             waitingFor = '';
             window.clearTimeout(responseTimer);
         }
+        if (areaRequest && !data.pending && data.status) {
+            if (areaSuccess && !validAreaState(data)) data.status = 'invalid_areas';
+            else if (areaSuccess && response === 'WriteArea' && data.areas[areaLayers[areaIndex].key] !== encode(cells)) data.status = 'area_changed';
+            areaSyncRequired = !areaSuccess || ['invalid_areas', 'area_changed'].includes(data.status);
+            if (data.status === 'unconfirmed') data.status = 'area_unconfirmed';
+            if (data.status === 'read_failed') data.status = 'invalid_areas';
+        }
         if (!data.pending && !data.statusMode) {
             if (data.status === 'unconfirmed' || data.status === 'refresh') nativeSyncRequired = true;
             else if (reportedNativeState) nativeSyncRequired = false;
         }
         state = data;
         if (softwareMode()) selected = Math.min(selected, (zoneState().zones?.length ?? 0) + 1);
-        if (recoveredByRead && hadDraft && dirty()) {
+        if (areaMode()) {
+            if ((!hadDraft && !gesture) || (areaRequest && !data.pending && !areaSyncRequired && !dirty())) resetDraft();
+        } else if (recoveredByRead && hadDraft && dirty()) {
             draftRevision = data.revision;
         } else if ((!hadDraft && !gesture) || (relevant && (!softwareMode() || response)
             && (data.status === 'reported' || data.status === 'unchanged'))) resetDraft();
@@ -995,6 +1107,43 @@
         if (data.status && relevant && (!softwareMode() || response)) removal = false;
         render();
     };
+
+    areaLayers.forEach((layer, i) => {
+        element('area' + i).addEventListener('click', () => {
+            if (i === areaIndex || dirty()) return;
+            areaIndex = i;
+            resetDraft();
+            render();
+        });
+    });
+    element('areaOverlay').addEventListener('change', redraw);
+    element('clearArea').addEventListener('click', () => editCells(new Set()));
+    element('cancelArea').addEventListener('click', () => areaDialog.close());
+    element('confirmClear').addEventListener('change', () => {
+        element('confirmArea').disabled = !cells.size && !element('confirmClear').checked;
+    });
+    element('confirmArea').addEventListener('click', () => {
+        if (!areaDialog.open || !areaMode() || element('write').disabled || (!cells.size && !element('confirmClear').checked)) return;
+        areaDialog.close();
+        send('WriteArea', {area: areaLayers[areaIndex].key, mask_hex: encode(cells),
+            areaRevision: draftRevision, confirmed: true, confirmEmpty: !cells.size});
+    });
+
+    function reviewArea() {
+        const layer = areaLayers[areaIndex];
+        element('areaTitle').textContent = text(fp400AreaLabel(layer.key));
+        element('areaEffect').textContent = text(layer.key === 'edge_mask_hex' && cells.size === columns * rows
+            ? 'The entire grid will be excluded from detection.' : layer.hint);
+        const before = decode(activeMask());
+        const retained = [...before].filter(cell => cells.has(cell)).length;
+        element('areaDetails').textContent = text('Replace this mask on the sensor? Marked cells: {before} → {after}')
+            .replace('{before}', before.size).replace('{after}', cells.size)
+            + ' (+' + (cells.size - retained) + ' / −' + (before.size - retained) + ')';
+        element('confirmClearField').hidden = Boolean(cells.size);
+        element('confirmClear').checked = false;
+        element('confirmArea').disabled = !cells.size;
+        areaDialog.showModal();
+    }
 
     element('label').addEventListener('input', render);
     element('zoneMode').addEventListener('change', () => {
@@ -1024,8 +1173,9 @@
         resetDraft();
         render();
     });
-    element('read').addEventListener('click', () => send(softwareMode() ? 'ReadSoftwareZones' : 'ReadNativeZones', {}));
+    element('read').addEventListener('click', () => send(areaMode() ? 'ReadAreas' : softwareMode() ? 'ReadSoftwareZones' : 'ReadNativeZones', {}));
     element('write').addEventListener('click', () => {
+        if (areaMode()) return reviewArea();
         const target = {revision: draftRevision, zone_id: selected};
         if (softwareMode()) send('WriteSoftwareZone', {...target, rectangle});
         else send('WriteNativeZone', {

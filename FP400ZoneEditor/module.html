@@ -60,6 +60,15 @@
         .zone-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
         .zone-state { font-size: .82em; }
         #zoneDetails { gap: .55rem; }
+        .area-row { display: grid; align-items: center; grid-template-columns: auto minmax(0, 1fr); gap: .55rem;
+            text-align: start; min-height: 44px; overflow-wrap: anywhere; }
+        .area-row[aria-pressed=true] { border-color: var(--editor-accent); background: var(--editor-selection); }
+        .area-row::before { content: attr(data-mark); color: white; background: var(--area-color);
+            width: 1.35rem; line-height: 1.35rem; text-align: center; font-weight: bold; border-radius: .2rem; }
+        #areaHint { grid-column: 1 / -1; line-height: 1.4; margin: 0; }
+        #areaPanel .check input, #backupAreasField input { flex: 0 0 auto; width: auto; }
+        #areaPanel .check, #backupAreasField, #confirmClearField { min-height: 44px; }
+        #areaDialog .actions { margin-top: .75rem; }
         .field input, .field select { width: 100%; }
         #zoneModeField { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
         .software-coordinates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
@@ -169,10 +178,10 @@
         #comparisonLayout { display: grid; gap: 1.2rem; grid-template-columns: minmax(0, 1fr); align-items: start; }
         #comparisonTable { width: 100%; table-layout: fixed; border-collapse: collapse; }
         #comparisonTable th, #comparisonTable td { text-align: start; padding: .4rem; border-bottom: 1px solid var(--line); }
-        #comparisonTable th:first-child { width: 5rem; }
+        #comparisonTable th:first-child { width: 22%; }
         #comparisonTable th:last-child { width: 31%; }
-        #comparisonTable label { display: flex; align-items: center; gap: .45rem; min-height: 44px; }
-        #comparisonTable input { width: 1.15rem; height: 1.15rem; margin: 0; }
+        #comparisonTable label { display: flex; align-items: center; gap: .45rem; min-height: 44px; overflow-wrap: anywhere; }
+        #comparisonTable input { flex: 0 0 auto; width: 1.15rem; height: 1.15rem; margin: 0; }
         #comparisonTable td { white-space: pre-line; }
         #comparisonTable button { text-align: start; width: 100%; }
         #comparisonTable button[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--editor-accent); background: var(--editor-selection); color: CanvasText; }
@@ -258,7 +267,8 @@
                         <span data-label="Zone type"></span>
                         <select id="zoneMode">
                             <option value="native" data-label="Device zones"></option>
-                            <option value="software" data-label="Software zones"></option>
+                            <option id="areaOption" value="areas" data-label="Area masks" hidden></option>
+                            <option id="softwareOption" value="software" data-label="Software zones"></option>
                         </select>
                     </label>
                     <button type="button" id="view" data-label="Room view" hidden></button>
@@ -308,7 +318,14 @@
                     <button type="button" id="savePlacement" data-label="Save sensor position"></button>
                     <button type="button" id="cancelPlacement" data-label="Cancel positioning"></button>
                 </section>
-                <section class="panel" aria-labelledby="zonesHeading">
+                <section id="areaPanel" class="panel field" aria-labelledby="areasHeading" hidden>
+                    <h2 id="areasHeading" data-label="Area masks"></h2>
+                    <button class="area-row" type="button" id="area0"></button>
+                    <button class="area-row" type="button" id="area1"></button>
+                    <button class="area-row" type="button" id="area2"></button>
+                    <label class="check"><input type="checkbox" id="areaOverlay"><span data-label="Show other masks"></span></label>
+                </section>
+                <section id="zonePanel" class="panel" aria-labelledby="zonesHeading">
                     <div class="zone-heading">
                         <h2 id="zonesHeading" data-label="Zones"></h2>
                         <span id="zoneCount"></span>
@@ -317,6 +334,7 @@
                 </section>
                 <section id="zoneDetails" class="panel field" aria-labelledby="zoneHeading">
                     <h2 id="zoneHeading" data-label="Edit zone"></h2>
+                    <p id="areaHint" hidden></p>
                     <label id="zoneNameField" class="field"><span data-label="Name"></span><input id="label" type="text" maxlength="40"></label>
                     <label class="field"><span data-label="Drawing tool"></span><select id="tool">
                         <option value="rectangle" data-label="Rectangle"></option>
@@ -336,11 +354,23 @@
             </aside>
         </div>
         <footer id="zoneActions" class="actions">
+            <button type="button" id="clearArea" data-label="Clear mask" hidden></button>
             <button type="button" id="remove" data-label="Remove zone"></button>
             <button type="button" id="undo" data-label="Undo"></button>
             <button type="button" id="discard" data-label="Discard draft"></button>
             <button type="button" id="write" data-label="Send to sensor"></button>
         </footer>
+        <dialog id="areaDialog" aria-labelledby="areaTitle" aria-describedby="areaDetails areaEffect">
+            <h2 id="areaTitle"></h2>
+            <p id="areaDetails"></p>
+            <p id="areaEffect"></p>
+            <label id="confirmClearField" class="check" hidden><input type="checkbox" id="confirmClear">
+                <span data-label="Clear the entire mask, including cells outside the room view."></span></label>
+            <div class="actions">
+                <button type="button" id="cancelArea" data-label="Cancel" autofocus></button>
+                <button type="button" id="confirmArea" data-label="Send to sensor"></button>
+            </div>
+        </dialog>
         <dialog id="backupDialog" aria-labelledby="backupTitle" aria-describedby="backupStatus">
             <h2 id="backupTitle" data-label="Device zone backups"></h2>
             <p id="backupDevice"></p>
@@ -408,7 +438,9 @@
                     <span data-label="I want to use zones from this other FP400."></span></label>
                 <label id="restoreMountingField" hidden><input type="checkbox" id="restoreMounting">
                     <span data-label="I have checked the different mounting or direction."></span></label>
-                <label><input type="checkbox" id="restoreLabels"><span data-label="Restore zone names"></span></label>
+                <label id="restoreLabelsField"><input type="checkbox" id="restoreLabels"><span data-label="Restore zone names"></span></label>
+                <label id="restoreClearField" hidden><input type="checkbox" id="restoreClearAreas">
+                    <span data-label="I confirm clearing only the masks marked “Clear mask” below."></span></label>
                 <p id="restoreSummary" role="status"></p>
                 <p data-label="No zones will be deleted. If a step fails, the process stops. Previous changes are kept."></p>
                 <div class="actions">
@@ -447,6 +479,8 @@
                     <button type="button" id="confirmImportBackup" data-label="Confirm import"></button>
                 </div>
             </div>
+            <label class="check" id="backupAreasField" hidden><input type="checkbox" id="backupAreas">
+                <span data-label="Include all three area masks"></span></label>
             <div id="backupPreview" hidden>
                 <ul id="backupZones"></ul>
                 <label id="confirmEmptyField" class="check" hidden>

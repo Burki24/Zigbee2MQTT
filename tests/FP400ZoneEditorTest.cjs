@@ -7,16 +7,19 @@ const {runInNewContext} = require('node:vm');
 const source = ['grid.js', 'zoneComparison.js', 'zoneRestore.js', 'backupManager.js', 'editor.js'].map(file =>
     readFileSync(join(__dirname, '../FP400ZoneEditor', file), 'utf8')).join('\n');
 
-function openEditor(software = null) {
+function openEditor(software = null, extraState = {}) {
     const zone = {zone_id: 1, mask_hex: '80' + '00'.repeat(39), enabled: true};
     const state = {
         scope: 'device', media: 0, native: software === null, software, revision: 'r1',
-        pending: false, labels: {}, mounting: {}, zones: [zone]
+        pending: false, labels: {}, mounting: {}, zones: [zone], ...extraState
     };
     const elements = new Map();
     const commands = [];
     let responseTimeout;
+    const symbols = [];
     const canvasContext = new Proxy({
+        clearRect() { symbols.length = 0; },
+        fillText(mark, x, y) { symbols.push([mark, x, y]); },
         getTransform: () => ({transformPoint: point => point}),
         measureText: text => ({width: text.length})
     }, {get: (target, key) => target[key] ?? (() => {})});
@@ -60,11 +63,130 @@ function openEditor(software = null) {
     }
 
     return {
-        element, commands, zone, openBackups,
+        element, commands, zone, openBackups, symbols,
         reply: fields => sandbox.handleMessage({...state, ...fields}),
         expire: () => responseTimeout()
     };
 }
+
+const areaState = {
+    areaSupported: true, areaRevision: 'a1',
+    areas: {entry_exit_mask_hex: '0'.repeat(80), interference_mask_hex: '4' + '0'.repeat(79), edge_mask_hex: '8' + '0'.repeat(79)}
+};
+
+function openAreas(state = areaState) {
+    const editor = openEditor(null, state);
+    const mode = editor.element('zoneMode');
+    assert.equal(editor.element('zoneModeField').hidden, false);
+    mode.value = 'areas';
+    mode.handlers.change();
+    return editor;
+}
+
+test('masks require support and a complete direct read before editing', () => {
+    assert.equal(openEditor().element('zoneModeField').hidden, true);
+    const {element, commands, reply} = openAreas({areaSupported: true});
+    assert.equal(element('plan').disabled, true);
+    assert.equal(element('remove').hidden, true);
+    element('read').click();
+    assert.deepEqual(commands.pop(), ['ReadAreas', {scope: 'device'}]);
+    reply({...areaState, statusMode: 'areas', status: 'areas_loaded', areas: {...areaState.areas, edge_mask_hex: 'abc'}});
+    assert.equal(element('plan').disabled, true);
+    element('read').click();
+    assert.equal(commands.pop()[0], 'ReadAreas');
+    reply({...areaState, statusMode: 'areas', status: 'areas_loaded'});
+    assert.equal(element('plan').disabled, false);
+    assert.equal(element('zoneNameField').hidden, true);
+    assert.equal(element('zoneEnabledField').hidden, true);
+    element('plan').handlers.click({detail: 0});
+    assert.equal(element('zoneMode').disabled, true);
+    assert.equal(element('read').disabled, true);
+    assert.equal(element('area2').disabled, true);
+    element('write').click();
+    assert.equal(commands.length, 0);
+    element('cancelArea').click();
+    assert.equal(element('write').disabled, false);
+    element('write').click();
+    element('confirmArea').click();
+    assert.deepEqual(commands.pop(), ['WriteArea', {scope: 'device', area: 'entry_exit_mask_hex', areaRevision: 'a1',
+        mask_hex: '008' + '0'.repeat(77), confirmed: true, confirmEmpty: false}]);
+});
+
+test('excluded cells require explicit approval to clear and a timeout cannot repeat a write', () => {
+    const {element, commands, expire, reply} = openAreas();
+    element('area2').click();
+    assert.match(element('areaHint').textContent, /excluded/);
+    element('clearArea').click();
+    element('write').click();
+    assert.equal(element('confirmArea').disabled, true);
+    element('confirmClear').checked = true;
+    element('confirmClear').handlers.change();
+    element('confirmArea').click();
+    assert.equal(commands.length, 1);
+    assert.equal(commands[0][1].area, 'edge_mask_hex');
+    assert.equal(commands[0][1].confirmEmpty, true);
+    assert.equal(commands[0][1].mask_hex, '0'.repeat(80));
+    reply({...areaState, status: 'reported'});
+    assert.equal(element('write').disabled, true);
+    expire();
+    assert.equal(element('write').disabled, true);
+    element('discard').click();
+    assert.equal(element('read').disabled, false);
+    assert.equal(element('plan').disabled, true);
+    assert.equal(commands.length, 1);
+});
+
+test('changing a mask while its confirmation is open invalidates the draft', () => {
+    const {element, commands, reply} = openAreas();
+    element('plan').handlers.click({detail: 0});
+    element('write').click();
+    reply({...areaState, areaRevision: 'new', statusMode: 'areas', status: 'areas_loaded'});
+    assert.equal(element('areaDialog').open, false);
+    assert.equal(element('write').disabled, true);
+    assert.equal(commands.length, 0);
+});
+
+test('overlapping masks show distinct symbols without altering the selected mask', () => {
+    const mask = '8' + '0'.repeat(79);
+    const areas = {entry_exit_mask_hex: mask, interference_mask_hex: mask, edge_mask_hex: mask};
+    const {element, symbols, commands} = openAreas({...areaState, areas});
+    assert.deepEqual(symbols.map(item => item[0]), ['↔']);
+    element('areaOverlay').checked = true;
+    element('areaOverlay').handlers.change();
+    assert.deepEqual(symbols.map(item => item[0]), ['↔', '●', '×']);
+    assert.equal(new Set(symbols.map(item => item.slice(1).join(','))).size, 3);
+    element('area1').click();
+    element('clearArea').click();
+    assert.deepEqual(symbols.map(item => item[0]), ['↔', '×']);
+    element('undo').click();
+    assert.equal(element('write').disabled, true);
+    assert.deepEqual(symbols.map(item => item[0]), ['↔', '●', '×']);
+    assert.equal(commands.length, 0);
+});
+
+test('area write waits for its own result, checks the mask and keeps the existing native zone', () => {
+    const {element, reply, commands} = openAreas();
+    element('area1').click();
+    element('plan').handlers.click({detail: 0});
+    element('write').click();
+    element('confirmArea').click();
+    const [action, edit] = commands.pop();
+    assert.equal(action, 'WriteArea');
+    assert.equal(edit.area, 'interference_mask_hex');
+    assert.equal(edit.mask_hex, '408' + '0'.repeat(77));
+    reply({...areaState, statusMode: 'areas', status: 'areas_loaded'});
+    assert.equal(element('discard').disabled, true);
+    reply({...areaState, statusMode: 'areas', status: 'area_saved', areaRevision: 'a2',
+        areas: {...areaState.areas, interference_mask_hex: edit.mask_hex}});
+    assert.equal(element('zoneMode').disabled, false);
+    assert.match(element('status').textContent, /verified/);
+    element('zoneMode').value = 'native';
+    element('zoneMode').handlers.change();
+    assert.equal(element('enabled').checked, true);
+    assert.equal(element('write').disabled, true);
+    assert.equal(element('remove').disabled, false);
+    assert.equal(commands.length, 0);
+});
 
 function reviewRestore(nameOnly = false) {
     const editor = openEditor();
@@ -542,4 +664,166 @@ test('preview of the last software zone shows an empty search without a renumber
     assert.equal(element('softwareRemoval').open, true);
     assert.equal(element('removalMove').hidden, true);
     assert.equal(element('removalSummary').textContent, 'No direct references found.');
+});
+
+test('an extended backup cannot silently fall back to a zone-only snapshot', () => {
+    const {openBackups, element, reply, zone} = openEditor(null, areaState);
+    openBackups();
+    element('backupAreas').checked = true;
+    element('startBackup').click();
+    reply({status: 'backup_ready', backup: {token: 't', zones: [zone]}});
+    assert.equal(element('saveBackup').disabled, true);
+    assert.match(element('backupStatus').textContent, /6\.19/);
+});
+
+test('area backup preview is opt-in and separate from the legacy zone list', () => {
+    const {openBackups, element, commands, reply, zone} = openEditor(null, areaState);
+    openBackups();
+    assert.equal(element('backupAreasField').hidden, false);
+    assert.equal(element('backupAreas').checked, false);
+    element('backupAreas').checked = true;
+    element('startBackup').click();
+    assert.equal(commands[0][0], 'PreviewNativeZoneBackup');
+    assert.equal(commands[0][1].areas, true);
+    reply({status: 'backup_ready', backup: {token: 't', version: 2, zones: [zone], areas: areaState.areas}});
+    const items = element('backupZones').children;
+    assert.equal(items.length, 4);
+    assert.match(items.find(item => item.textContent.startsWith('Excluded boundary')).textContent, /cells/);
+    element('closeBackup').click();
+    openBackups();
+    element('startBackup').click();
+    assert.equal('areas' in commands.at(-1)[1], false);
+});
+
+test('reviewing a fully marked boundary warns that no cells would be monitored', () => {
+    const {openBackups, element, commands, reply} = openEditor(null, areaState);
+    const created = '2026-01-01T10:00:00Z';
+    openBackups([{valid: true, version: 2, id: 'one', digest: 'exact', created, count: 0}]);
+    const radio = element('backupList').children[0].children[0];
+    radio.checked = true;
+    radio.handlers.change();
+    element('compareBackup').click();
+    reply({requestId: commands.pop()[1].requestId, statusMode: 'backups', status: 'comparison_ready', comparison: {
+        token: 'selection', created, checked: created, mountingChanges: [], mountingUnknown: [], rows: [
+            {zone_id: 'edge_mask_hex', saved: {mask_hex: 'f'.repeat(80)}, current: {mask_hex: '0'.repeat(80)}, changes: ['mask']}
+        ]
+    }});
+    const check = element('comparisonRows').children[0].children[0].children[0].children[0];
+    check.checked = true;
+    check.handlers.change();
+    element('reviewRestore').click();
+    assert.match(element('restoreWarning').textContent, /entire grid/);
+    assert.equal(element('restoreWarning').hidden, false);
+});
+
+test('area comparison keeps masks out of bulk selection and confirms clearing separately', () => {
+    const {openBackups, element, commands, reply, zone} = openEditor(null, areaState);
+    const created = '2026-01-01T10:00:00Z';
+    openBackups([{valid: true, version: 2, id: 'one', digest: 'exact', created, count: 1}]);
+    const [radio, caption] = element('backupList').children[0].children;
+    assert.match(caption.textContent, /three area masks/);
+    radio.checked = true;
+    radio.handlers.change();
+    element('compareBackup').click();
+    const empty = {mask_hex: '0'.repeat(80)};
+    const one = {mask_hex: zone.mask_hex};
+    reply({requestId: commands.pop()[1].requestId, statusMode: 'backups', status: 'comparison_ready', comparison: {
+        token: 'selection', created, checked: created, mountingChanges: [], mountingUnknown: [], rows: [
+            {zone_id: 1, saved: zone, current: null, changes: ['missing']},
+            {zone_id: 'edge_mask_hex', saved: empty, current: one, changes: ['mask']},
+            {zone_id: 'entry_exit_mask_hex', saved: one, current: empty, changes: ['mask']},
+            {zone_id: 'interference_mask_hex', saved: empty, current: empty, changes: []}
+        ]
+    }});
+    const rows = element('comparisonRows').children;
+    const checks = rows.map(row => row.children[0].children[0].children[0]);
+    element('selectChanged').click();
+    assert.deepEqual(Array.from(checks, box => box.checked), [true, false, false, false]);
+    assert.equal(checks[3].disabled, true);
+    element('clearComparison').click();
+    rows[1].children[3].children[0].click();
+    assert.equal(element('comparisonGrid').children[319].dataset.cell, 'removed');
+    assert.match(element('comparisonZone').textContent, /Excluded boundary/);
+    assert.doesNotMatch(rows[1].children[1].textContent, /Inactive/);
+    checks[1].checked = true;
+    checks[1].handlers.change();
+    element('reviewRestore').click();
+    assert.equal(element('restoreLabelsField').hidden, true);
+    assert.match(element('restoreSummary').textContent, /Clear mask/);
+    assert.equal(element('confirmRestore').disabled, true);
+    element('restoreClearAreas').checked = true;
+    element('restoreClearAreas').handlers.change();
+    element('confirmRestore').click();
+    const [action, fields] = commands.pop();
+    assert.equal(action, 'RestoreNativeZones');
+    assert.deepEqual(fields.zones, ['edge_mask_hex']);
+    assert.equal(fields.confirmClearAreas, true);
+    assert.equal(fields.labels, false);
+    reply({requestId: fields.requestId, statusMode: 'backups', status: 'restore_finished',
+        phase: 'done', zones: {edge_mask_hex: 'restored'}});
+    assert.match(element('restoreSteps').children[0].textContent, /Excluded boundary/);
+    assert.match(element('restoreResult').textContent, /area masks verified/);
+});
+
+test('import preview shows empty masks and never treats them as missing data', async () => {
+    const {openBackups, element, commands, reply} = openEditor(null, areaState);
+    openBackups();
+    const file = element('backupFile');
+    file.files = [{size: 2, arrayBuffer: async () => Buffer.from('{}')}];
+    await file.handlers.change();
+    reply({statusMode: 'backups', status: 'import_ready', requestId: commands[0][1].requestId,
+        preview: {token: 't', device: {name: 'Old', ieee: 'other'}, zones: [], version: 2, areas: areaState.areas,
+            foreign: true, created: '2026-01-01T10:00:00Z'}});
+    assert.match(element('importSummary').textContent, /three area masks/);
+    assert.equal(element('importZones').children.length, 3);
+    assert.match(element('importZones').children[0].textContent, /Entry and exit · 0 cells/);
+    assert.equal(element('confirmImportBackup').disabled, true);
+    assert.equal(commands.length, 1);
+});
+
+test('mixed restore preserves both ID types and shows moved cells even for equal counts', () => {
+    const {openBackups, element, commands, reply, zone} = openEditor(null, areaState);
+    const created = '2026-01-01T10:00:00Z';
+    openBackups([{valid: true, version: 2, id: 'one', digest: 'exact', created, count: 1}]);
+    const radio = element('backupList').children[0].children[0];
+    radio.checked = true;
+    radio.handlers.change();
+    element('compareBackup').click();
+    reply({requestId: commands.pop()[1].requestId, statusMode: 'backups', status: 'comparison_ready', comparison: {
+        token: 'selection', created, checked: created, mountingChanges: [], mountingUnknown: [], rows: [
+            {zone_id: 1, saved: {...zone, label: 'Desk'}, current: zone, changes: ['label']},
+            {zone_id: 'edge_mask_hex', saved: {mask_hex: '4' + '0'.repeat(79)}, current: {mask_hex: zone.mask_hex}, changes: ['mask']}
+        ]
+    }});
+    const edge = element('comparisonRows').children[1].children[0].children[0].children[0];
+    edge.checked = true;
+    edge.handlers.change();
+    element('selectChanged').click();
+    element('reviewRestore').click();
+    assert.equal(element('restoreClearField').hidden, true);
+    assert.match(element('restoreSummary').textContent, /Names to change · 1/);
+    assert.match(element('restoreSummary').textContent, /Excluded boundary · Mask changed · \+1 \/ −1/);
+    element('confirmRestore').click();
+    const [, fields] = commands.pop();
+    assert.deepEqual(fields.zones, [1, 'edge_mask_hex']);
+    assert.equal('confirmClearAreas' in fields, false);
+    reply({requestId: fields.requestId, statusMode: 'backups', status: 'restore_finished',
+        phase: 'stopped', error: 'area_changed', zones: {1: 'restored', edge_mask_hex: 'unverified'}});
+    assert.equal(element('restoreProgress').value, 1);
+    assert.equal(element('restoreProgress').max, 2);
+    assert.match(element('restoreResult').textContent, /area masks changed/);
+    assert.match(element('restoreSteps').children[1].textContent, /Excluded boundary · Not confirmed/);
+});
+
+test('area comparison timeout names the required extension and does not retry', () => {
+    const {openBackups, element, commands, expire} = openEditor(null, areaState);
+    openBackups([{valid: true, version: 2, id: 'one', digest: 'exact', created: '2026-01-01T10:00:00Z', count: 0}]);
+    const radio = element('backupList').children[0].children[0];
+    radio.checked = true;
+    radio.handlers.change();
+    element('compareBackup').click();
+    expire();
+    assert.match(element('backupFileStatus').textContent, /Extension 6\.19/);
+    assert.equal(commands.length, 1);
+    assert.equal(element('comparison').hidden, true);
 });
