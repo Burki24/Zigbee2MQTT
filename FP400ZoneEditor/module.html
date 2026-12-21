@@ -252,6 +252,7 @@
             #zoneDetails h2, #zoneDetails .check { grid-column: 1 / -1; }
         }
         @container tile (max-width: 25rem) {
+            #viewModeField { grid-template-columns: minmax(0, 1fr); width: 100%; }
             #read[data-overview=true] { max-width: 10rem; white-space: normal; }
         }
         @media (pointer: coarse) {
@@ -280,8 +281,9 @@
                     <label id="viewModeField" class="field" hidden>
                         <span data-label="Views"></span>
                         <select id="viewMode">
-                            <option value="edit" data-label="Edit"></option>
+                            <option value="edit" data-label="Configuration view"></option>
                             <option value="overview" data-label="Zones + areas"></option>
+                            <option id="softwareOverviewOption" value="softwareOverview" data-label="Software zones + areas" hidden></option>
                         </select>
                     </label>
                     <label id="zoneModeField" class="field" hidden>
@@ -340,7 +342,7 @@
                     <button type="button" id="cancelPlacement" data-label="Cancel positioning"></button>
                 </section>
                 <section id="overviewPanel" class="panel field" aria-labelledby="overviewHeading" hidden>
-                    <h2 id="overviewHeading" data-label="Zones + areas"></h2>
+                    <h2 id="overviewHeading"></h2>
                     <p data-label="Show or hide individual layers. This only changes the view."></p>
                     <div class="field" id="overviewSoftware" hidden>
                         <button type="button" id="readSoftware" data-label="Read software zones"></button>
@@ -348,7 +350,7 @@
                     </div>
                     <p id="edgeOverlap" data-label="Hatching shows where visible zones overlap the excluded boundary." hidden></p>
                     <div class="field" id="overviewLayers"></div>
-                    <p id="overviewHint" data-label="Dashed lines indicate inactive zones. Crosses mark excluded cells."></p>
+                    <p id="overviewHint"></p>
                 </section>
                 <section id="areaPanel" class="panel field" aria-labelledby="areasHeading" hidden>
                     <h2 id="areasHeading" data-label="Area masks"></h2>

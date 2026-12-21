@@ -11,7 +11,7 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## 7.0 gegenüber dev_V6
 
-- Die FP400-Gesamtansicht findest du jetzt unter **Ansichten → Zonen + Bereiche**. Dort kannst du auch Softwarezonen einblenden. Schraffuren zeigen, wo Geräte- oder Softwarezonen den ausgeschlossenen Randbereich überlappen.
+- Im FP400-Menü **Ansichten** wählst du zwischen **Konfigurationsansicht**, **Zonen + Bereiche** und **Softwarezonen + Bereiche**. Die letzte Ansicht blendet alle Gerätezonen aus. Schraffuren zeigen, wo Geräte- oder Softwarezonen den ausgeschlossenen Randbereich überlappen.
 
 - Die FP400-Ansicht **Zonen + Bereiche** zeigt Gerätezonen und Bereichsmasken aus einer gemeinsamen Abfrage. Du kannst jede Ebene einzeln ein- und ausblenden.
 

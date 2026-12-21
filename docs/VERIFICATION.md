@@ -48,6 +48,8 @@ Die [Übersicht](../FP400ZoneEditor/README.md#zonen-und-bereiche-gemeinsam-anzei
 
 Lokal trennt **Ansichten** die Bearbeitung von der Übersicht. In der Testkachel mit synthetischen Daten wurden der Wechsel aus der Software- und Maskenbearbeitung, die Schraffur beim Umschalten einer Softwarezone und die Bedienung bei 320 und 980 Pixeln Breite geprüft. Regressionstests sichern die Auswahl des vorherigen Zonentyps, die Sperre bei Entwürfen und laufenden Abfragen sowie die getrennten Leseaufträge ab. Die Prüfung der erweiterten Übersicht in der installierten Kachel bleibt offen.
 
+**Softwarezonen + Bereiche**. Die separate Ansicht verwendet die bestätigten Masken und lässt Gerätezonen bei Legende, Beschriftung und Schraffur aus. Regressionstests prüfen die getrennten Abrufe, eine fehlende Gerätezonenliste und die weiterhin erforderliche gemeinsame Direktantwort in der Gesamtansicht. Die lokale Testkachel mit zwei Softwarezonen und drei Masken wurde bei 320 und 980 Pixeln Breite auf Menüführung, Ebenenauswahl, Bedienung per Tastatur und Mausrad sowie den Wechsel zum Sensorraster und zurück zur Konfigurationsansicht geprüft.
+
 ## Vorprüfung für Arbeitspaket 18
 
 **Teilpakete 18.1 bis 18.4 · 21.12.2026 · Basis 7.0 Build 2776**. Der [Arbeitsplan](WORK_PLAN.md) unterscheidet den installierbaren Entwicklungsstand von offenen Upstream-Vorschlägen. Die folgenden Tests verwenden lokale Symcon- und MQTT-Testinstanzen mit synthetischen Definitionen. Die [ergänzende Praxisprüfung auf Build 2778](#praxisprüfung-der-cache-korrekturen) ist separat dokumentiert.

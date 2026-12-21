@@ -92,11 +92,11 @@ function openAreas(state = areaState) {
     return editor;
 }
 
-function openOverview(data) {
+function openOverview(data, view = 'overview') {
     const editor = openEditor(null, {...areaState, overviewReady: true, ...data});
     const mode = editor.element('viewMode');
     assert.equal(editor.element('viewModeField').hidden, false);
-    mode.value = 'overview';
+    mode.value = view;
     mode.handlers.change();
     return editor;
 }
@@ -105,7 +105,7 @@ test('views separate the overview from editing and preserve the previous zone ty
     const html = readFileSync(join(__dirname, '../FP400ZoneEditor/module.html'), 'utf8');
     const choices = id => html.split('<select id="' + id + '">')[1].split('</select>')[0];
     assert.doesNotMatch(choices('zoneMode'), /overview/);
-    assert.match(choices('viewMode'), /value="edit".*value="overview"/s);
+    assert.match(choices('viewMode'), /value="edit" data-label="Configuration view".*value="overview".*value="softwareOverview"/s);
     const {element, commands} = openAreas({...areaState, overviewReady: true});
     const view = element('viewMode');
     assert.equal(view.value, 'edit');
@@ -153,6 +153,60 @@ test('overview opened from software zones still reads the sensor and returns to 
     assert.equal(commands.length, 0);
     element('read').click();
     assert.deepEqual(commands.pop(), ['ReadSoftwareZones', {scope: 'device'}]);
+});
+
+test('software overview excludes native layers, captions and hatching while keeping all masks', () => {
+    const software = {revision: 's1', zones: [
+        {zone_id: 1, rectangle: {x_min: 375, x_max: 400, y_min: 0, y_max: 75}}
+    ]};
+    const {element, symbols, clips, commands} = openOverview({software, zones: [
+        {zone_id: 1, enabled: true, mask_hex: 'f'.repeat(80)}
+    ]}, 'softwareOverview');
+    assert.equal(element('softwareOverviewOption').hidden, false);
+    assert.equal(element('overviewHeading').textContent, 'Software zones + areas');
+    assert.equal(element('plan').disabled, true);
+    for (const id of ['zoneModeField', 'zoneActions', 'zoneDetails', 'backups', 'position']) {
+        assert.equal(element(id).hidden, true, id);
+    }
+    const layers = element('overviewLayers').children;
+    assert.equal(layers.length, 4);
+    assert.match(layers[0].textContent, /Software zone 1/);
+    assert.deepEqual(symbols.map(([id]) => id).sort(), ['S1', '×', '●'].sort());
+    assert.deepEqual(clips, [[465, 570, 15, 30]]);
+    layers[0].click();
+    assert.equal(element('edgeOverlap').hidden, true);
+    assert.equal(clips.length, 0);
+    const mode = element('viewMode');
+    mode.value = 'overview';
+    mode.handlers.change();
+    assert.equal(element('overviewLayers').children.length, 5);
+    assert.ok(symbols.some(([id]) => id === '1'));
+    assert.equal(element('overviewHeading').textContent, 'Zones + areas');
+    assert.equal(commands.length, 0);
+});
+
+test('software overview needs confirmed masks but no matching native list and reads software separately', () => {
+    assert.equal(openOverview().element('softwareOverviewOption').hidden, true);
+    const software = {zones: null, revision: null};
+    const {element, commands, reply, expire} = openOverview({
+        software, overviewReady: false, zones: null, revision: null, areaRevision: null
+    }, 'softwareOverview');
+    const layers = () => element('overviewLayers').children;
+    assert.equal(layers().length, 0);
+    assert.equal(element('read').textContent, 'Read masks');
+    assert.equal(element('readSoftware').disabled, true);
+    element('read').click();
+    assert.deepEqual(commands.pop(), ['ReadAreas', {scope: 'device'}]);
+    reply({areaRevision: 'a2', status: 'areas_loaded', statusMode: 'areas'});
+    assert.equal(layers().length, 3);
+    element('readSoftware').click();
+    assert.deepEqual(commands.pop(), ['ReadSoftwareZones', {scope: 'device'}]);
+    expire();
+    assert.equal(layers().length, 3);
+    assert.match(element('overviewSoftwareStatus').textContent, /failed/i);
+    element('viewMode').value = 'overview';
+    element('viewMode').handlers.change();
+    assert.equal(layers().length, 0);
 });
 
 test('overview combines numbered zones and area symbols with local layer switches only', () => {

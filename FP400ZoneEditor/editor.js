@@ -42,6 +42,8 @@
     const statusMessages = {
         overview: 'Device zones and masks from the last combined sensor reading. Read-only view.',
         read_overview: 'Read zones and areas together to see the overview.',
+        software_overview: 'Area masks from the last sensor reading. Read-only view.',
+        read_software_overview: 'Read the masks to see the software zone overview.',
         read_areas: 'Read the masks before editing.',
         areas_loaded: 'All three masks were read directly from the sensor.',
         area_saved: 'Mask saved and verified.',
@@ -73,7 +75,10 @@
     let state = initial;
     let zoneMode = !initial.native && initial.software ? 'software' : 'native';
     let viewMode = 'edit';
-    const overviewMode = () => viewMode === 'overview';
+    const softwareOverview = () => viewMode === 'softwareOverview';
+    const overviewMode = () => viewMode === 'overview' || softwareOverview();
+    const overviewTitle = () => softwareOverview() ? 'Software zones + areas' : 'Zones + areas';
+    const overviewDeviceZones = () => softwareOverview() ? [] : state.zones;
     const softwareMode = () => !overviewMode() && zoneMode === 'software';
     const areaMode = () => !overviewMode() && zoneMode === 'areas';
     const overviewColors = ['#155fab', '#643e9c', '#007184', '#904b26', '#574980', '#24537a', '#8e346c', '#31643d'];
@@ -86,8 +91,8 @@
     const areaReady = () => !areaSyncRequired && validAreaState(state);
     const zoneState = () => softwareMode() ? state.software ?? {} : areaMode()
         ? {revision: areaReady() ? state.areaRevision : null} : state;
-    const overviewReady = () => !contextChanged && !nativeSyncRequired && areaReady() && state.overviewReady
-        && Array.isArray(state.zones) && Boolean(state.revision);
+    const overviewReady = () => !contextChanged && areaReady() && (softwareOverview() ? Boolean(state.software)
+        : !nativeSyncRequired && state.overviewReady && Array.isArray(state.zones) && Boolean(state.revision));
     const activeMask = () => state.areas?.[areaLayers[areaIndex].key];
     const coordinateFields = ['x_min', 'x_max', 'y_min', 'y_max'];
     const validRectangle = rectangle => rectangle && coordinateFields.every(key => Number.isFinite(rectangle[key]))
@@ -270,6 +275,9 @@
 
     function renderOverview(locked) {
         const ready = overviewReady();
+        element('overviewHeading').textContent = text(overviewTitle());
+        element('overviewHint').textContent = text(softwareOverview() ? 'Crosses mark excluded cells.'
+            : 'Dashed lines indicate inactive zones. Crosses mark excluded cells.');
         const software = overviewSoftwareZones();
         element('overviewSoftware').hidden = !ready || !state.software;
         element('readSoftware').disabled = locked || !ready || !state.software;
@@ -297,7 +305,7 @@
             layers.push(row);
         }
         if (ready) {
-            for (const {zone_id: id, mask_hex, enabled} of state.zones) {
+            for (const {zone_id: id, mask_hex, enabled} of overviewDeviceZones()) {
                 const name = zoneLabel(id) + (enabled ? '' : ' · ' + text('Inactive'));
                 add(id, String(id), overviewColors[id - 1], name, decode(mask_hex).size);
             }
@@ -334,8 +342,9 @@
         else if (locked) message = waitingFor === 'PreviewSoftwareZoneRemoval' ? statusMessages.checking_references : statusMessages.waiting;
         else if (overview) {
             const failure = state.statusMode === 'areas' && !['areas_loaded', 'area_saved', 'unchanged'].includes(state.status);
-            message = failure && statusMessages[state.status] ? statusMessages[state.status]
-                : overviewReady() ? statusMessages.overview : statusMessages.read_overview;
+            if (failure && statusMessages[state.status]) message = statusMessages[state.status];
+            else if (softwareOverview()) message = overviewReady() ? statusMessages.software_overview : statusMessages.read_software_overview;
+            else message = overviewReady() ? statusMessages.overview : statusMessages.read_overview;
         } else if (area && staleArea && edited && !areaSyncRequired) message = statusMessages.area_changed;
         else if (area && revision === null && (!message || state.status === 'areas_loaded')) message = statusMessages.read_areas;
         else if (!message && revision === null) message = statusMessages.read_first;
@@ -350,7 +359,7 @@
             ? text('Instance ID {id}').replace('{id}', state.deviceID) : '';
         element('deviceContext').hidden = !state.devicePath && !(state.deviceID > 0);
         element('read').dataset.overview = String(overview);
-        element('read').textContent = text(overview ? 'Read zones and areas' : area ? 'Read masks' : 'Read zones');
+        element('read').textContent = text(area || softwareOverview() ? 'Read masks' : overview ? 'Read zones and areas' : 'Read zones');
         element('read').disabled = locked || positioning !== null || (edited && !needsNativeRead);
         element('backups').hidden = overview || software || !state.native;
         element('backups').disabled = overview || locked || positioning !== null || removal;
@@ -360,6 +369,8 @@
         plan.dataset.overview = String(overview);
         const modeLocked = locked || edited || removal || positioning !== null;
         element('viewModeField').hidden = !state.areaSupported && !overview;
+        const softwareOption = element('softwareOverviewOption');
+        softwareOption.hidden = softwareOption.disabled = !state.areaSupported || !state.software;
         element('viewMode').value = viewMode;
         element('viewMode').disabled = modeLocked;
         element('overviewPanel').hidden = !overview;
@@ -409,7 +420,7 @@
         element('mapCaption').textContent = software ? text('Software zones · centimetres from the sensor') : onRoom
             ? text(mountingNames[mode]) + ' · ' + text('Native zone grid · 50 cm per cell')
             : text('FP400 ↑ · 8 m × 10 m · 50 cm per cell');
-        plan.setAttribute('aria-label', text(overview ? 'Zones + areas' : positioning
+        plan.setAttribute('aria-label', text(overview ? overviewTitle() : positioning
             ? 'Position on the room view. Move with the arrow keys and select with Enter.'
             : software ? 'Draw a software zone or enter its coordinates.' : 'Zone grid. Use the arrow keys to select a cell and Enter to toggle it.'));
         if (positioning !== null) renderPositioning(locked);
@@ -628,7 +639,7 @@
         const excluded = masks[areaLayers.findIndex(layer => layer.key === 'edge_mask_hex')];
         const overlaps = [];
         const numbers = [];
-        for (const {zone_id: id, mask_hex, enabled} of state.zones) {
+        for (const {zone_id: id, mask_hex, enabled} of overviewDeviceZones()) {
             if (hiddenLayers.has(id)) continue;
             const zone = decode(mask_hex);
             const color = overviewColors[id - 1];
