@@ -44,7 +44,9 @@ Wähle unter **Zonentyp** die Ansicht **Zonen + Bereiche**. Sie zeigt die nummer
 
 - Wechsle zwischen Raumansicht und Sensorraster. Klicke rechts auf eine Zone oder einen Bereich, um die Ebene aus- oder einzublenden. Ein Häkchen kennzeichnet sichtbare Ebenen. Beim erneuten Öffnen der Übersicht sind alle Ebenen eingeblendet.
 - Die Farben und Nummern gehören zu den Gerätezonen. Inaktive Zonen haben gestrichelte Umrisse. Pfeile zeigen Ein- und Ausgänge, Punkte Störquellen und Kreuze ausgeschlossene Randzellen. Mehrere Symbole in derselben Zelle zeigen eine Überschneidung. Die Zellzahlen beziehen sich auf das vollständige Raster.
-- Die Übersicht dient nur zur Anzeige. Ein- und Ausblenden sendet keine Befehle. Zum Bearbeiten wechsle zu **Gerätezonen** oder **Bereichsmasken**. Die separat in Zigbee2MQTT definierten Softwarezonen haben eine eigene Ansicht.
+- Unterstützt dein Gerät [Softwarezonen](#softwarezonen), zeigt die Übersicht die zuletzt aus Zigbee2MQTT eingelesenen Rechtecke als **S1**, **S2** usw. Mit **Softwarezonen einlesen** aktualisierst du sie separat. Wie im Modus **Softwarezonen** kann Symcon dabei fehlende Variablen für Belegung und Anzahl anlegen. Schlägt das Einlesen fehl, bleiben die Rechtecke bis zum erfolgreichen Abruf ausgeblendet. Gerätezonen und Masken bleiben sichtbar.
+- Schraffuren zeigen, wo sichtbare Geräte- oder Softwarezonen den **ausgeschlossenen Randbereich** überlappen. Bei Softwarezonen zählt die genaue Schnittfläche in Zentimetern. Eine gemeinsame Kante genügt nicht. Blende die Randmaske aus, um die Zonen ohne Schraffur zu sehen.
+- Die Übersicht dient nur zur Anzeige. Ein- und Ausblenden sendet keine Befehle. Die Schraffur verändert weder Zonen noch deren Auswertung. Zum Bearbeiten wechsle zu **Gerätezonen**, **Softwarezonen** oder **Bereichsmasken**.
 
 ## Bereichsmasken bearbeiten
 

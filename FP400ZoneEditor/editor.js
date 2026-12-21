@@ -40,7 +40,7 @@
     let areaIndex = 0;
     let areaSyncRequired = false;
     const statusMessages = {
-        overview: 'Read-only view of the last combined sensor reading.',
+        overview: 'Device zones and masks from the last combined sensor reading. Read-only view.',
         read_overview: 'Read zones and areas together to see the overview.',
         read_areas: 'Read the masks before editing.',
         areas_loaded: 'All three masks were read directly from the sensor.',
@@ -76,7 +76,9 @@
     const areaMode = () => zoneMode === 'areas';
     const overviewMode = () => zoneMode === 'overview';
     const overviewColors = ['#155fab', '#643e9c', '#007184', '#904b26', '#574980', '#24537a', '#8e346c', '#31643d'];
+    const softwareColor = '#006561';
     const hiddenLayers = new Set();
+    let softwareReadFailed = false;
     const validMasks = masks => masks && Object.keys(masks).length === areaLayers.length
         && areaLayers.every(({key}) => typeof masks[key] === 'string' && /^[a-f0-9]{80}$/.test(masks[key]));
     const validAreaState = data => data.areaSupported && typeof data.areaRevision === 'string' && data.areaRevision.length > 0 && validMasks(data.areas);
@@ -259,8 +261,22 @@
         if (areaDialog.open && element('write').disabled) areaDialog.close();
     }
 
-    function renderOverview() {
+    function overviewSoftwareZones() {
+        const data = state.software;
+        if (softwareReadFailed || typeof data?.revision !== 'string' || !data.revision || !Array.isArray(data.zones)) return null;
+        return data.zones.every((zone, i) => zone?.zone_id === i + 1 && validRectangle(zone.rectangle)) ? data.zones : null;
+    }
+
+    function renderOverview(locked) {
         const ready = overviewReady();
+        const software = overviewSoftwareZones();
+        element('overviewSoftware').hidden = !ready || !state.software;
+        element('readSoftware').disabled = locked || !ready || !state.software;
+        const invalid = softwareReadFailed || (!software && (state.software?.zones != null || state.software?.revision != null));
+        element('overviewSoftwareStatus').textContent = text(invalid ? 'Reading software zones failed. Try again.'
+            : !software ? 'Read software zones separately from Zigbee2MQTT.'
+            : software.length ? 'Software zones from the last Zigbee2MQTT reading.' : 'No software zones configured in Zigbee2MQTT.');
+        element('edgeOverlap').hidden = true;
         const layers = [];
         function add(id, mark, color, label, count) {
             const row = document.createElement('button');
@@ -268,7 +284,8 @@
             row.className = 'area-row';
             row.dataset.mark = mark;
             row.style.setProperty('--area-color', color);
-            row.textContent = label + ' · ' + (count === 1 ? text('1 cell') : text('{count} cells').replace('{count}', count));
+            row.textContent = count === undefined ? label
+                : label + ' · ' + (count === 1 ? text('1 cell') : text('{count} cells').replace('{count}', count));
             row.setAttribute('aria-pressed', String(!hiddenLayers.has(id)));
             row.addEventListener('click', () => {
                 if (hiddenLayers.has(id)) hiddenLayers.delete(id);
@@ -282,6 +299,9 @@
             for (const {zone_id: id, mask_hex, enabled} of state.zones) {
                 const name = zoneLabel(id) + (enabled ? '' : ' · ' + text('Inactive'));
                 add(id, String(id), overviewColors[id - 1], name, decode(mask_hex).size);
+            }
+            for (const {zone_id: id} of software ?? []) {
+                add('S' + id, 'S' + id, softwareColor, text('Software zone {id}').replace('{id}', id));
             }
             for (const {key, color, mark} of areaLayers) {
                 add(key, mark, color, text(fp400AreaLabel(key)), decode(state.areas[key]).size);
@@ -339,7 +359,7 @@
         plan.dataset.overview = String(overview);
         element('overviewOption').disabled = element('overviewOption').hidden = !state.areaSupported;
         element('overviewPanel').hidden = !overview;
-        if (overview) renderOverview();
+        if (overview) renderOverview(locked);
         element('zonePanel').hidden = area || overview;
         element('areaPanel').hidden = !area;
         element('areaHint').hidden = !area;
@@ -554,15 +574,67 @@
         }
     }
 
+    function drawOverlapHatching(parts) {
+        element('edgeOverlap').hidden = !parts.length;
+        if (!parts.length) return;
+        // Clip once to the union so overlapping zones do not darken the same area twice.
+        ctx.save();
+        ctx.beginPath();
+        for (const {left, top, right, bottom} of parts) {
+            ctx.rect(left * size, top * size, (right - left) * size, (bottom - top) * size);
+        }
+        ctx.clip();
+        // Keep narrow intersections visible even if they fall between two stripes.
+        ctx.fillStyle = 'rgba(165, 41, 83, 0.25)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.beginPath();
+        for (let x = -canvas.height; x < canvas.width; x += size / 4) {
+            ctx.moveTo(x, canvas.height);
+            ctx.lineTo(x + canvas.height, 0);
+        }
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.strokeStyle = '#a52953';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    function drawSoftwareBox(box) {
+        const {left, right, top, bottom} = box;
+        const bounds = [left * size, top * size, (right - left) * size, (bottom - top) * size];
+        ctx.save();
+        ctx.fillStyle = softwareColor;
+        ctx.globalAlpha = 0.18;
+        ctx.fillRect(...bounds);
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(...bounds);
+        ctx.strokeStyle = softwareColor;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(...bounds);
+        ctx.restore();
+    }
+
     function drawOverview(scene) {
         const masks = areaLayers.map(({key}) => hiddenLayers.has(key) ? new Set() : decode(state.areas[key]));
         const marked = new Set(masks.flatMap(mask => [...mask]));
+        const excluded = masks[areaLayers.findIndex(layer => layer.key === 'edge_mask_hex')];
+        const overlaps = [];
         const numbers = [];
         for (const {zone_id: id, mask_hex, enabled} of state.zones) {
             if (hiddenLayers.has(id)) continue;
             const zone = decode(mask_hex);
             const color = overviewColors[id - 1];
             drawZone(zone, color, enabled, true);
+            for (const cell of zone) {
+                if (!excluded.has(cell)) continue;
+                const left = cell % columns;
+                const top = Math.floor(cell / columns);
+                overlaps.push({left, top, right: left + 1, bottom: top + 1});
+            }
             // Keep the area marks visible. The legend still identifies zones entirely under a mask.
             const free = [...zone].filter(cell => !marked.has(cell));
             const point = zoneCaptionPoint(free, scene?.room);
@@ -571,6 +643,27 @@
                 marked.add(point.cell);
             }
         }
+        for (const zone of overviewSoftwareZones() ?? []) {
+            const id = 'S' + zone.zone_id;
+            if (hiddenLayers.has(id)) continue;
+            const box = FP400Grid.softwareGridBox(zone.rectangle);
+            drawSoftwareBox(box);
+            overlaps.push(...FP400Grid.edgeIntersections(box, excluded));
+            // Prefer a free cell centre. Narrow zones may contain no cell centres at all.
+            const free = [];
+            for (let y = Math.max(0, Math.ceil(box.top - 0.5)); y < rows && y + 0.5 < box.bottom; y++) {
+                for (let x = Math.max(0, Math.ceil(box.left - 0.5)); x < columns && x + 0.5 < box.right; x++) {
+                    const cell = y * columns + x;
+                    if (!marked.has(cell)) free.push(cell);
+                }
+            }
+            const point = zoneCaptionPoint(free, scene?.room) ?? ctx.getTransform().transformPoint({
+                x: (box.left + box.right) * size / 2, y: (box.top + box.bottom) * size / 2
+            });
+            if (point.cell !== undefined) marked.add(point.cell);
+            numbers.push({id, color: softwareColor, point});
+        }
+        drawOverlapHatching(overlaps);
         drawAreaLayers(null, masks);
         // Keep numbers upright when the floor plan rotates the grid.
         ctx.save();
@@ -1042,6 +1135,9 @@
             state.pending = false;
             state.status = 'unconfirmed';
             state.statusMode = 'native';
+        } else if (action === 'ReadSoftwareZones' && overviewMode()) {
+            softwareReadFailed = true;
+            state.pending = false;
         } else if (action === 'PreviewSoftwareZoneRemoval') {
             state.status = 'reference_check_failed';
             state.statusMode = 'software';
@@ -1061,6 +1157,7 @@
 
     function send(action, value) {
         if (typeof requestAction !== 'function') {
+            if (overviewMode() && action === 'ReadSoftwareZones') softwareReadFailed = true;
             backupStatus = 'unavailable';
             state.status = 'unavailable';
             render();
@@ -1147,7 +1244,9 @@
             return;
         }
         if (((areaMode() || overviewMode()) ? areaSyncRequired : nativeSyncRequired) && data.pending && !waitingFor) return;
-        // A regular zone update cannot complete an area command or overwrite its draft.
+        // A regular zone update cannot complete an area command or a separate software read.
+        const overviewSoftwareRequest = overviewMode() && waitingFor === 'ReadSoftwareZones';
+        if (overviewSoftwareRequest && data.statusMode !== 'software' && !['busy', 'invalid', 'unavailable'].includes(data.status)) return;
         const areaRequest = waitingFor === 'WriteArea' || waitingFor === 'ReadAreas';
         if (areaRequest && data.statusMode !== 'areas' && !['busy', 'invalid', 'unavailable'].includes(data.status)) return;
         const areaSuccess = waitingFor === 'ReadAreas' ? data.status === 'areas_loaded' : ['area_saved', 'unchanged'].includes(data.status);
@@ -1158,7 +1257,17 @@
         if (!data.pending && data.status && !data.statusMode && ['PreviewNativeZoneBackup', 'SaveNativeZoneBackup'].includes(response)) {
             receiveBackup(data, response);
         }
-        const relevant = !data.statusMode || data.statusMode === zoneMode || (overviewMode() && data.statusMode === 'areas');
+        const relevant = !data.statusMode || data.statusMode === zoneMode || (overviewMode() && data.statusMode === 'areas')
+            || (overviewSoftwareRequest && data.statusMode === 'software');
+        if (relevant && !data.pending && data.status && response === 'ReadSoftwareZones') {
+            softwareReadFailed = data.status !== 'reported';
+        } else if (data.statusMode === 'software' && ['reported', 'unchanged'].includes(data.status) && response) {
+            softwareReadFailed = false;
+        }
+        // Software zone numbers follow list positions, which can change after a removal.
+        if (overviewMode() && data.software?.revision !== state.software?.revision) {
+            for (const id of hiddenLayers) if (String(id).startsWith('S')) hiddenLayers.delete(id);
+        }
         const reportedNativeState = !data.pending && !data.statusMode && data.status === 'reported' && Boolean(data.revision);
         const recoveredByRead = reportedNativeState && nativeSyncRequired && response === 'ReadNativeZones';
         if (!data.status && !waitingFor && softwareMode()) {
@@ -1267,6 +1376,9 @@
         render();
     });
     element('read').addEventListener('click', () => send(areaMode() || overviewMode() ? 'ReadAreas' : softwareMode() ? 'ReadSoftwareZones' : 'ReadNativeZones', {}));
+    element('readSoftware').addEventListener('click', () => {
+        if (overviewMode() && overviewReady() && state.software && !waitingFor) send('ReadSoftwareZones', {});
+    });
     element('write').addEventListener('click', () => {
         if (areaMode()) return reviewArea();
         const target = {revision: draftRevision, zone_id: selected};

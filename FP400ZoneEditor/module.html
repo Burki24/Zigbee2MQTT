@@ -68,7 +68,12 @@
         #areaHint { grid-column: 1 / -1; line-height: 1.4; margin: 0; }
         #overviewPanel p { margin: 0; line-height: 1.4; overflow-wrap: anywhere; }
         #overviewLayers .area-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+        #overviewLayers .area-row::before { min-width: 1.65rem; width: auto; padding: 0 .1rem; }
         #overviewLayers .area-row::after { content: '✓'; font-weight: bold; }
+        #readSoftware { white-space: normal; overflow-wrap: anywhere; }
+        #edgeOverlap::before { content: ''; display: inline-block; vertical-align: middle;
+            width: 1.5rem; height: 1rem; margin-inline-end: .4rem; border: 1px solid currentColor;
+            background: repeating-linear-gradient(135deg, #fff 0 3px, #a52953 3px 5px); }
         #overviewLayers [aria-pressed=false]::after { visibility: hidden; }
         #overviewLayers [aria-pressed=false]::before { background: transparent; color: currentColor; outline: 1px solid; }
         #plan[data-overview=true] { touch-action: auto; }
@@ -331,6 +336,11 @@
                 <section id="overviewPanel" class="panel field" aria-labelledby="overviewHeading" hidden>
                     <h2 id="overviewHeading" data-label="Zones + areas"></h2>
                     <p data-label="Show or hide individual layers. This only changes the view."></p>
+                    <div class="field" id="overviewSoftware" hidden>
+                        <button type="button" id="readSoftware" data-label="Read software zones"></button>
+                        <p id="overviewSoftwareStatus" role="status"></p>
+                    </div>
+                    <p id="edgeOverlap" data-label="Hatching shows where visible zones overlap the excluded boundary." hidden></p>
                     <div class="field" id="overviewLayers"></div>
                     <p id="overviewHint" data-label="Dashed lines indicate inactive zones. Crosses mark excluded cells."></p>
                 </section>

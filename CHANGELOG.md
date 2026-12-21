@@ -11,6 +11,8 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## 7.0 gegenüber dev_V6
 
+- In **Zonen + Bereiche** kannst du jetzt auch FP400-Softwarezonen einblenden. Schraffuren zeigen, wo Geräte- oder Softwarezonen den ausgeschlossenen Randbereich überlappen.
+
 - Die FP400-Ansicht **Zonen + Bereiche** zeigt Gerätezonen und Bereichsmasken aus einer gemeinsamen Abfrage. Du kannst jede Ebene einzeln ein- und ausblenden.
 
 - Mit der Symcon Extension 6.19 kannst du im FP400-Zoneneditor Ein- und Ausgänge, Störquellen und ausgeschlossene Randbereiche einzeichnen. Du kannst alle drei Masken mitsichern, grafisch vergleichen und einzeln wiederherstellen. Bisherige Sicherungen bleiben verwendbar und lassen die Bereichsmasken unverändert.

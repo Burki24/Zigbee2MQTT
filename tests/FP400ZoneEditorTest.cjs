@@ -17,8 +17,10 @@ function openEditor(software = null, extraState = {}) {
     const commands = [];
     let responseTimeout;
     const symbols = [];
+    const clips = [];
     const canvasContext = new Proxy({
-        clearRect() { symbols.length = 0; },
+        clearRect() { symbols.length = clips.length = 0; },
+        rect(...args) { clips.push(args); },
         fillText(mark, x, y) { symbols.push([mark, x, y]); },
         getTransform: () => ({transformPoint: point => point}),
         measureText: text => ({width: text.length})
@@ -63,7 +65,7 @@ function openEditor(software = null, extraState = {}) {
     }
 
     return {
-        element, commands, zone, openBackups, symbols,
+        element, commands, zone, openBackups, symbols, clips,
         reply: fields => sandbox.handleMessage({...state, ...fields}),
         expire: () => responseTimeout()
     };
@@ -121,6 +123,87 @@ test('overview combines numbered zones and area symbols with local layer switche
     assert.equal(element('plan').disabled, false);
     assert.equal(element('zoneActions').hidden, false);
     assert.equal(element('overviewPanel').hidden, true);
+});
+
+test('overview clips hatching to the visible software rectangle and the excluded part of a cell', () => {
+    const software = {revision: 's1', zones: [
+        {zone_id: 1, rectangle: {x_min: 375, x_max: 400, y_min: 0, y_max: 75}}
+    ]};
+    const {element, symbols, commands, clips} = openOverview({software});
+    const layers = element('overviewLayers').children;
+    assert.equal(layers.length, 5);
+    assert.match(layers[1].textContent, /Software zone 1/);
+    assert.ok(symbols.some(([id]) => id === 'S1'));
+    layers[0].click();
+    assert.deepEqual(clips, [[465, 570, 15, 30]]);
+    assert.equal(element('edgeOverlap').hidden, false);
+    layers[4].click();
+    assert.equal(clips.length, 0);
+    assert.equal(element('edgeOverlap').hidden, true);
+    assert.ok(symbols.some(([id]) => id === 'S1'));
+    layers[4].click();
+    layers[1].click();
+    assert.equal(clips.length, 0);
+    assert.ok(!symbols.some(([id]) => id === 'S1'));
+    layers[0].click();
+    assert.deepEqual(clips, [[450, 570, 30, 30]]);
+    assert.equal(commands.length, 0);
+});
+
+test('software refresh is explicit and failed reads hide old rectangles without blocking native layers', () => {
+    assert.equal(openOverview().element('overviewSoftware').hidden, true);
+    const {element, commands, reply, expire} = openOverview({software: {revision: null, zones: null}});
+    const software = {revision: 's1', zones: [{zone_id: 1, rectangle: {x_min: -20, x_max: 25, y_min: 0, y_max: 50}}]};
+    const rows = () => element('overviewLayers').children;
+    assert.equal(commands.length, 0);
+    assert.equal(rows().length, 4);
+    element('readSoftware').click();
+    assert.deepEqual(commands.pop(), ['ReadSoftwareZones', {scope: 'device'}]);
+    reply({statusMode: 'software', status: 'reported', software});
+    assert.equal(rows().length, 5);
+    element('readSoftware').click();
+    reply({statusMode: 'software', status: 'unconfirmed', software});
+    assert.equal(rows().length, 4);
+    assert.match(element('overviewSoftwareStatus').textContent, /failed/i);
+    assert.equal(element('read').disabled, false);
+    element('readSoftware').click();
+    expire();
+    assert.equal(rows().length, 4);
+    assert.equal(element('readSoftware').disabled, false);
+    element('readSoftware').click();
+    reply({statusMode: 'software', status: 'reported', software: {revision: 's2', zones: []}});
+    assert.equal(rows().length, 4);
+    assert.match(element('overviewSoftwareStatus').textContent, /No software zones/);
+    reply({software: {revision: 's3', zones: [...software.zones, {zone_id: 2, rectangle: {}}]}});
+    assert.match(element('overviewSoftwareStatus').textContent, /failed/i);
+    assert.equal(rows().length, 4);
+});
+
+test('software refresh ignores unrelated updates and resets only reordered software layers', () => {
+    const software = {revision: 's1', zones: [
+        {zone_id: 1, rectangle: {x_min: 0, x_max: 50, y_min: 0, y_max: 50}},
+        {zone_id: 2, rectangle: {x_min: 50, x_max: 100, y_min: 0, y_max: 50}}
+    ]};
+    const {element, symbols, reply, commands} = openOverview({software});
+    const rows = element('overviewLayers').children;
+    rows[0].click();
+    rows[1].click();
+    assert.equal(element('edgeOverlap').hidden, true);
+    element('readSoftware').click();
+    reply({status: 'reported'});
+    reply({statusMode: 'software_poll', software});
+    assert.equal(element('readSoftware').disabled, true);
+    assert.ok(!symbols.some(([id]) => id === 'S1'));
+    reply({statusMode: 'software', status: 'reported', software: {
+        revision: 's2', zones: [{...software.zones[1], zone_id: 1}]
+    }});
+    assert.equal(element('readSoftware').disabled, false);
+    assert.deepEqual(symbols.filter(([id]) => id.startsWith('S')), [['S1', 285, 585]]);
+    assert.equal(element('edgeOverlap').hidden, true);
+    reply({overviewReady: false});
+    assert.equal(element('overviewSoftware').hidden, true);
+    assert.equal(symbols.length, 0);
+    assert.equal(commands.length, 1);
 });
 
 test('overview requires one matching direct snapshot and recovers after a timed-out read', () => {

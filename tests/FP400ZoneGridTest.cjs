@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {encode, decode, compareMasks, cellsBetween, fitRoom, roomTransform, snapDirection, rectangleBetween} = require('../FP400ZoneEditor/grid.js');
+const {encode, decode, compareMasks, cellsBetween, fitRoom, roomTransform, snapDirection, rectangleBetween,
+    softwareGridBox, edgeIntersections} = require('../FP400ZoneEditor/grid.js');
 
 test('comparison maps the sensor corners and colors changes in the direction of a restore', () => {
     const saved = '8001' + '00'.repeat(38);
@@ -16,17 +17,35 @@ test('comparison maps the sensor corners and colors changes in the direction of 
     assert.ok(compareMasks('FF'.repeat(40), 'ff'.repeat(40)).every(cell => cell === 'both'));
 });
 
+test('software overlaps retain partial cells, ignore touching edges and use sensor coordinates', () => {
+    const box = softwareGridBox({x_min: -25, x_max: 50, y_min: 25, y_max: 75});
+    assert.deepEqual(box, {left: 7.5, right: 9, top: 18.5, bottom: 19.5});
+    // Two partial intersections. The adjacent cell on the right only shares a line.
+    assert.deepEqual(edgeIntersections(box, new Set([295, 312, 313])), [
+        {left: 7.5, right: 8, top: 18.5, bottom: 19},
+        {left: 8, right: 9, top: 19, bottom: 19.5}
+    ]);
+    const nearRight = decode('80' + '00'.repeat(39));
+    const corner = softwareGridBox({x_min: 399, x_max: 410, y_min: -1, y_max: 1});
+    assert.deepEqual(edgeIntersections(corner, nearRight), [{left: 15.98, right: 16, top: 19.98, bottom: 20}]);
+    assert.deepEqual(edgeIntersections(softwareGridBox({x_min: -450, x_max: -400, y_min: 1000, y_max: 1100}), new Set([0])), []);
+});
+
 test('software rectangles use centimetres on the rotated sensor axes', () => {
     const room = fitRoom(824, 624, 800, 400);
     const placement = {mode: 'wall', points: [[0.25, 0.75], [0.5, 0.75]],
         scale: {points: [[0.1, 0.1], [0.1, 0.6]], distance: 4}};
-    const {toSensor, fromSensor} = roomTransform(placement, room, 30);
+    const {toSensor, fromSensor, toGrid} = roomTransform(placement, room, 30);
     const nearLeft = toSensor(262, 362);
     const farRight = toSensor(312, 437);
     assert.deepEqual(nearLeft.map(Math.round), [-100, 100]);
     assert.deepEqual(farRight.map(Math.round), [50, 200]);
     assert.deepEqual(fromSensor(50, 200).map(Math.round), [312, 437]);
-    assert.deepEqual(rectangleBetween(farRight, nearLeft), {x_min: -100, x_max: 50, y_min: 100, y_max: 200});
+    const rectangle = rectangleBetween(farRight, nearLeft);
+    assert.deepEqual(rectangle, {x_min: -100, x_max: 50, y_min: 100, y_max: 200});
+    const box = softwareGridBox(rectangle);
+    assert.deepEqual(toGrid(262, 362).map(Math.round), [box.left * 30, box.bottom * 30]);
+    assert.deepEqual(toGrid(312, 437).map(Math.round), [box.right * 30, box.top * 30]);
 });
 
 test('mask coordinates follow the sensor frame in both axes', () => {

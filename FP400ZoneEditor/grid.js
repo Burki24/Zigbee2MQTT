@@ -150,7 +150,32 @@ const FP400Grid = (() => {
         return {x_min: x[0], x_max: x[1], y_min: y[0], y_max: y[1]};
     }
 
-    return {columns, rows, encode, decode, compareMasks, cellsBetween, fitRoom, roomTransform, snapDirection, rectangleBetween};
+    // The sensor sits at the bottom centre. Keep fractional cells for the room and grid views.
+    function softwareGridBox({x_min, x_max, y_min, y_max}) {
+        const width = columns * 50;
+        const height = rows * 50;
+        return {
+            left: (width / 2 + x_min) / 50, right: (width / 2 + x_max) / 50,
+            top: (height - y_max) / 50, bottom: (height - y_min) / 50
+        };
+    }
+
+    function edgeIntersections(box, excluded) {
+        const parts = [];
+        for (const cell of excluded) {
+            const x = cell % columns;
+            const y = Math.floor(cell / columns);
+            const left = Math.max(box.left, x);
+            const right = Math.min(box.right, x + 1);
+            const top = Math.max(box.top, y);
+            const bottom = Math.min(box.bottom, y + 1);
+            if (left < right && top < bottom) parts.push({left, right, top, bottom});
+        }
+        return parts;
+    }
+
+    return {columns, rows, encode, decode, compareMasks, cellsBetween, fitRoom, roomTransform, snapDirection,
+        rectangleBetween, softwareGridBox, edgeIntersections};
 })();
 
 if (typeof module !== 'undefined' && module.exports) {
