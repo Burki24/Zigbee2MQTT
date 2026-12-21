@@ -18,8 +18,16 @@ function openEditor(software = null, extraState = {}) {
     let responseTimeout;
     const symbols = [];
     const clips = [];
+    const stripes = [];
+    let startY, direction;
     const canvasContext = new Proxy({
-        clearRect() { symbols.length = clips.length = 0; },
+        clearRect() { symbols.length = clips.length = stripes.length = 0; },
+        beginPath() { direction = null; },
+        moveTo(x, y) { startY = y; },
+        lineTo(x, y) { direction = Math.sign(y - startY); },
+        stroke() {
+            if (this.lineWidth === 1.5 && direction) stripes.push([this.strokeStyle, direction]);
+        },
         rect(...args) { clips.push(args); },
         fillText(mark, x, y) { symbols.push([mark, x, y]); },
         getTransform: () => ({transformPoint: point => point}),
@@ -72,7 +80,7 @@ function openEditor(software = null, extraState = {}) {
     }
 
     return {
-        element, commands, zone, openBackups, symbols, clips,
+        element, commands, zone, openBackups, symbols, clips, stripes,
         reply: fields => sandbox.handleMessage({...state, ...fields}),
         expire: () => responseTimeout()
     };
@@ -266,6 +274,61 @@ test('overview clips hatching to the visible software rectangle and the excluded
     assert.equal(commands.length, 0);
 });
 
+test('overlapping interference and boundary cells use independent colours and opposite stripes', () => {
+    const mask = areaState.areas.edge_mask_hex;
+    const areas = {entry_exit_mask_hex: mask, interference_mask_hex: mask, edge_mask_hex: mask};
+    const {element, stripes, clips, symbols, commands} = openOverview({areas});
+    const [zone, entry, interference, edge] = element('overviewLayers').children;
+    assert.equal(element('edgeOverlap').hidden, false);
+    assert.equal(element('interferenceOverlap').hidden, false);
+    assert.deepEqual(symbols.map(([id]) => id), ['↔', '●', '×']);
+    assert.deepEqual(clips, [[450, 570, 30, 30], [450, 570, 30, 30]]);
+    const [red, orange] = [...stripes].sort((a, b) => a[1] - b[1]);
+    assert.deepEqual(red, ['#a52953', -1]);
+    assert.deepEqual(orange, ['#d56400', 1]);
+    edge.click();
+    assert.deepEqual(stripes, [orange]);
+    assert.equal(element('edgeOverlap').hidden, true);
+    interference.click();
+    assert.equal(stripes.length, 0);
+    assert.equal(element('interferenceOverlap').hidden, true);
+    assert.deepEqual(symbols.map(([id]) => id), ['↔']);
+    entry.click();
+    edge.click();
+    assert.deepEqual(stripes, [red]);
+    interference.click();
+    zone.click();
+    assert.equal(clips.length, 0);
+    assert.equal(element('interferenceOverlap').hidden, true);
+    assert.equal(element('edgeOverlap').hidden, true);
+    assert.equal(commands.length, 0);
+});
+
+for (const view of ['overview', 'softwareOverview']) {
+    test(view + ' clips interference to partial software cells and clears stale highlights', () => {
+        const software = {revision: 's1', zones: [
+            {zone_id: 1, rectangle: {x_min: 325, x_max: 350, y_min: 25, y_max: 75}}
+        ]};
+        const {element, clips, commands, reply} = openOverview({software, zones: []}, view);
+        const [zone, , interference] = element('overviewLayers').children;
+        // The rectangle touches the excluded cell at x = 350 cm but only covers the interference cell.
+        assert.deepEqual(clips, [[435, 570, 15, 15]]);
+        assert.equal(element('edgeOverlap').hidden, true);
+        assert.equal(element('interferenceOverlap').hidden, false);
+        interference.click();
+        assert.equal(clips.length, 0);
+        interference.click();
+        zone.click();
+        assert.equal(element('interferenceOverlap').hidden, true);
+        zone.click();
+        assert.equal(element('interferenceOverlap').hidden, false);
+        reply({areaRevision: null});
+        assert.equal(element('interferenceOverlap').hidden, true);
+        assert.equal(clips.length, 0);
+        assert.equal(commands.length, 0);
+    });
+}
+
 test('software refresh is explicit and failed reads hide old rectangles without blocking native layers', () => {
     assert.equal(openOverview().element('overviewSoftware').hidden, true);
     const {element, commands, reply, expire} = openOverview({software: {revision: null, zones: null}});
@@ -409,12 +472,13 @@ test('changing a mask while its confirmation is open invalidates the draft', () 
 test('overlapping masks show distinct symbols without altering the selected mask', () => {
     const mask = '8' + '0'.repeat(79);
     const areas = {entry_exit_mask_hex: mask, interference_mask_hex: mask, edge_mask_hex: mask};
-    const {element, symbols, commands} = openAreas({...areaState, areas});
+    const {element, symbols, commands, clips} = openAreas({...areaState, areas});
     assert.deepEqual(symbols.map(item => item[0]), ['↔']);
     element('areaOverlay').checked = true;
     element('areaOverlay').handlers.change();
     assert.deepEqual(symbols.map(item => item[0]), ['↔', '●', '×']);
     assert.equal(new Set(symbols.map(item => item.slice(1).join(','))).size, 3);
+    assert.equal(clips.length, 0);
     element('area1').click();
     element('clearArea').click();
     assert.deepEqual(symbols.map(item => item[0]), ['↔', '×']);

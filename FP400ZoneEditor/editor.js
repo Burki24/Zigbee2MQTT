@@ -37,6 +37,10 @@
         {key: 'interference_mask_hex', color: '#a65209', mark: '●', hint: 'Movement in marked cells is ignored.'},
         {key: 'edge_mask_hex', color: '#a52953', mark: '×', hint: 'Marked cells are excluded from detection. Mark the outside of the monitored area.'}
     ];
+    const overlapStyles = [
+        {key: 'edge_mask_hex', legend: 'edgeOverlap', color: '#a52953', descending: false},
+        {key: 'interference_mask_hex', legend: 'interferenceOverlap', color: '#d56400', descending: true}
+    ];
     let areaIndex = 0;
     let areaSyncRequired = false;
     const statusMessages = {
@@ -285,7 +289,7 @@
         element('overviewSoftwareStatus').textContent = text(invalid ? 'Reading software zones failed. Try again.'
             : !software ? 'Read software zones separately from Zigbee2MQTT.'
             : software.length ? 'Software zones from the last Zigbee2MQTT reading.' : 'No software zones configured in Zigbee2MQTT.');
-        element('edgeOverlap').hidden = true;
+        for (const {legend} of overlapStyles) element(legend).hidden = true;
         const layers = [];
         function add(id, mark, color, label, count) {
             const row = document.createElement('button');
@@ -589,8 +593,8 @@
         }
     }
 
-    function drawOverlapHatching(parts) {
-        element('edgeOverlap').hidden = !parts.length;
+    function drawOverlapHatching({legend, color, descending, parts}) {
+        element(legend).hidden = !parts.length;
         if (!parts.length) return;
         // Clip once to the union so overlapping zones do not darken the same area twice.
         ctx.save();
@@ -600,17 +604,17 @@
         }
         ctx.clip();
         // Keep narrow intersections visible even if they fall between two stripes.
-        ctx.fillStyle = 'rgba(165, 41, 83, 0.25)';
+        ctx.fillStyle = color + '40';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.beginPath();
         for (let x = -canvas.height; x < canvas.width; x += size / 4) {
-            ctx.moveTo(x, canvas.height);
-            ctx.lineTo(x + canvas.height, 0);
+            ctx.moveTo(x, descending ? 0 : canvas.height);
+            ctx.lineTo(x + canvas.height, descending ? canvas.height : 0);
         }
         ctx.strokeStyle = '#fff';
         ctx.lineWidth = 3;
         ctx.stroke();
-        ctx.strokeStyle = '#a52953';
+        ctx.strokeStyle = color;
         ctx.lineWidth = 1.5;
         ctx.stroke();
         ctx.restore();
@@ -636,8 +640,9 @@
     function drawOverview(scene) {
         const masks = areaLayers.map(({key}) => hiddenLayers.has(key) ? new Set() : decode(state.areas[key]));
         const marked = new Set(masks.flatMap(mask => [...mask]));
-        const excluded = masks[areaLayers.findIndex(layer => layer.key === 'edge_mask_hex')];
-        const overlaps = [];
+        const overlaps = overlapStyles.map(style => ({
+            ...style, mask: masks[areaLayers.findIndex(layer => layer.key === style.key)], parts: []
+        }));
         const numbers = [];
         for (const {zone_id: id, mask_hex, enabled} of overviewDeviceZones()) {
             if (hiddenLayers.has(id)) continue;
@@ -645,10 +650,11 @@
             const color = overviewColors[id - 1];
             drawZone(zone, color, enabled, true);
             for (const cell of zone) {
-                if (!excluded.has(cell)) continue;
                 const left = cell % columns;
                 const top = Math.floor(cell / columns);
-                overlaps.push({left, top, right: left + 1, bottom: top + 1});
+                for (const {mask, parts} of overlaps) {
+                    if (mask.has(cell)) parts.push({left, top, right: left + 1, bottom: top + 1});
+                }
             }
             // Keep the area marks visible. The legend still identifies zones entirely under a mask.
             const free = [...zone].filter(cell => !marked.has(cell));
@@ -663,7 +669,7 @@
             if (hiddenLayers.has(id)) continue;
             const box = FP400Grid.softwareGridBox(zone.rectangle);
             drawSoftwareBox(box);
-            overlaps.push(...FP400Grid.edgeIntersections(box, excluded));
+            for (const {mask, parts} of overlaps) parts.push(...FP400Grid.maskIntersections(box, mask));
             // Prefer a free cell centre. Narrow zones may contain no cell centres at all.
             const free = [];
             for (let y = Math.max(0, Math.ceil(box.top - 0.5)); y < rows && y + 0.5 < box.bottom; y++) {
@@ -678,7 +684,8 @@
             if (point.cell !== undefined) marked.add(point.cell);
             numbers.push({id, color: softwareColor, point});
         }
-        drawOverlapHatching(overlaps);
+        // Opposite diagonals keep both meanings visible where masks overlap.
+        overlaps.forEach(drawOverlapHatching);
         drawAreaLayers(null, masks);
         // Keep numbers upright when the floor plan rotates the grid.
         ctx.save();

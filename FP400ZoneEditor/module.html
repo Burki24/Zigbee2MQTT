@@ -71,9 +71,10 @@
         #overviewLayers .area-row::before { min-width: 1.65rem; width: auto; padding: 0 .1rem; }
         #overviewLayers .area-row::after { content: '✓'; font-weight: bold; }
         #readSoftware { white-space: normal; overflow-wrap: anywhere; }
-        #edgeOverlap::before { content: ''; display: inline-block; vertical-align: middle;
-            width: 1.5rem; height: 1rem; margin-inline-end: .4rem; border: 1px solid currentColor;
-            background: repeating-linear-gradient(135deg, #fff 0 3px, #a52953 3px 5px); }
+        .overlap-key::before { content: ''; display: inline-block; vertical-align: middle;
+            width: 1.5rem; height: 1rem; margin-inline-end: .4rem; border: 1px solid currentColor; }
+        #edgeOverlap::before { background: repeating-linear-gradient(135deg, #fff 0 3px, #a52953 3px 5px); }
+        #interferenceOverlap::before { background: repeating-linear-gradient(45deg, #fff 0 3px, #d56400 3px 5px); }
         #overviewLayers [aria-pressed=false]::after { visibility: hidden; }
         #overviewLayers [aria-pressed=false]::before { background: transparent; color: currentColor; outline: 1px solid; }
         #plan[data-overview=true] { touch-action: auto; }
@@ -348,7 +349,8 @@
                         <button type="button" id="readSoftware" data-label="Read software zones"></button>
                         <p id="overviewSoftwareStatus" role="status"></p>
                     </div>
-                    <p id="edgeOverlap" data-label="Hatching shows where visible zones overlap the excluded boundary." hidden></p>
+                    <p class="overlap-key" id="edgeOverlap" data-label="Red hatching marks zone overlap with the excluded boundary." hidden></p>
+                    <p class="overlap-key" id="interferenceOverlap" data-label="Orange hatching marks zone overlap with interference sources." hidden></p>
                     <div class="field" id="overviewLayers"></div>
                     <p id="overviewHint"></p>
                 </section>

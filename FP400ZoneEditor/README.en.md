@@ -50,7 +50,8 @@ Both views work as follows.
 - Switch between the room view and the sensor grid. Select a zone or area in the legend to hide or show that layer. A check mark identifies visible layers. Reopening the overview shows all layers.
 - Colours and numbers identify device zones. Inactive zones have dashed outlines. Arrows mark entries and exits, dots mark interference sources and crosses mark excluded cells. Multiple symbols in a cell indicate an overlap. Cell counts cover the full grid.
 - If your device supports [software zones](#software-zones), the overview shows the rectangles last read from Zigbee2MQTT as **S1**, **S2** and so on. Select **Read software zones** to refresh them separately. As in **Software zones** mode, Symcon may create missing occupancy and count variables during this read. If the read fails, the rectangles stay hidden until a successful read. The other layers remain visible.
-- Hatching shows where visible device or software zones overlap the **excluded boundary**. Software zones use their exact centimetre coordinates. A shared edge alone does not count as an overlap. Hide the edge mask to see the zones without hatching.
+- **Orange hatching** shows where visible zones overlap an **interference source**. **Red hatching** marks the part of a zone inside the **excluded boundary**. The lines cross where both masks overlap the same part of a zone. Software zones use their exact centimetre coordinates. A shared edge alone does not count as an overlap.
+- Hide a mask to remove its hatching. The legend shows only the patterns that apply to the visible zones and masks.
 - Both overviews are read-only. Toggling layers sends no commands. Hatching has no effect on zone definitions or detection. Select **Views → Configuration view** to return to the previous **Zone type**. Depending on the device, you can choose **Device zones**, **Area masks** or **Software zones**. Save or discard any open draft before switching views.
 
 ## Edit area masks

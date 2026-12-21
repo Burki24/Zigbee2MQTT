@@ -160,9 +160,9 @@ const FP400Grid = (() => {
         };
     }
 
-    function edgeIntersections(box, excluded) {
+    function maskIntersections(box, mask) {
         const parts = [];
-        for (const cell of excluded) {
+        for (const cell of mask) {
             const x = cell % columns;
             const y = Math.floor(cell / columns);
             const left = Math.max(box.left, x);
@@ -175,7 +175,7 @@ const FP400Grid = (() => {
     }
 
     return {columns, rows, encode, decode, compareMasks, cellsBetween, fitRoom, roomTransform, snapDirection,
-        rectangleBetween, softwareGridBox, edgeIntersections};
+        rectangleBetween, softwareGridBox, maskIntersections, edgeIntersections: maskIntersections};
 })();
 
 if (typeof module !== 'undefined' && module.exports) {
