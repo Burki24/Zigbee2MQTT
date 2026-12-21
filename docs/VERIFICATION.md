@@ -1,10 +1,10 @@
 # Dokumentations- und Migrationsnachweis / Verification
 
-Stand **21.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
+Stand **22.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
 
 ## Arbeitspaket 19 · Bereichsmasken des FP400
 
-**Stand 21.12.2026.** Lokale Umsetzung auf Modul 7.0 Build 2780, mitgelieferte Symcon Extension 6.19 für Zigbee2MQTT 2.x. Die Extension 6.12 für 1.x bleibt unverändert. [Arbeitsplan und offene Abnahme](WORK_PLAN.md).
+**Stand 21.12.2026.** Die Umsetzung begann auf Modul 7.0 Build 2780. Die [Praxisprüfung der beiden Übersichten](#praxisprüfung-der-beiden-übersichten) ist mit Build 2794 und Extension 6.19 für Zigbee2MQTT 2.x abgeschlossen. Die Extension 6.12 für 1.x bleibt unverändert. Der [Arbeitsplan](WORK_PLAN.md) führt die verbleibende Praxisprüfung der Sicherungen getrennt.
 
 ### 19.1 bis 19.4 · Masken und Schreibschutz
 
@@ -32,7 +32,7 @@ Die [Geräteinstanz](../Device/Helper/FP400ZoneDevice.php) prüft Gerätezuordnu
 
 Symcon 10.0, Modul 7.0 Build 2778 und Extension 6.18 auf beiden aktiven Bridges. Die Zuordnung zwischen Editor, Gerät und Bridge wurde geprüft. Alle drei Masken lagen bereits als Textvariablen vor. Pro Maske wurde genau eine reguläre `/get`-Abfrage gesendet. Die Werte blieben bei jeweils 80 Nullen. Auch andere Masken erhielten denselben Aktualisierungszeitpunkt. Der Zeitstempel allein belegt daher keine Einzelantwort des Sensors.
 
-Die Prüfung umfasste weder Sensoränderungen noch eine Installation. Offen sind die native Bedienung, die erweiterte Direktabfrage mit 6.19 sowie Sicherung und Vergleich mit der aktualisierten Installation. Die Schreib- und Wiederherstellungstests liefen ausschließlich mit simuliertem Sensor.
+Mit Build 2778 gab es weder Sensoränderungen noch eine Installation. Die erweiterte Direktabfrage und die Kachel wurden nach dem Update geprüft. Die automatisierten Schreib- und Wiederherstellungstests für Masken verwendeten einen simulierten Sensor.
 
 ### 19.8 · Ergänzende Prüfung nach dem Update
 
@@ -40,19 +40,34 @@ Mit Modul 7.0 Build 2782 und Extension 6.19 auf der zugeordneten Bridge enthielt
 
 ### Gesamtansicht für Gerätezonen und Bereiche
 
-Die [Übersicht](../FP400ZoneEditor/README.md#zonen-und-bereiche-gemeinsam-anzeigen) setzt eine gemeinsame Direktantwort mit passenden Revisionen voraus. Eine abweichende Zonenmeldung sperrt die kombinierte Anzeige bis zur erneuten Abfrage. Lokale Regression mit 1.290 PHP-Tests und 106 JavaScript-Tests bestanden. Im lokalen Chromium-Test mit synthetischen Daten wurden acht Gerätezonen und drei Masken bei 320, 740, 1050 und 1820 Pixeln Fensterbreite geprüft. Die Ebenenauswahl per Leertaste und der Wechsel zwischen gedrehter Raumansicht und Sensorraster lösten keine Aufträge aus. Mausradtests erreichten auf kleinen Geräten das Seitenende, bei begrenzter Höhe das Ende der Ebenenliste und jeweils wieder den Anfang. Die native Abnahme der Gesamtansicht steht aus.
+Die [Übersicht](../FP400ZoneEditor/README.md#zonen-und-bereiche-gemeinsam-anzeigen) setzt eine gemeinsame Direktantwort mit passenden Revisionen voraus. Eine abweichende Zonenmeldung sperrt die kombinierte Anzeige bis zur erneuten Abfrage. Lokale Regression mit 1.290 PHP-Tests und 106 JavaScript-Tests bestanden. Im lokalen Chromium-Test mit synthetischen Daten wurden acht Gerätezonen und drei Masken bei 320, 740, 1050 und 1820 Pixeln Fensterbreite geprüft. Die Ebenenauswahl per Leertaste und der Wechsel zwischen gedrehter Raumansicht und Sensorraster lösten keine Aufträge aus. Mausradtests erreichten auf kleinen Geräten das Seitenende, bei begrenzter Höhe das Ende der Ebenenliste und jeweils wieder den Anfang.
 
-**Erweiterung um Softwarezonen**. Die Übersicht übernimmt separat gelesene Rechtecke aus Zigbee2MQTT. Die Regression prüft die Umrechnung auf gedrehten Achsen, anteilige Randzellen, reine Kantenberührung, wechselnde Listenpositionen sowie fehlende, leere und fehlerhafte Listen. Im lokalen Chromium-Test mit acht Gerätezonen, zwei Softwarezonen und drei Masken blieben bei allen vier Fensterbreiten die Ebenen per Tastatur und Mausrad erreichbar. Nur die ausdrückliche Softwareabfrage löste den zugehörigen Leseauftrag aus. Nach einem simulierten Lesefehler blieben die Gerätezonen und Masken sichtbar. Eine erneute erfolgreiche Abfrage blendete die Rechtecke wieder ein. 1.290 PHP-Tests und 110 JavaScript-Tests bestanden. Die Prüfung in der nativen Kachel bleibt offen.
+**Erweiterung um Softwarezonen**. Die Übersicht übernimmt separat gelesene Rechtecke aus Zigbee2MQTT. Die Regression prüft die Umrechnung auf gedrehten Achsen, anteilige Randzellen, reine Kantenberührung, wechselnde Listenpositionen sowie fehlende, leere und fehlerhafte Listen. Im lokalen Chromium-Test mit acht Gerätezonen, zwei Softwarezonen und drei Masken blieben bei allen vier Fensterbreiten die Ebenen per Tastatur und Mausrad erreichbar. Nur die ausdrückliche Softwareabfrage löste den zugehörigen Leseauftrag aus. Nach einem simulierten Lesefehler blieben die Gerätezonen und Masken sichtbar. Eine erneute erfolgreiche Abfrage blendete die Rechtecke wieder ein. 1.290 PHP-Tests und 110 JavaScript-Tests bestanden.
 
 **Kachelprüfung und Menüführung**. Die statische Vorschau von Modul 7.0 Build 2784 mit Extension 6.19 zeigte die zuvor gemeinsam eingelesenen Gerätezonen und Masken. Die Ebenenauswahl, der Wechsel zwischen Raumansicht und Sensorraster sowie das Scrollen funktionierten. Die ausgelieferte Kachel enthielt noch keine Softwareebenen oder Schraffuren. Es gab keine neue Geräteabfrage und keinen Test des Live-Transports.
 
-Lokal trennt **Ansichten** die Bearbeitung von der Übersicht. In der Testkachel mit synthetischen Daten wurden der Wechsel aus der Software- und Maskenbearbeitung, die Schraffur beim Umschalten einer Softwarezone und die Bedienung bei 320 und 980 Pixeln Breite geprüft. Regressionstests sichern die Auswahl des vorherigen Zonentyps, die Sperre bei Entwürfen und laufenden Abfragen sowie die getrennten Leseaufträge ab. Die Prüfung der erweiterten Übersicht in der installierten Kachel bleibt offen.
+Lokal trennt **Ansichten** die Bearbeitung von der Übersicht. In der Testkachel mit synthetischen Daten wurden der Wechsel aus der Software- und Maskenbearbeitung, die Schraffur beim Umschalten einer Softwarezone und die Bedienung bei 320 und 980 Pixeln Breite geprüft. Regressionstests sichern die Auswahl des vorherigen Zonentyps, die Sperre bei Entwürfen und laufenden Abfragen sowie die getrennten Leseaufträge ab.
 
 **Softwarezonen + Bereiche**. Die separate Ansicht verwendet die bestätigten Masken und lässt Gerätezonen bei Legende, Beschriftung und Schraffur aus. Regressionstests prüfen die getrennten Abrufe, eine fehlende Gerätezonenliste und die weiterhin erforderliche gemeinsame Direktantwort in der Gesamtansicht. Die lokale Testkachel mit zwei Softwarezonen und drei Masken wurde bei 320 und 980 Pixeln Breite auf Menüführung, Ebenenauswahl, Bedienung per Tastatur und Mausrad sowie den Wechsel zum Sensorraster und zurück zur Konfigurationsansicht geprüft.
 
-**Schraffuren für Störquellen und Randbereiche**. Beide Übersichten wurden mit synthetischen Zonen und Masken geprüft. Die Tests unterscheiden die Farben und Richtungen der Schraffuren, prüfen die Schnittfläche innerhalb einzelner Rasterzellen und das Ausblenden von Zonen und Masken. In der Konfigurationsansicht bleiben die bisherigen Symbole erhalten. Die lokale Browserprüfung umfasste Raumansicht, Sensorraster, Kreuzmuster, Legende, Tastatur und Mausrad bei 320, 980 und 1150 Pixeln Fensterbreite. Die neue Störquellenmarkierung wurde bislang nur lokal geprüft.
+**Schraffuren für Störquellen und Randbereiche**. Beide Übersichten wurden mit synthetischen Zonen und Masken geprüft. Die Tests unterscheiden die Farben und Richtungen der Schraffuren, prüfen die Schnittfläche innerhalb einzelner Rasterzellen und das Ausblenden von Zonen und Masken. In der Konfigurationsansicht bleiben die bisherigen Symbole erhalten. Die lokale Browserprüfung umfasste Raumansicht, Sensorraster, Kreuzmuster, Legende, Tastatur und Mausrad bei 320, 980 und 1150 Pixeln Fensterbreite.
 
-**Automatische Zonenbeschriftung**. Die Regressionstests prüfen die Position der gesamten Beschriftung einschließlich Kontur in beiden Übersichten. Abgedeckt sind ein- und ausgeblendete Störquellen, kleine und überlappende Zonen, Aussparungen im Geräteraster sowie gedrehte und angeschnittene Grundrisse. Die lokale Browserprüfung mit synthetischen Zonen umfasste Raumansicht und Sensorraster, den Ebenenwechsel sowie die Erreichbarkeit der Legende bei 320 und 1060 Pixeln Fensterbreite. Die neue Platzierung wurde nur lokal geprüft.
+**Automatische Zonenbeschriftung**. Die Regressionstests prüfen die Position der gesamten Beschriftung einschließlich Kontur in beiden Übersichten. Abgedeckt sind ein- und ausgeblendete Störquellen, kleine und überlappende Zonen, Aussparungen im Geräteraster sowie gedrehte und angeschnittene Grundrisse. Die lokale Browserprüfung mit synthetischen Zonen umfasste Raumansicht und Sensorraster, den Ebenenwechsel sowie die Erreichbarkeit der Legende bei 320 und 1060 Pixeln Fensterbreite. Beim abschließenden lokalen Lauf vor dem Update bestanden alle 1.290 PHP-Tests mit 15.898 Assertions und alle 123 JavaScript-Tests. Die Stil-, Syntax-, JSON- und Dokumentationsprüfungen waren erfolgreich.
+
+### Praxisprüfung der beiden Übersichten
+
+**19.8 · Abschluss der Anzeigeprüfung am 21.12.2026.** Auf dem Produktivsystem wurden [Build 2794](https://github.com/Burki24/Zigbee2MQTT/commit/3fc2e79775d63fb4f1353c375656936de5aecc9b) und Extension 6.19 auf der über MQTT-Client und Basistopic zugeordneten Bridge bestätigt. Der installierte Editor las einmal die Gerätezonen mit allen drei Masken und separat einmal die Softwarezonen aus Zigbee2MQTT ein. Die gemeinsame Direktantwort stimmte mit den Revisionen für Zonen und Masken überein. Beide Ergebnisse blieben eingelesen. Es war kein Auftrag mehr offen.
+
+| Prüfung in der statischen Vorschau der installierten Kachel | Ergebnis |
+|---|---|
+| **Zonen + Bereiche** | Die Nummer der Gerätezone blieb gut lesbar. Die Beschriftung der Softwarezone wich der orange schraffierten Schnittfläche aus. Beide Nummern blieben innerhalb der jeweiligen Zone. |
+| **Softwarezonen + Bereiche** | Die Gerätezone entfiel in Grafik und Legende. Bei ausgeblendeten Störquellen stand die Beschriftung mittig im Rechteck. Nach dem Einblenden blieb die Schraffur frei. |
+| Raumansicht und Sensorraster | In beiden Übersichten wurden alle Kombinationen mit sichtbaren und ausgeblendeten Störquellen geprüft. Schrift und weiße Kontur blieben vollständig im Rechteck. Der vormals überstehende Schriftzug trat nicht mehr auf. |
+| Bedienung und Diagnose | In der Gesamtansicht erreichte das Mausrad das Ende und wieder den Anfang der Ebenenliste. In der separaten Ansicht war die Liste vollständig sichtbar. Keine Warnungen oder Fehler in der Browserkonsole. |
+
+**Prüfgrenzen.** Die beiden Leseaufträge liefen über das installierte Modul. Die statische Vorschau belegt Darstellung und lokale Bedienung, keine laufenden Live-Aktualisierungen. Die Anzeigeprüfung änderte weder Sensorzonen noch Masken oder Automationen. Die Prüfung mit mehreren überlappenden Softwarezonen und gekreuzten Schraffuren erfolgte lokal mit synthetischen Daten.
+
+**Noch offen.** Für eine Sicherung samt Vergleich im Format 2 und die Gegenprüfung mit einer Sicherung im Format 1 fehlt der Praxisnachweis auf diesem Stand. Die Softwarezonen sind in keinem der beiden Formate enthalten. Die selektive Wiederherstellung von Masken am realen Sensor wurde nicht ausgeführt.
 
 ## Vorprüfung für Arbeitspaket 18
 
@@ -113,7 +128,19 @@ Von 174 gespeicherten Interviewzuständen waren 173 erfolgreich (95 von 95 und 7
 
 **Aussagegrenze.** Die Prüfung belegt die Stabilität bei inhaltsgleicher erneuter Zustellung anhand der Bridge-Bestände und Formularwerte. Das interne Vergleichsattribut wurde nicht direkt ausgelesen. Der Datenverkehrszähler blieb deaktiviert. Widersprüchliche Altstände, Vorrang einer Live-Liste und Neustarts wurden ausschließlich lokal geprüft. Es gab keine neuen Geräteinterviews, Schaltbefehle oder Änderungen an Bindings und Zonen.
 
-**Abschluss.** 18.1 bis 18.4 sind für den geprüften Stand abgeschlossen. Für 18.5 bis 18.8 gelten die [Startkriterien im Arbeitsplan](WORK_PLAN.md).
+**Abschluss.** 18.1 bis 18.4 sind für den geprüften Stand abgeschlossen. Für 18.5 bis 18.8 gelten die [Abnahmekriterien im Arbeitsplan](WORK_PLAN.md#185-bis-188--abnahmekriterien).
+
+### 18.5 · Allgemeine Verarbeitung von Exposes
+
+**Erste lokale Prüfung am 22.12.2026 · Build 2794.** Die [Registrierung](../libs/ModulHelper/ExposeVariableRegistrationHelper.php) wertet einzelne Merkmale und gruppierte Funktionen aus. Sie verwendet unter anderem Typ, Einheit, Schrittweite, Auswahlwerte und das Schreibrecht. Der [Variablenkatalog](../libs/Configuration/VariableCatalogHelper.php) berücksichtigt Filter und die Entscheidung, eine Variable zu deaktivieren oder zu löschen. Das Vorhandensein eines Exposes erzwingt daher keine Neuanlage. Empfangene Werte durchlaufen zusätzlich die [Payload-Verarbeitung](../libs/ModulHelper/PayloadProcessingHelper.php). Beispielsweise wird ein gewöhnliches `null` übersprungen. Nur bei entsprechender fachlicher Bedeutung ist eine abweichende Auswertung erforderlich.
+
+**Gegenprobe ohne bekanntes Gerätemodell.** Zwei einmalige lokale Proben nutzten die Testumgebung aus [DeviceCompatibilityTest](../tests/DeviceCompatibilityTest.php) mit synthetischen Exposes nach dem Muster von [Converter 26.145.0](https://github.com/Koenkk/zigbee-herdsman-converters/releases/tag/v26.145.0). Die erste Probe verwendete die Einzelaktualisierung, die zweite zusätzlich den Sammelweg der Bridge und einen neutralen Namen für die Auswahlvariable.
+
+- Sieben ergänzte Eigenschaften wurden angelegt. Eine bereits vorhandene Messvariable behielt ID und Wert. `power_outage_count`, `battery_voltage` in V und `voltage` in mV blieben ohne Schreibaktion. 3,12 V blieben 3,12 V und 3.020 mV ergaben 3,02 V.
+- `motion_led` und `motor_reversal` übernahmen die deklarierten Schaltwerte. Die Zusatzlaufzeit verarbeitete 0,5 Sekunden und übermittelte 119,5 Sekunden an den simulierten MQTT-Client. Der Wechsel zwischen Lese- und Schreibrechten bei der Einzelaktualisierung erhielt die Variablen-ID.
+- Beim Wechsel von drei auf fünf Auswahlwerte blieb die vorhandene Darstellung nach **Instanzen aktualisieren** bei drei Einträgen. Der [Sammelabruf](../Device/module.php) schützt bereits vorhandene Variablen über die [Registrierungsfunktionen](../libs/ModulHelper/VariableRuntimeHelper.php). **Geräteinformationen aktualisieren** am Gerät übernahm alle fünf Einträge mit unveränderter ID. Eine separate Probe mit der passenden [Philips-SML002-Definition](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14228) bestätigte das Verhalten für `motion_sensitivity` mit acht Assertions.
+
+**Ergebnis und Grenze.** Die beiden herstellerneutralen Abschlussproben bestanden mit 58 bzw. 61 Assertions. Außerdem bestanden 226 Kompatibilitätstests und 21 ausgewählte [Gerätetests](../tests/DevicesTest.php). Für diese Beispiele ist keine neue Modellspezialisierung erforderlich. Die Proben belegen das Verhalten des Moduls mit nachgebildeten Daten. Der vollständige Versionsvergleich, reale Funkmeldungen und eine Prüfung am Produktivsystem waren nicht Teil dieser Gegenprobe.
 
 ## Abschluss von Arbeitspaket 17
 

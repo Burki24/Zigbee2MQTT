@@ -14,8 +14,8 @@ All module directories and `actions/` include German and English READMEs coverin
 ## Entwicklung und Nachweise / Development and evidence
 
 - [Prüfnachweis / Verification](VERIFICATION.md) – Geräteereignisse, Lichtgruppen, Szenen, Gerätekompatibilität, MQTT-Befehle, dynamische MQTT-Listen, FP400-Praxistests, Erkennen-Migration, Dokumentationsprüfung, Abgleich mit Beta 5.43 und Grenzen der Prüfungen.
-- [Arbeitsplan / Work plan](WORK_PLAN.md) – FP400-Bereichsmasken in Paket 19, Versionsabnahme in Paket 18 und Ergebnisse der Pakete 10 bis 17.
-- [Bereichsmasken / FP400 area masks](VERIFICATION.md#arbeitspaket-19--bereichsmasken-des-fp400) – Direktabfrage mit Extension 6.19, Sicherungsformate, Vergleich und Grenzen der Praxisprüfung.
+- [Arbeitsplan / Work plan](WORK_PLAN.md) – Einstieg in 18.5 mit Converter 26.145.0, Praxisstand von Paket 19 und Ergebnisse der Pakete 10 bis 17.
+- [Bereichsmasken / FP400 area masks](VERIFICATION.md#arbeitspaket-19--bereichsmasken-des-fp400) – Direktabfrage, Sicherungsformate und [Praxisprüfung beider Übersichten](VERIFICATION.md#praxisprüfung-der-beiden-übersichten) mit automatischer Beschriftung.
 - [Abschluss 18.1 bis 18.4 / Compatibility checks](VERIFICATION.md#vorprüfung-für-arbeitspaket-18) – Gerätebefehle, Tastenereignisse, Variablenwartung und [Praxisprüfung des Endpunkt-Caches](VERIFICATION.md#praxisprüfung-der-cache-korrekturen).
 - [Abschluss 17 / Final checks](VERIFICATION.md#abschluss-von-arbeitspaket-17) – Geräteantworten, Karte, Endpunkte und WebP-Gerätebilder.
 - [Reporting / Reporting attributes](VERIFICATION.md#reporting-attribute-und-antwortgröße) – Attributnamen, Dubletten und Antwortgröße mit Extension 6.18.
