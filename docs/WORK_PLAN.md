@@ -122,4 +122,4 @@ Der [Prüfnachweis](VERIFICATION.md#wiederverbindung-und-versionswechsel) vergle
 | 14.2 | Die aktuelle eindeutige Einheit der jeweiligen Eigenschaft entscheidet. Bei fehlender oder widersprüchlicher Einheit bleibt das bisherige Verhalten erhalten. |
 | 14.3 | [14 Regressionstests](../tests/ConverterCompatibilityCases.php) decken Messwerte, Grenzfälle, Ereignisse, Wechsel der Definition, Archiv und Kacheldaten ab. |
 | 14.4 | `voltage` wird in Volt gespeichert. Kanalwerte behalten ihre Einheit auch in der Schalterkachel und im Verlauf. Bestehende Werte werden nicht neu geschrieben. |
-| 14.5 | [Gesamtlauf und Dokumentation](VERIFICATION.md#spannungswerte-und-einheiten) abgeschlossen. Bestandsvergleich im Produktivsystem mit Build 2761 rein lesend. Der neue Build wurde lokal geprüft. |
+| 14.5 | [Gesamtlauf, Dokumentation und Praxisprüfung](VERIFICATION.md#spannungswerte-und-einheiten) abgeschlossen. Auf Build 2764 stimmten alle 35 vergleichbaren Spannungen. Die alte Ganzzahlvariable ohne Einheit bleibt für die Variablenwartung vorgemerkt. |

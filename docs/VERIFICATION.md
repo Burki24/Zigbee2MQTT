@@ -24,7 +24,14 @@ Kanalwerte, `battery_voltage` und Ventilspannungen durchlaufen die reguläre Ver
 
 Der vollständige Lauf unter PHP 8.5.10 bestand mit 1.214 Tests und 14.803 Assertions. Alle 85 JavaScript-Tests, der projektweite Stiltest, PHP-Syntax, JSON und Dokumentationsprüfung bestanden. Eine zusätzliche Stilprüfung aller geänderten PHP-Dateien außerhalb der üblichen Dateiauswahl meldete ausschließlich die schon auf dem Ausgangsstand vorhandene Methodensortierung in `VariablePresentationHelper.php`.
 
-**Praxisgrenze.** Auf Symcon 10.0 mit Build 2761 wurden ausschließlich vorhandene Definitionen, letzte MQTT-Rohwerte und gespeicherte Variablen verglichen. Alle 46 vergleichbaren Werte stimmten überein. Keiner lag im betroffenen Grenzbereich. Bei 48 weiteren Variablen fehlte die passende Definition oder ein Rohwert. Es gab keine Geräteabfragen, Installationen oder Schreibtests. Die Grenzfälle und der neue Build sind lokal belegt. Ein Live-Nachweis nach Installation steht aus.
+### Ergänzende Praxisprüfung mit Build 2764
+
+Beim ersten Bestandsvergleich mit Build 2761 stimmten 46 von 46 vergleichbaren Werten. Nach dem Update waren Symcon 10.0, Modul 7.0 Build 2764 und auf beiden aktiven Bridges Extension 6.16, Zigbee2MQTT 2.14.4-dev, Herdsman 11.4.2 und Converter 26.144.0 bestätigt.
+
+- Von 94 Spannungsvariablen ließen sich 35 mit gespeicherten MQTT-Rohwerten und eindeutigen Einheiten vergleichen. Neun Batteriespannungen von 2.400 bis 2.900 mV ergaben 2,4 bis 2,9 V. Alle 26 Angaben in Volt blieben unverändert. Alle 35 Anzeigen verwendeten V.
+- Während der knapp drei Minuten erhielten 34 Variablen neue Meldungen. Bei 13 änderte sich der Messwert, bei 21 nur der Aktualisierungszeitpunkt. Eine eigene Darstellung blieb nutzbar. Bei der archivierten Spannung stimmte der letzte Archivwert mit dem aktuellen Messwert überein. Im Beobachtungszeitraum änderte sich dieser Wert nicht.
+- Bei 23 Variablen fehlte ein gespeicherter Rohwert, bei 36 eine passende Spannungsdefinition. Darunter war eine alte Ganzzahlvariable ohne Einheit und ohne aktuellen Rohwert. Ihre Bedeutung bleibt ungeklärt. Bei der nächsten Variablenwartung Zuordnung und Automationen prüfen. Keine automatische Löschung oder Typänderung.
+- Die Prüfung war rein lesend. Keine Geräteabfragen, Installationen oder Schreibtests. Im verfügbaren Protokoll gab es keine einschlägigen Warnungen oder Fehler. Die Grenzfälle 400 mV und 415 V sowie Kanalwerte in mV sind weiterhin nur lokal belegt.
 
 ## RAW-Export
 
