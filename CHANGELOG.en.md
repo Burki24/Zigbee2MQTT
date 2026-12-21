@@ -93,6 +93,7 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 - **Device compatibility.** The Heiman S1-TL tile distinguishes alarm levels. Scripts can no longer write the protected measurements and alarms of the S1-TL, Heatzy Micro Duo and Third Reality 3RSP02028BZ. AVATTO TS0601_thermostat_14 keeps retired variables and prevents unintended valve commands.
 - **Voltage.** With an explicit unit, the module now handles `voltage` readings at or below 400 mV and above 400 V correctly. The switch tile and its history chart label channel readings in mV correctly. Existing archive values are unchanged.
+- **Device commands.** Scripts can no longer write to the separate Tongou `backlight_mode` diagnostic or the Moes `fault` report. The module also checks Moes calibration access, GET support for Atlantic `quiet_fan` and sensitivity levels for Philips SML002. Scripts can still use `very_high` and `max`.
 
 - **Light groups and scenes.** After a complete refresh with extension 6.16 (2.x) or 6.12 (1.x), unsupported lighting values no longer persist in the group cache. Existing variables are preserved. The group option `transition` accepts fractional seconds and rejects negative values before sending.
 

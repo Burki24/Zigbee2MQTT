@@ -15,7 +15,7 @@ trait DeviceCompatibilityState
     {
         $record = $this->ReadCompatibilityRecord();
         $model = $record['model'] ?? $this->ReadAttributeString('Model');
-        if (!DeviceCompatibility::Supports($model)) {
+        if (!DeviceCompatibility::Supports($model) || ($model === 'TS011F_with_threshold' && $record === [])) {
             return [];
         }
         if (!$record || $record['pending'] || !self::SameCompatibilityDevice($record['scope'], $this->CompatibilityScope())) {
@@ -223,6 +223,9 @@ trait DeviceCompatibilityState
             return;
         }
         $exposes = $this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES);
+        if ($model === 'TS011F_with_threshold' && !DeviceCompatibility::HasTongouBacklight(['exposes' => $exposes])) {
+            return;
+        }
         if (DeviceCompatibility::Features($model, $exposes) !== null) {
             $this->ApplyDeviceVariableDefinitions(['model' => $model, 'exposes' => $exposes], false, true);
         }
@@ -231,7 +234,14 @@ trait DeviceCompatibilityState
     private function ApplyDeviceVariableDefinitions(array $Result, bool $refreshEndpoints, bool $bootstrap = false): void
     {
         $model = $Result['model'] ?? $this->ReadAttributeString('Model');
-        if (!\is_string($model) || !DeviceCompatibility::Supports($model)) {
+        // Nach Wegfall einer zuvor bestätigten Diagnose darf ein alter Befehl nicht den LED-Modus ändern.
+        $otherVariant = false;
+        if ($model === 'TS011F_with_threshold' && !DeviceCompatibility::HasTongouBacklight($Result)) {
+            $record = $this->ReadCompatibilityRecord();
+            $otherVariant = ($record['model'] ?? '') !== $model
+                || !self::SameCompatibilityDevice($record['scope'], $this->CompatibilityScope());
+        }
+        if (!\is_string($model) || !DeviceCompatibility::Supports($model) || $otherVariant) {
             $this->ApplyCurrentExposes($Result, $refreshEndpoints);
             if ($this->ReadAttributeString(self::COMPATIBILITY_ATTRIBUTE) !== '' && \is_string($model)
                 && $model !== '' && $model !== 'Unknown Model' && $Result['exposes'] !== []) {

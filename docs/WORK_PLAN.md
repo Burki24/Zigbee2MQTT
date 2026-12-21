@@ -1,12 +1,12 @@
-# Arbeitsplan nach Arbeitspaket 14
+# Arbeitsplan nach Arbeitspaket 15
 
-**Stand 21.12.2026 · Modul 7.0 Build 2764 · `Symcon-9.1_MQTT5`**
+**Stand 21.12.2026 · Modul 7.0 Build 2766 · `Symcon-9.1_MQTT5`**
 
-Die [Spannungsumrechnung](VERIFICATION.md#spannungswerte-und-einheiten) ist für eingehende Meldungen korrigiert. Der separate Schreibtest für den Zemismart-Datenpunkt 13 aus Arbeitspaket 9 bleibt zurückgestellt.
+Die [Befehlsprüfung für geänderte Exposes](VERIFICATION.md#skriptbefehle-und-geänderte-exposes) ist lokal abgeschlossen. Der separate Schreibtest für den Zemismart-Datenpunkt 13 aus Arbeitspaket 9 bleibt zurückgestellt.
 
 ## Nächste Arbeitspakete
 
-**Als Nächstes folgt Arbeitspaket 15.** Vor einer Einschränkung von Skriptbefehlen die bisherigen Einsatzfälle prüfen. Die Pakete 16 und 17 bereiten mögliche Upstream-Änderungen vor. Paket 18 wird beim nächsten Versionswechsel fällig.
+**Als Nächstes folgt Arbeitspaket 16.** Die Pakete 16 und 17 bereiten mögliche Upstream-Änderungen vor. Paket 18 wird beim nächsten Versionswechsel fällig.
 
 ### Berichtslage am 21.12.2026
 
@@ -19,16 +19,6 @@ Ausgewertet wurden die Tagesberichte vom 19. und 20. Dezember bis **20.12., 07:5
 | [Zigbee2MQTT 2.15.0](https://github.com/Koenkk/zigbee2mqtt/pull/33886) und [Converter 26.145.0](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14203) | Beide Release-PRs offen. Die folgenden Vorschläge sind keine Zusage für diese Versionen. |
 
 ## Geplante Arbeiten
-
-### 15 · Skriptbefehle und geänderte Exposes · hohe Priorität
-
-Zwei isolierte Versuche mit dem [MQTT-Testclient](../tests/DeviceCompatibilityTest.php) zeigen einen Unterschied zwischen Variablendarstellung und [Skriptbefehlen](../libs/ModulHelper/DeviceCommandHelper.php). Aufgezeichnet wurde jeweils die Veröffentlichung. Eine Ausführung am Gerät ist damit nicht belegt.
-
-- **15.1** Bei [Tongou](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14216) wurde die Variante `TS011F_with_threshold` mit `_TZ3000_cayepv1a` nachgebildet. Für `backlight_mode` mit `STATE_GET` fehlte die Standardaktion wie erwartet. `WriteValueBoolean` sendete trotzdem `ON`. GET erhalten und das separat steuerbare `indicator_mode` sowie andere Varianten als Gegenproben verwenden.
-- **15.2** Bei [Philips SML002](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14228) blieb die ID beim Wechsel von drei auf fünf Empfindlichkeitsstufen und zurück erhalten. Nach dem Rückwechsel verschwand `max` aus der Auswahl. `WriteValueString` sendete weiterhin `max`. Prüfen, wann das Gerät diesen Wert unterstützt und welche Skripte bewusst über die angezeigte Auswahl hinausgehen.
-- **15.3** Vor einer Sperre die [bestehenden Kompatibilitätsregeln](../libs/DeviceCompatibility.php) für Standardaktionen, eigene Aktionen, Skripte, gemischte Aufträge und freie Topics vergleichen. Modell, Hersteller, Endpunkt und Aktualität der Definition berücksichtigen. Keine globale Sperre für unbekannte Converter. Zulässige Befehle genau einmal senden und nachweislich unzulässige Befehle bereits vor einer Transaktionsprobe abweisen.
-- **15.4** Weitere Gegenproben mit [Atlantic](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14224) für `quiet_fan` einschließlich GET und Rückmeldung, [SONOFF MINI-ZBDIM](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14210) für die Verzögerung null und [Moes GM25TEQ](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14220) für `fault` und `calibration`. Keine Kalibrierung aus Statusmeldungen oder bei einer Aktualisierung auslösen.
-- **15.5** Nach der fachlichen Entscheidung gezielt korrigieren, Rückwechsel und Neustart dauerhaft testen und die Grenzen der öffentlichen Befehle in beiden Sprachen nachführen.
 
 ### 16 · Ereignisse und Automationen · vor Converter-Übernahme
 
@@ -48,7 +38,7 @@ Ein Zwischenstand darf keine Löschung oder automatische Neuzuordnung bewirken. 
 2. [Wiederverbindung und Transaktionen](VERIFICATION.md#wiederverbindung-und-versionswechsel) einschließlich Namensschutz, Retain und RAW-Export erneut prüfen. PHP- und JavaScript-Gesamtlauf, Stil, Syntax und Dokumentation abschließen. Für einen notwendigen Versionswechsel kann diese Prüfung vorgezogen werden.
 3. Je Paket Befund, Korrektur und Prüfgrenze getrennt dokumentieren. Praxisprüfungen beginnen mit einer Versions- und Bestandsprüfung. Schreibtests bedürfen einer eigenen Festlegung von Ziel, Umfang und Rückstellung.
 
-## Rückblick auf die Arbeitspakete 10 bis 14
+## Rückblick auf die Arbeitspakete 10 bis 15
 
 Die folgenden Abschnitte halten den damaligen Prüfauftrag und das Ergebnis fest. Offene Upstream-Vorschläge werden in Paket 18 erneut bewertet.
 
@@ -123,3 +113,13 @@ Der [Prüfnachweis](VERIFICATION.md#wiederverbindung-und-versionswechsel) vergle
 | 14.3 | [14 Regressionstests](../tests/ConverterCompatibilityCases.php) decken Messwerte, Grenzfälle, Ereignisse, Wechsel der Definition, Archiv und Kacheldaten ab. |
 | 14.4 | `voltage` wird in Volt gespeichert. Kanalwerte behalten ihre Einheit auch in der Schalterkachel und im Verlauf. Bestehende Werte werden nicht neu geschrieben. |
 | 14.5 | [Gesamtlauf, Dokumentation und Praxisprüfung](VERIFICATION.md#spannungswerte-und-einheiten) abgeschlossen. Auf Build 2764 stimmten alle 35 vergleichbaren Spannungen. Die alte Ganzzahlvariable ohne Einheit bleibt für die Variablenwartung vorgemerkt. |
+
+## 15 · Skriptbefehle und geänderte Exposes · abgeschlossen
+
+| Teilpaket | Ergebnis |
+|---|---|
+| 15.1 | Die separate [Tongou-Diagnose](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14216) bleibt abfragbar und schreibgeschützt. `indicator_mode` und schreibbare Varianten bleiben bedienbar. |
+| 15.2 | [Philips SML002](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14228) behält beim Wechsel von drei auf fünf Stufen und zurück die Variablen-ID. Skripte können weiterhin alle fünf vom Converter unterstützten Stufen senden. |
+| 15.3 | [Gemeinsame Prüfung](../libs/DeviceCompatibility.php) für Aktionen, Skripte, gemischte Aufträge und freie Befehle mit bekanntem Empfänger. Unbekannte Converter bleiben frei. |
+| 15.4 | [Atlantic](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14224) mit und ohne GET, [SONOFF](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14210) mit null Sekunden und [Moes](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14220) mit getrennter Fehlermeldung und Kalibrierung geprüft. |
+| 15.5 | [13 Regressionstests](../tests/ConverterCommandCases.php), beide Anleitungen und [Gesamtlauf](VERIFICATION.md#skriptbefehle-und-geänderte-exposes) abgeschlossen. Endgültige Converter-Definitionen bei der Versionsabnahme in Paket 18 vergleichen. |

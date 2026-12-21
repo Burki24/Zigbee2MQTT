@@ -2,6 +2,24 @@
 
 Stand **21.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
 
+## Skriptbefehle und geänderte Exposes
+
+**Arbeitspaket 15 · 21.12.2026 · Modul 7.0 Build 2766**
+
+Sechs der ersten neun Fälle scheiterten mit dem Modulcode von Build 2764. Unter anderem veröffentlichte ein Skript trotz fehlender Standardaktion einen Schreibauftrag für die Tongou-Diagnose. Eine gespeicherte MQTT-Meldung konnte Schreibzugriff vortäuschen. Die [Testfälle](../tests/ConverterCommandCases.php) bilden die offenen Converter-Vorschläge aus dem [Arbeitsplan](WORK_PLAN.md) mit synthetischen Gerätebeschreibungen nach.
+
+| Gerät | Entscheidung und Nachweis |
+|---|---|
+| Tongou `TS011F_with_threshold` | Bei `_TZ3000_cayepv1a` kennzeichnet ein separates `backlight_mode` die Diagnose. Ohne Herstellerangabe dient beim Modulupdate die gespeicherte binäre Definition mit STATE_GET als Erkennungsmerkmal. GET bleibt möglich. Nach Wegfall bleibt der frühere Schreibalias gesperrt, damit er nicht versehentlich die LED umstellt. Vor der ersten getrennten Definition bleibt der Alias verfügbar. `indicator_mode` und schreibbare Varianten sind Gegenproben. |
+| Philips SML002 | Das [Zigbee2MQTT-Modell](https://github.com/Koenkk/zigbee-herdsman-converters/blob/v26.144.0/src/devices/philips.ts#L3150) heißt `9290019758`. Die Auswahl wechselt von drei auf fünf Stufen und zurück. Der [Converter 26.144.0](https://github.com/Koenkk/zigbee-herdsman-converters/blob/v26.144.0/src/lib/philips.ts) kennt bereits `low`, `medium`, `high`, `very_high` und `max`. Die [Wertsuche](https://github.com/Koenkk/zigbee-herdsman-converters/blob/v26.144.0/src/lib/utils.ts) unterstützt auch Großschreibung. Skripte behalten deshalb alle fünf Werte. `turbo` und die Zahl 4 werden abgewiesen. Die Standardzuordnung führt über Endpunkt 2, `ep2` oder `default`. Endpunkt 1 wird abgewiesen. |
+| Atlantic GW003-AS-IN-TE-FC | `quiet_fan` verarbeitet boolesche Rückmeldungen einschließlich Wiederholungen. GET folgt dem Zugriffsbit auch beim Rückwechsel. |
+| SONOFF MINI-ZBDIM | Das Minimum von `delayed_power_on_time` wechselt von 0,5 auf 0 Sekunden. Die vorhandene Umsetzung erhält die ID und verarbeitet null beim Empfang und Senden. |
+| Moes GM25TEQ-TYZ-2/25 | `fault` bleibt eine reine Meldung. Nur eine passende Definition erlaubt `calibration` mit ON/OFF. Vertauschte Werte werden bei der Aktualisierung abgewiesen. Weder Empfang noch Aktualisierung senden eine Kalibrierung. Entfällt die Eigenschaft während der Probe, bleibt es bei der Probe und dem Ergebnis `unavailable`. |
+
+Die [Befehlsprüfung](../libs/DeviceCompatibility.php) prüft den zugeordneten Empfänger auch bei `CommandExt` aus einer anderen Instanz über Namen und IEEE-Adresse. Eine Ablehnung vor der Transaktionsprobe verhindert sämtliche Veröffentlichungen des Auftrags. Eine gültige Anfrage im Test erzeugte genau eine Probe und einen Schreibauftrag. Eigene Aktionen bleiben zugeordnet. Die bisherigen Rückgabewerte der [Skriptfunktionen](../libs/ModulHelper/DeviceCommandHelper.php) bleiben erhalten. Im Repository fand sich kein konkretes Anwenderskript für die zusätzlichen Philips-Stufen.
+
+**Prüfumfang.** Alle 13 gezielten Fälle mit 164 Assertions bestanden. Der vollständige Lauf unter PHP 8.5.10 bestand mit 1.227 Tests und 14.967 Assertions. Alle 85 JavaScript-Tests, Stil, PHP-Syntax, JSON und Dokumentationsprüfung bestanden. Der Testclient belegt den Versand durch das Modul. Die Wirkung auf konkrete Firmware und außerhalb des Moduls versendete MQTT-Befehle bleiben offen. Keine Prüfung produktiver Skripte oder Geräte. Die endgültigen Definitionen werden in Arbeitspaket 18 erneut abgeglichen.
+
 ## Spannungswerte und Einheiten
 
 **Arbeitspaket 14 · 21.12.2026 · Modul 7.0 Build 2764**

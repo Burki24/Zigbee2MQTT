@@ -69,6 +69,10 @@ node --test tests/MeteredSwitchTileTest.cjs
 
 Der Filter `--filter testVoltage` in [DeviceCompatibilityTest.php](DeviceCompatibilityTest.php) startet die 14 Fälle für Spannung und Einheiten. Die Tests vergleichen MQTT-Rohwert und Symcon-Wert, protokollieren direkte und reguläre Schreibvorgänge und öffnen die Archivansicht der Schalterkachel mit synthetischen Messpunkten. Die [Ergebnisse](../docs/VERIFICATION.md#spannungswerte-und-einheiten) enthalten die Grenzfälle und den rein lesenden Bestandsvergleich.
 
+## Skriptbefehle in Arbeitspaket 15
+
+Die [13 Fälle](ConverterCommandCases.php) laufen in [DeviceCompatibilityTest.php](DeviceCompatibilityTest.php) mit dem Filter `--filter 'test(Tongou|WritableTuya|UnknownConverter|PhilipsHardware|AtlanticQuiet|SonoffZero|MoesFault)'`. Der Testclient prüft auch den Empfänger bei Befehlen aus einer zweiten Instanz. Beim Rückwechsel der Moes-Definition während der Probe darf nur die Probe erscheinen. Die [Ergebnisse](../docs/VERIFICATION.md#skriptbefehle-und-geänderte-exposes) unterscheiden die angebotene Auswahl von den tatsächlich im Converter implementierten Stufen.
+
 ## Nachweisgrenzen und ergänzende Tests
 
 - Die Instanz läuft mit Symcon-Stubs, synthetischen Gerätebeschreibungen und dem vorhandenen [MQTT-5-Testclient](fixtures/DiscoveryMqtt5Client/module.php). Er zeichnet klassische Nachrichten, Proben und bestätigte Anfragen auf. Auch ein einziger unerlaubter Versand verletzt die Sperre. Ein simuliertes `ok` prüft die Transaktionszuordnung und bestätigt keine physische Schaltung.

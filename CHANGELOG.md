@@ -94,6 +94,7 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 - **Gerätekompatibilität.** Die Heiman-S1-TL-Kachel unterscheidet die Alarmstufen. Geschützte Mess- und Alarmwerte von S1-TL, Heatzy Micro Duo und Third Reality 3RSP02028BZ sind auch über Skripte schreibgeschützt. Beim AVATTO TS0601_thermostat_14 bleiben entfallene Variablen erhalten und unbeabsichtigte Ventilbefehle gesperrt.
 - **Spannung.** Bei eindeutiger Einheit verarbeitet das Modul `voltage` auch bis einschließlich 400 mV und oberhalb von 400 V korrekt. Die Schalterkachel zeigt Kanalwerte in mV auch im Archivdiagramm mit der richtigen Einheit an. Vorhandene Archivwerte bleiben unverändert.
+- **Gerätebefehle.** Skripte können die separate Tongou-Diagnose `backlight_mode` und die Moes-Fehlermeldung `fault` nicht mehr beschreiben. Das Modul prüft auch die Freigabe der Moes-Kalibrierung, GET für Atlantic `quiet_fan` und die Empfindlichkeitsstufen des Philips SML002. `very_high` und `max` bleiben in Skripten nutzbar.
 
 - **Lichtgruppen und Szenen.** Nach vollständiger Aktualisierung mit Extension 6.16 (2.x) oder 6.12 (1.x) entfallen nicht mehr unterstützte Lichtwerte aus dem Gruppenspeicher. Bestehende Variablen bleiben erhalten. Die Gruppenoption `transition` unterstützt Sekundenbruchteile und weist negative Werte vor dem Versand zurück.
 
