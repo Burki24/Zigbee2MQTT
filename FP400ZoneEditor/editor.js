@@ -72,9 +72,10 @@
     const mountingNames = {wall: 'Wall mounting', ceiling: 'Ceiling mounting', left_corner: 'Left corner', right_corner: 'Right corner'};
     let state = initial;
     let zoneMode = !initial.native && initial.software ? 'software' : 'native';
-    const softwareMode = () => zoneMode === 'software';
-    const areaMode = () => zoneMode === 'areas';
-    const overviewMode = () => zoneMode === 'overview';
+    let viewMode = 'edit';
+    const overviewMode = () => viewMode === 'overview';
+    const softwareMode = () => !overviewMode() && zoneMode === 'software';
+    const areaMode = () => !overviewMode() && zoneMode === 'areas';
     const overviewColors = ['#155fab', '#643e9c', '#007184', '#904b26', '#574980', '#24537a', '#8e346c', '#31643d'];
     const softwareColor = '#006561';
     const hiddenLayers = new Set();
@@ -357,7 +358,10 @@
         plan.disabled = positioning !== null ? locked : !editing || (software && !hasRoom);
 
         plan.dataset.overview = String(overview);
-        element('overviewOption').disabled = element('overviewOption').hidden = !state.areaSupported;
+        const modeLocked = locked || edited || removal || positioning !== null;
+        element('viewModeField').hidden = !state.areaSupported && !overview;
+        element('viewMode').value = viewMode;
+        element('viewMode').disabled = modeLocked;
         element('overviewPanel').hidden = !overview;
         if (overview) renderOverview(locked);
         element('zonePanel').hidden = area || overview;
@@ -366,9 +370,9 @@
         if (!area && !overview) renderZones(!editing || edited);
         element('areaOption').disabled = element('areaOption').hidden = !state.areaSupported;
         element('softwareOption').disabled = element('softwareOption').hidden = !state.software;
-        element('zoneModeField').hidden = !state.native || (!state.software && !state.areaSupported && !area && !overview);
+        element('zoneModeField').hidden = overview || !state.native || (!state.software && !state.areaSupported && !area);
         element('zoneMode').value = zoneMode;
-        element('zoneMode').disabled = locked || edited || removal || positioning !== null;
+        element('zoneMode').disabled = modeLocked || overview;
         element('zoneNameField').hidden = software || area;
         element('tool').closest('label').hidden = software;
         element('zoneEnabledField').hidden = software || area || !hasCells;
@@ -1257,7 +1261,7 @@
         if (!data.pending && data.status && !data.statusMode && ['PreviewNativeZoneBackup', 'SaveNativeZoneBackup'].includes(response)) {
             receiveBackup(data, response);
         }
-        const relevant = !data.statusMode || data.statusMode === zoneMode || (overviewMode() && data.statusMode === 'areas')
+        const relevant = !data.statusMode || data.statusMode === (overviewMode() ? 'areas' : zoneMode)
             || (overviewSoftwareRequest && data.statusMode === 'software');
         if (relevant && !data.pending && data.status && response === 'ReadSoftwareZones') {
             softwareReadFailed = data.status !== 'reported';
@@ -1347,6 +1351,14 @@
     }
 
     element('label').addEventListener('input', render);
+    element('viewMode').addEventListener('change', () => {
+        viewMode = element('viewMode').value;
+        hiddenLayers.clear();
+        state.status = '';
+        if (softwareMode()) selected = Math.min(selected, (zoneState().zones?.length ?? 0) + 1);
+        resetDraft();
+        render();
+    });
     element('zoneMode').addEventListener('change', () => {
         zoneMode = element('zoneMode').value;
         hiddenLayers.clear();

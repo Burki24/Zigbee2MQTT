@@ -11,7 +11,7 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## 7.0 compared with dev_V6
 
-- The FP400 **Zones + areas** view now includes software zones. Hatching shows where device or software zones overlap the excluded boundary.
+- The FP400 overview is now under **Views → Zones + areas** and includes software zones. Hatching shows where device or software zones overlap the excluded boundary.
 
 - The FP400 **Zones + areas** view combines device zones and area masks from one direct read. You can show or hide each layer independently.
 

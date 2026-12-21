@@ -81,7 +81,7 @@
         #areaPanel .check, #backupAreasField, #confirmClearField { min-height: 44px; }
         #areaDialog .actions { margin-top: .75rem; }
         .field input, .field select { width: 100%; }
-        #zoneModeField { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+        #viewModeField, #zoneModeField { grid-template-columns: auto minmax(0, 1fr); align-items: center; max-width: 100%; }
         .software-coordinates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem; }
         #softwareZoneStatus { margin: .55rem 0 0; min-height: 1.2em; }
         .check { display: flex; gap: .35rem; align-items: center; }
@@ -277,12 +277,18 @@
         <div class="layout">
             <figure class="map">
                 <div class="map-toolbar">
+                    <label id="viewModeField" class="field" hidden>
+                        <span data-label="Views"></span>
+                        <select id="viewMode">
+                            <option value="edit" data-label="Edit"></option>
+                            <option value="overview" data-label="Zones + areas"></option>
+                        </select>
+                    </label>
                     <label id="zoneModeField" class="field" hidden>
                         <span data-label="Zone type"></span>
                         <select id="zoneMode">
                             <option value="native" data-label="Device zones"></option>
                             <option id="areaOption" value="areas" data-label="Area masks" hidden></option>
-                            <option id="overviewOption" value="overview" data-label="Zones + areas" hidden></option>
                             <option id="softwareOption" value="software" data-label="Software zones"></option>
                         </select>
                     </label>

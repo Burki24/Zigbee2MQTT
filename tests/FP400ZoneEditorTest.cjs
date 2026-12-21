@@ -28,7 +28,14 @@ function openEditor(software = null, extraState = {}) {
     const makeElement = () => ({
         handlers: {}, dataset: {}, style: {setProperty() {}}, value: '', textContent: '',
         disabled: false, checked: false, width: 480, height: 600, clientWidth: 480, clientHeight: 600,
-        append(...children) { this.children = (this.children ?? []).concat(children); },
+        append(...children) {
+            for (const child of children) child.parentElement = this;
+            this.children = (this.children ?? []).concat(children);
+        },
+        remove() {
+            this.parentElement.children = this.parentElement.children.filter(child => child !== this);
+            this.parentElement = null;
+        },
         replaceChildren(...children) { this.children = children; },
         setAttribute() {}, focus() {}, closest() { return this; },
         showModal() { this.open = true; },
@@ -87,11 +94,66 @@ function openAreas(state = areaState) {
 
 function openOverview(data) {
     const editor = openEditor(null, {...areaState, overviewReady: true, ...data});
-    const mode = editor.element('zoneMode');
+    const mode = editor.element('viewMode');
+    assert.equal(editor.element('viewModeField').hidden, false);
     mode.value = 'overview';
     mode.handlers.change();
     return editor;
 }
+
+test('views separate the overview from editing and preserve the previous zone type', () => {
+    const html = readFileSync(join(__dirname, '../FP400ZoneEditor/module.html'), 'utf8');
+    const choices = id => html.split('<select id="' + id + '">')[1].split('</select>')[0];
+    assert.doesNotMatch(choices('zoneMode'), /overview/);
+    assert.match(choices('viewMode'), /value="edit".*value="overview"/s);
+    const {element, commands} = openAreas({...areaState, overviewReady: true});
+    const view = element('viewMode');
+    assert.equal(view.value, 'edit');
+    element('area2').click();
+    view.value = 'overview';
+    view.handlers.change();
+    assert.equal(element('zoneModeField').hidden, true);
+    assert.equal(element('zoneMode').disabled, true);
+    assert.equal(element('areaPanel').hidden, true);
+    view.value = 'edit';
+    view.handlers.change();
+    assert.equal(element('zoneMode').value, 'areas');
+    assert.equal(element('zoneModeField').hidden, false);
+    assert.equal(element('areaPanel').hidden, false);
+    assert.equal(commands.length, 0);
+    element('plan').handlers.click({detail: 0});
+    assert.equal(view.disabled, true);
+    element('discard').click();
+    assert.equal(view.disabled, false);
+    element('read').click();
+    assert.equal(view.disabled, true);
+    assert.equal(openEditor({zones: [], revision: 's1'}).element('viewModeField').hidden, true);
+});
+
+test('overview opened from software zones still reads the sensor and returns to the editor', () => {
+    const software = {zones: [], revision: 's1'};
+    const {element, commands, reply} = openEditor(null, {...areaState, software, overviewReady: true});
+    const choose = (id, value) => {
+        element(id).value = value;
+        element(id).handlers.change();
+    };
+    choose('zoneMode', 'software');
+    choose('viewMode', 'overview');
+    assert.equal(element('softwareRectangle').hidden, true);
+    assert.equal(element('zoneActions').hidden, true);
+    assert.equal(commands.length, 0);
+    element('read').click();
+    assert.deepEqual(commands.pop(), ['ReadAreas', {scope: 'device'}]);
+    assert.equal(element('viewMode').disabled, true);
+    reply({statusMode: 'areas', status: 'areas_loaded'});
+    assert.equal(element('viewMode').disabled, false);
+    choose('viewMode', 'edit');
+    assert.equal(element('zoneMode').value, 'software');
+    assert.equal(element('softwareRectangle').hidden, false);
+    assert.equal(commands.length, 0);
+    element('read').click();
+    assert.deepEqual(commands.pop(), ['ReadSoftwareZones', {scope: 'device'}]);
+});
 
 test('overview combines numbered zones and area symbols with local layer switches only', () => {
     const mask = 'f'.repeat(80);
@@ -116,10 +178,10 @@ test('overview combines numbered zones and area symbols with local layer switche
     items[4].click();
     assert.deepEqual(symbols.map(item => item[0]).sort(), ['5', '↔', '●'].sort());
     element('plan').handlers.click({detail: 0});
-    assert.equal(element('zoneMode').disabled, false);
+    assert.equal(element('viewMode').disabled, false);
     assert.equal(commands.length, 0);
-    element('zoneMode').value = 'native';
-    element('zoneMode').handlers.change();
+    element('viewMode').value = 'edit';
+    element('viewMode').handlers.change();
     assert.equal(element('plan').disabled, false);
     assert.equal(element('zoneActions').hidden, false);
     assert.equal(element('overviewPanel').hidden, true);
@@ -207,7 +269,7 @@ test('software refresh ignores unrelated updates and resets only reordered softw
 });
 
 test('overview requires one matching direct snapshot and recovers after a timed-out read', () => {
-    assert.equal(openEditor().element('overviewOption').hidden, true);
+    assert.equal(openEditor().element('viewModeField').hidden, true);
     const {element, commands, reply, expire, symbols} = openOverview({overviewReady: false});
     assert.equal(symbols.length, 0);
     assert.equal(commands.length, 0);
