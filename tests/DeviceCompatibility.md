@@ -79,6 +79,13 @@ Die [acht Fälle](ConverterCompatibilityCases.php) starten in [DeviceCompatibili
 
 Der Kernel-Stub speichert Sekunden. Die Tests setzen vor der nächsten Meldung nur seine beiden Zeitfelder auf unterschiedliche feste Ausgangswerte und prüfen sie danach getrennt. Der Testclient erfasst den Versand, die Testinstanz protokolliert die Variablenschreibvorgänge. Bei IKEA liest sie unmittelbar nach dem Schreiben von `action` auch `occupancy`. [Prüfnachweis und Grenzen](../docs/VERIFICATION.md#tastendrücke-und-bewegungsmeldungen).
 
+## Reporting-Attribute
+
+- `node --test --test-name-pattern="reporting:" tests/ExtensionsTest.cjs` prüft die Extension mit gemeinsam genutzten Attributobjekten, Rückverweisen, alten Feldnamen und numerischen IDs. Der Größenvergleich im automatisierten Test verwendet bewusst große synthetische Befehlstabellen und Binding-Ziele. Das Prüfziel von weniger als 5.000 Byte gilt nur für diese Testdaten.
+- `phpunit -c tests/phpunit.xml --filter testInterviewReporting tests/DevicesTest.php` prüft die sechs sichtbaren Einträge aus zehn Rohzeilen, die Endpunktanzahl der Reportings, die Auswahl von Spannung neben Wirkleistung und den Schutz unvollständiger Altbestände. Die gespeicherten Zeilen bleiben unverändert.
+- Der [Vergleich mit den originalen Clusterdefinitionen](../docs/VERIFICATION.md#reporting-attribute-und-antwortgröße) ist ein zusätzlicher lokaler Nachweis. Die Tests benötigen weder eine installierte Herdsman-Bibliothek noch eine laufende Bridge.
+
+
 ## Geräteinterviews und Endpunkte
 
 Mit `phpunit -c tests/phpunit.xml --filter testInterview tests` die Geräte-, Gruppen-, Bridge- und Routingfälle gemeinsam ausführen. Für die Extension `node --test --test-name-pattern="interview:" tests/ExtensionsTest.cjs` verwenden. Beide Läufe arbeiten ohne Funkgerät.

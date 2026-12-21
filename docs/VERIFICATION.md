@@ -2,6 +2,37 @@
 
 Stand **21.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
 
+## Reporting-Attribute und Antwortgröße
+
+**Teilpakete 17.1 bis 17.5 · 21.12.2026 · Modul 7.0 Build 2772 · Extension 6.18 für Zigbee2MQTT 2.x**
+
+### Praxisbefund vor der Korrektur
+
+Mit Build 2770 und Extension 6.17 auf beiden Bridges stimmten Gerätezuordnungen und Gruppenmitglieder mit den bekannten Endpunkten überein. Die gespeicherten Listen enthielten noch keinen Interviewstatus. Geräte- und Gruppenabfragen bestätigten den neuen Antwortaufbau. Bei SP 240 fehlten im regulären Geräteabruf die Attributnamen. Die Anzeige fasste Wirkleistung und Spannung bei gleichen Intervallen und Änderungsschwellen zusammen. Die Vergleichsgeräte mit Endpunktdaten aus dem Bridge-Cache zeigten beide Messgrößen. Die gesonderten Antwortfilter lieferten für diese Modelle keine auswertbare Nachricht. Die ursprüngliche Nachrichtengröße wurde dabei nicht gemessen.
+
+### Ursache und Korrektur
+
+[Herdsman 11.4.2](https://github.com/Koenkk/zigbee-herdsman/blob/v11.4.2/src/controller/model/endpoint.ts#L136) verwendet in einer Reporting-Zeile ein [Attribut aus der Clusterdefinition](https://github.com/Koenkk/zigbee-herdsman/blob/v11.4.2/src/zspec/zcl/utils.ts#L103). Die frühere Kopierfunktion besuchte das Objekt bereits in der Attributtabelle und übersprang die zweite Referenz. Die [Extension](../libs/IPSymconExtension2.js) erkennt Zyklen jetzt entlang des aktuellen Pfads. Sie lässt die Attribut- und Befehlstabellen in der Clusterbeschreibung weg und überträgt für bekannte Binding-Ziele die Angaben zur Identifikation. Die einzelnen Reporting-Attribute bleiben erhalten. Dies gilt für Einzelabruf und vollständige Geräteliste.
+
+Die [Formularlogik](../libs/Configuration/DeviceFormHelper.php) behandelt alte Zeilen ohne zuordenbaren Cluster oder Attribut getrennt. Sie rekonstruiert keine Namen aus Intervallen, Schwellwerten oder der Zeilenreihenfolge. Gespeicherte Daten werden beim Anzeigen nicht umgeschrieben. Nach Aktualisierung der 2.x-Extension am betroffenen Gerät die Geräteinformationen neu abrufen. Die 1.x-Extension bleibt bei 6.12.
+
+### Größenvergleich und Regression
+
+Lokaler Vergleich mit den veröffentlichten Clusterdefinitionen aus `zigbee-herdsman@11.4.2`, einem synthetischen Router mit zwei Endpunkten, drei Bindings und zehn Reporting-Zeilen. Vier Paare aus `onOff`, `activePower`, `rmsCurrent` und `rmsVoltage` sowie zweimal `currentSummDelivered` mit verschiedenen Änderungsschwellen. Gemessen wurde die UTF-8-Länge der serialisierten Antwort auf `getDeviceInfo`. Dieselbe Antwort ging anschließend an die PHP-Formularlogik.
+
+| Messwert | 6.17 / Build 2770 | 6.18 / Build 2772 |
+|---|---:|---:|
+| Gesamte Antwort in Byte | 164.225 | 2.955 |
+| Reporting-Liste in Byte | 125.596 | 2.106 |
+| Binding-Liste in Byte | 38.098 | 318 |
+| Rohzeilen mit Attribut | 0 von 10 | 10 von 10 |
+| Zeilen im Formular | 5 ohne Namen | 6 mit Namen |
+
+Die alte Vergleichsantwort überschritt die Grenze von 65.535 Byte des lokalen MQTT-Beobachters. Das ist eine mögliche Ursache für die ausgebliebenen Beobachtungen. Die Grenze gilt für diesen Beobachter. Andere Geräte, vollständige Listen und umfangreiche Exposes können weiterhin größere Nachrichten erzeugen.
+
+Die [dauerhaften Regressionstests](../tests/DeviceCompatibility.md#reporting-attribute) prüfen unter anderem Einzel- und Listenabruf, echte Zyklen, mehrfach genutzte Referenzen, Endpunktübersicht und Zeilenauswahl. Lokal bestanden 1.246 PHP-Tests mit 15.190 Assertions und 90 JavaScript-Tests. Der PHP-Lauf benötigte 130 MB bei 512 MB Prozesslimit. Keine Installation oder produktive Übernahme mit 6.18 im Rahmen von 17.1 bis 17.5. Die nächsten Praxisprüfungen stehen im [Arbeitsplan](WORK_PLAN.md).
+
+
 ## Geräteinterviews und Endpunkte
 
 **Arbeitspaket 17 · 21.12.2026 · Modul 7.0 Build 2770 · Extension 6.17 für Zigbee2MQTT 2.x**

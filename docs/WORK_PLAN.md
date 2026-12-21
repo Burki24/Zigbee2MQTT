@@ -1,12 +1,12 @@
-# Arbeitsplan nach Arbeitspaket 17
+# Arbeitsplan nach Teilpaket 17.5
 
-**Stand 21.12.2026 · Modul 7.0 Build 2770 · `Symcon-9.1_MQTT5`**
+**Stand 21.12.2026 · Modul 7.0 Build 2772 · `Symcon-9.1_MQTT5`**
 
-Die [Prüfung der Geräteinterviews und Endpunkte](VERIFICATION.md#geräteinterviews-und-endpunkte) ist lokal abgeschlossen. Der separate Schreibtest für den Zemismart-Datenpunkt 13 aus Arbeitspaket 9 bleibt zurückgestellt.
+Die [Korrekturen für Reporting und Antwortgröße](VERIFICATION.md#reporting-attribute-und-antwortgröße) sind lokal geprüft. Die ergänzende Abnahme auf den aktualisierten Bridges steht noch aus. Der separate Schreibtest für den Zemismart-Datenpunkt 13 aus Arbeitspaket 9 bleibt zurückgestellt.
 
 ## Nächste Arbeitspakete
 
-**Arbeitspaket 18 folgt beim nächsten Versionswechsel.** Dann auch den endgültigen Umgang mit Endpunkten und Reporting aus Paket 17 abgleichen.
+**Als Nächstes folgt Teilpaket 17.6 nach dem Modul- und Extension-Update.** Arbeitspaket 18 folgt beim nächsten Versionswechsel.
 
 ### Berichtslage am 21.12.2026
 
@@ -19,6 +19,12 @@ Ausgewertet wurden die Tagesberichte vom 19. und 20. Dezember bis **20.12., 07:5
 | [Zigbee2MQTT 2.15.0](https://github.com/Koenkk/zigbee2mqtt/pull/33886) und [Converter 26.145.0](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14203) | Beide Release-PRs offen. Die folgenden Vorschläge sind keine Zusage für diese Versionen. |
 
 ## Geplante Arbeiten
+
+### 17.6 bis 17.8 · Praxisprüfung und Abschluss
+
+- **17.6** Modulstand und Extension 6.18 auf beiden Bridges prüfen. Beim SP 240 die reguläre Geräteantwort und die Anzeige der getrennten Attribute für Wirkleistung und Spannung vergleichen. Bei betroffenen weiteren Modellen einschließlich FP400 Namen, Anzahl, Bindings und vorhandene Variablen vor und nach einer freigegebenen Aktualisierung abgleichen.
+- **17.7** Die Zuordnung der gespeicherten zweiten Netzwerkkarte untersuchen. Die historische Karte enthält denselben Koordinator wie die erste Karte. Vor einem neuen Scan Gateway, Basistopic und Alter des Bestands prüfen. Aus der alten Karte keine Binding-Änderung ableiten.
+- **17.8** Nach Eingang neuer Gerätebestände auf beiden Bridges Interviewstatus und bestätigte Endpunktlisten mit den Gruppenmitgliedern und Geräteinstanzen vergleichen. Die Wirkung des Empfängerschutzes gesondert bewerten.
 
 ### 18 · Abnahme beim Versionswechsel · ereignisabhängig
 
@@ -122,8 +128,10 @@ Der [Prüfnachweis](VERIFICATION.md#wiederverbindung-und-versionswechsel) vergle
 - [Aqara E1](https://github.com/Koenkk/zigbee2mqtt/issues/34077) und [FP300](https://github.com/Koenkk/zigbee2mqtt/issues/34055) getrennt beobachten. Keine künstliche Freimeldung und keine Gleichsetzung von PIR und Präsenz.
 - [Acht Regressionstests](../tests/ConverterCompatibilityCases.php), beide Anleitungen und [Gesamtlauf](VERIFICATION.md#tastendrücke-und-bewegungsmeldungen) abgeschlossen. Die beiden Converter-Vorschläge sind noch offen. Keine Änderung der Modul- oder Extension-Logik.
 
-## 17 · Erneutes Geräteinterview und Endpunkte · lokal abgeschlossen
+## 17 · Erneutes Geräteinterview und Endpunkte · bis 17.5 abgeschlossen
 
 - Manuelles Interview und erneute Abfrage nach erfolgreichem OTA-Update gegen Zigbee2MQTT und Herdsman 11.4.2 geprüft. Die Vorschläge [#2007](https://github.com/Koenkk/zigbee-herdsman/pull/2007) und [#1976](https://github.com/Koenkk/zigbee-herdsman/pull/1976) sind beim Abgleich offen.
 - Modul 7.0 Build 2770 und Extension 6.17 für 2.x schützen Geräte- und Gruppendaten vor unvollständigen Antworten. Explizite numerische Endpunkte werden gegen den bestätigten Bestand geprüft. Identische Reporting-Einträge erscheinen je Endpunkt einmal.
 - [Regressionstests und Prüfgrenzen](VERIFICATION.md#geräteinterviews-und-endpunkte) dokumentiert. Keine produktiven Interviews, OTA-Updates oder Binding-Änderungen. In Paket 18 die tatsächlich ausgelieferten Interviewzustände, Endpunktlisten und Herstellercodes prüfen.
+- **17.1 bis 17.3** Die ergänzende Praxisprüfung mit 6.17 zeigte fehlende Attributnamen. Extension 6.18 erhält gemeinsame Objektreferenzen und reduziert den Umfang der Cluster- und Binding-Daten. Identische Zeilen ohne zuordenbares Attribut bleiben in der Anzeige getrennt.
+- **17.4 und 17.5** [Regressionstests](../tests/DeviceCompatibility.md#reporting-attribute), [Messung der Antwortgröße](VERIFICATION.md#reporting-attribute-und-antwortgröße), Gesamtlauf und beide Sprachfassungen abgeschlossen. Die Extension 6.12 für 1.x bleibt unverändert.

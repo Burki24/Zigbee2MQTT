@@ -88,6 +88,8 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## Fixes
 
+- **Reporting.** Die Extension 6.18 für Zigbee2MQTT 2.x überträgt gemeinsam verwendete Attribute vollständig und verkleinert die Geräteantworten. Die Anzeige trennt alte Einträge ohne eindeutige Attributzuordnung. Bei fehlenden Namen nach dem Extension-Update am betroffenen Gerät **Geräteinformationen aktualisieren** wählen.
+
 - **Geräteinterviews.** Die Extension 6.17 für Zigbee2MQTT 2.x meldet unvollständige Interviews. Geräte und Gruppen behalten bei erkannten Zwischenständen ihre bisherigen Definitionen. Befehle an entfallene numerische Endpunkte werden bei bestätigtem Bestand abgewiesen. Die Reporting-Anzeige fasst identische Einträge pro Endpunkt zusammen.
 
 - **Netzwerkkartenexporte.** Der direkte JSON-Abruf wechselt bei Bedarf zur kompakten Darstellung und liefert bei Übergröße einen leeren String mit Hinweis. Zusammengehörige Dateien verwenden denselben Datenstand und einen gemeinsamen zufälligen Namenszusatz, damit sich zeitgleiche Exporte nicht überschreiben.

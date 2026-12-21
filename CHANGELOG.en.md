@@ -87,6 +87,8 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## Fixes
 
+- **Reporting.** Extension 6.18 for Zigbee2MQTT 2.x preserves shared attributes and reduces device response sizes. The view keeps older rows without a clear attribute identity separate. If names are missing, select **Refresh device information** on the affected device after updating the extension.
+
 - **Device interviews.** Extension 6.17 for Zigbee2MQTT 2.x reports incomplete interviews. Devices and groups retain their previous definitions when intermediate results are detected. Commands to numeric endpoints missing from a confirmed inventory are rejected. The reporting view combines identical entries per endpoint.
 
 - **Network map exports.** The direct JSON result switches to compact formatting when needed and returns an empty string with a notice if still too large. File sets share a snapshot and a random filename suffix to avoid overwriting simultaneous exports.
