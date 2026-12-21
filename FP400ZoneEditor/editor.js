@@ -656,13 +656,7 @@
                     if (mask.has(cell)) parts.push({left, top, right: left + 1, bottom: top + 1});
                 }
             }
-            // Keep the area marks visible. The legend still identifies zones entirely under a mask.
-            const free = [...zone].filter(cell => !marked.has(cell));
-            const point = zoneCaptionPoint(free, scene?.room);
-            if (point) {
-                numbers.push({id, color, point});
-                marked.add(point.cell);
-            }
+            numbers.push({id, color, cells: zone, area: zone.size});
         }
         for (const zone of overviewSoftwareZones() ?? []) {
             const id = 'S' + zone.zone_id;
@@ -670,35 +664,53 @@
             const box = FP400Grid.softwareGridBox(zone.rectangle);
             drawSoftwareBox(box);
             for (const {mask, parts} of overlaps) parts.push(...FP400Grid.maskIntersections(box, mask));
-            // Prefer a free cell centre. Narrow zones may contain no cell centres at all.
-            const free = [];
-            for (let y = Math.max(0, Math.ceil(box.top - 0.5)); y < rows && y + 0.5 < box.bottom; y++) {
-                for (let x = Math.max(0, Math.ceil(box.left - 0.5)); x < columns && x + 0.5 < box.right; x++) {
-                    const cell = y * columns + x;
-                    if (!marked.has(cell)) free.push(cell);
-                }
-            }
-            const point = zoneCaptionPoint(free, scene?.room) ?? ctx.getTransform().transformPoint({
-                x: (box.left + box.right) * size / 2, y: (box.top + box.bottom) * size / 2
-            });
-            if (point.cell !== undefined) marked.add(point.cell);
-            numbers.push({id, color: softwareColor, point});
+            numbers.push({id, color: softwareColor, box, area: (box.right - box.left) * (box.bottom - box.top)});
         }
         // Opposite diagonals keep both meanings visible where masks overlap.
         overlaps.forEach(drawOverlapHatching);
         drawAreaLayers(null, masks);
-        // Keep numbers upright when the floor plan rotates the grid.
+        drawOverviewNumbers(numbers, scene, marked);
+    }
+
+    function drawOverviewNumbers(numbers, scene, marked) {
         ctx.save();
         ctx.resetTransform();
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.font = 'bold ' + Math.min(20, size * (scene?.transform?.scale ?? 1) * 0.62) + 'px sans-serif';
         ctx.lineWidth = 3;
         ctx.strokeStyle = '#fff';
-        for (const {id, color, point} of numbers) {
-            ctx.fillStyle = color;
-            ctx.strokeText(String(id), point.x, point.y);
-            ctx.fillText(String(id), point.x, point.y);
+        const occupied = [];
+        if (scene) {
+            const [x, y] = scene.transform.sensor;
+            ctx.font = '600 14px system-ui';
+            const label = markerLabel(x, y, 'FP400', scene.room);
+            occupied.push({x, y, halfWidth: 7, halfHeight: 7},
+                {x: label.x + label.width / 2, y: label.y - 5, halfWidth: label.width / 2 + 2, halfHeight: 10});
+        } else {
+            occupied.push({x: canvas.width / 2, y: canvas.height - 4, halfWidth: 7, halfHeight: 7});
+        }
+        const layout = {size, scene, marked, occupied, zones: numbers};
+        const normal = Math.min(20, size * (scene?.transform?.scale ?? 1) * 0.62);
+        const minimum = Math.min(9, normal);
+        // Smaller zones have fewer alternatives. Keep the legend when even the smallest label cannot fit.
+        for (const zone of numbers.sort((a, b) => a.area - b.area)) {
+            const label = String(zone.id);
+            for (const px of new Set([normal, Math.max(minimum, normal * 0.8), minimum])) {
+                ctx.font = 'bold ' + px + 'px sans-serif';
+                const metrics = ctx.measureText(label);
+                const padding = ctx.lineWidth / 2 + 1;
+                const halfWidth = Math.max(metrics.width / 2, metrics.actualBoundingBoxLeft || 0,
+                    metrics.actualBoundingBoxRight || 0) + padding;
+                const halfHeight = Math.max(px * 0.4, metrics.actualBoundingBoxAscent || 0,
+                    metrics.actualBoundingBoxDescent || 0) + padding;
+                const point = FP400Grid.overviewLabelPoint(zone, halfWidth, halfHeight, layout);
+                if (!point) continue;
+                occupied.push(point);
+                ctx.fillStyle = zone.color;
+                ctx.strokeText(label, point.x, point.y);
+                ctx.fillText(label, point.x, point.y);
+                break;
+            }
         }
         ctx.restore();
     }
@@ -729,6 +741,11 @@
         ctx.restore();
     }
 
+    function markerLabel(x, y, name, room) {
+        const width = ctx.measureText(name).width;
+        return {width, x: x + width > canvas.width - 14 ? x - width - 8 : x + 8, y: Math.max(14, room.top - 2, y - 7)};
+    }
+
     function drawRoomMarkers({room, placement}) {
         const point = ([x, y]) => [room.left + x * room.width, room.top + y * room.height];
         const [sensor, direction] = placement.points.map(point);
@@ -751,11 +768,9 @@
             else ctx.arc(x, y, radius, 0, 2 * Math.PI);
             ctx.fill();
             ctx.stroke();
-            const labelWidth = ctx.measureText(name).width;
-            const labelX = x + labelWidth > canvas.width - 14 ? x - labelWidth - 8 : x + 8;
-            const labelY = Math.max(14, room.top - 2, y - 7);
-            ctx.strokeText(name, labelX, labelY);
-            ctx.fillText(name, labelX, labelY);
+            const label = markerLabel(x, y, name, room);
+            ctx.strokeText(name, label.x, label.y);
+            ctx.fillText(name, label.x, label.y);
         }
         const active = positioning && !positioning.measuring ? Number(element('placementPoint').value) : -1;
         if (sensor) marker(sensor, 'FP400', placement.mode === 'wall', active === 0);

@@ -52,6 +52,8 @@ Lokal trennt **Ansichten** die Bearbeitung von der Übersicht. In der Testkachel
 
 **Schraffuren für Störquellen und Randbereiche**. Beide Übersichten wurden mit synthetischen Zonen und Masken geprüft. Die Tests unterscheiden die Farben und Richtungen der Schraffuren, prüfen die Schnittfläche innerhalb einzelner Rasterzellen und das Ausblenden von Zonen und Masken. In der Konfigurationsansicht bleiben die bisherigen Symbole erhalten. Die lokale Browserprüfung umfasste Raumansicht, Sensorraster, Kreuzmuster, Legende, Tastatur und Mausrad bei 320, 980 und 1150 Pixeln Fensterbreite. Die neue Störquellenmarkierung wurde bislang nur lokal geprüft.
 
+**Automatische Zonenbeschriftung**. Die Regressionstests prüfen die Position der gesamten Beschriftung einschließlich Kontur in beiden Übersichten. Abgedeckt sind ein- und ausgeblendete Störquellen, kleine und überlappende Zonen, Aussparungen im Geräteraster sowie gedrehte und angeschnittene Grundrisse. Die lokale Browserprüfung mit synthetischen Zonen umfasste Raumansicht und Sensorraster, den Ebenenwechsel sowie die Erreichbarkeit der Legende bei 320 und 1060 Pixeln Fensterbreite. Die neue Platzierung wurde nur lokal geprüft.
+
 ## Vorprüfung für Arbeitspaket 18
 
 **Teilpakete 18.1 bis 18.4 · 21.12.2026 · Basis 7.0 Build 2776**. Der [Arbeitsplan](WORK_PLAN.md) unterscheidet den installierbaren Entwicklungsstand von offenen Upstream-Vorschlägen. Die folgenden Tests verwenden lokale Symcon- und MQTT-Testinstanzen mit synthetischen Definitionen. Die [ergänzende Praxisprüfung auf Build 2778](#praxisprüfung-der-cache-korrekturen) ist separat dokumentiert.

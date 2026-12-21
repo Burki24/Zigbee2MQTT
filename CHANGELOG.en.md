@@ -11,6 +11,8 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## 7.0 compared with dev_V6
 
+- Both FP400 overviews adjust the position and size of zone numbers to the available space. Numbers stay inside their zones even when the floor plan is rotated or masks are hidden. If space is too limited, the number appears only in the legend.
+
 - The FP400 **Views** menu offers **Configuration view**, **Zones + areas** and **Software zones + areas**. The last view hides all device zones. Both overviews use orange hatching for overlaps with interference sources and red hatching for overlaps with the excluded boundary. The lines cross where both masks overlap a zone.
 
 - The FP400 **Zones + areas** view combines device zones and area masks from one direct read. You can show or hide each layer independently.

@@ -144,6 +144,88 @@ const FP400Grid = (() => {
         return {scale, angle, sensor, toGrid, cellInRoom, toSensor, fromSensor};
     }
 
+    // Text stays upright. Project its padded screen bounds onto the sensor axes.
+    function overviewLabelPoint(zone, halfWidth, halfHeight, {size, scene, marked, occupied, zones = []}) {
+        const {cells, box} = zone;
+        const {room, transform} = scene ?? {};
+        const scale = size * (transform?.scale ?? 1);
+        const cos = Math.abs(Math.cos(transform?.angle ?? 0));
+        const sin = Math.abs(Math.sin(transform?.angle ?? 0));
+        const dx = (cos * halfWidth + sin * halfHeight) / scale;
+        const dy = (sin * halfWidth + cos * halfHeight) / scale;
+        const frame = room ?? {left: 0, top: 0, width: columns * size, height: rows * size};
+        if (frame.width < halfWidth * 2 || frame.height < halfHeight * 2) return null;
+        const clamp = (n, low, high) => Math.max(low, Math.min(n, high));
+        let best = null;
+        let distance = Infinity;
+        let centreX, centreY;
+
+        function consider(gx, gy) {
+            const [px, py] = transform ? transform.fromSensor((gx - columns / 2) * 50, (rows - gy) * 50)
+                : [gx * size, gy * size];
+            const x = clamp(px, frame.left + halfWidth, frame.left + frame.width - halfWidth);
+            const y = clamp(py, frame.top + halfHeight, frame.top + frame.height - halfHeight);
+            if (x !== px || y !== py) {
+                const [sx, sy] = transform ? transform.toGrid(x, y) : [x, y];
+                gx = sx / size;
+                gy = sy / size;
+            }
+            let score = (gx - centreX) ** 2 + (gy - centreY) ** 2;
+            if (score >= distance) return;
+            if (occupied.some(other => Math.abs(x - other.x) < halfWidth + other.halfWidth
+                && Math.abs(y - other.y) < halfHeight + other.halfHeight)) return;
+
+            const left = gx - dx, right = gx + dx, top = gy - dy, bottom = gy + dy;
+            if (box && (left < box.left || right > box.right || top < box.top || bottom > box.bottom)) return;
+            if (cells && (left < 0 || right > columns || top < 0 || bottom > rows)) return;
+            // Check every touched cell, including holes in irregular device zones.
+            const touched = [];
+            for (let row = Math.max(0, Math.floor(top)); row < Math.min(rows, bottom); row++) {
+                for (let col = Math.max(0, Math.floor(left)); col < Math.min(columns, right); col++) {
+                    const cell = row * columns + col;
+                    if (marked.has(cell) || (cells && !cells.has(cell))) return;
+                    touched.push(cell);
+                }
+            }
+            // Prefer a nearby unambiguous spot, but allow nested or coincident zones.
+            const shared = zones.some(other => {
+                if (other === zone) return false;
+                if (other.cells) return touched.some(cell => other.cells.has(cell));
+                return left < other.box.right && right > other.box.left && top < other.box.bottom && bottom > other.box.top;
+            });
+            if (shared) score += 4;
+            if (score >= distance) return;
+            distance = score;
+            best = {x, y, halfWidth, halfHeight};
+        }
+
+        if (box) {
+            centreX = (box.left + box.right) / 2;
+            centreY = (box.top + box.bottom) / 2;
+            if (box.right - box.left < 2 * dx || box.bottom - box.top < 2 * dy) return null;
+            consider(centreX, centreY);
+            if (distance === 0) return best;
+            // Include partial cells and keep the search bounded even for rectangles outside the grid.
+            function candidates(low, high, margin, limit) {
+                const values = new Set([(low + high) / 2, low + margin, high - margin]);
+                for (let i = Math.max(0, Math.floor(low)); i < Math.min(limit, high); i++) {
+                    values.add((Math.max(low, i) + Math.min(high, i + 1)) / 2);
+                }
+                return values;
+            }
+            const xs = candidates(box.left, box.right, dx, columns);
+            const ys = candidates(box.top, box.bottom, dy, rows);
+            for (const x of xs) for (const y of ys) consider(x, y);
+        } else if (cells.size) {
+            const points = [...cells].map(cell => [cell % columns + 0.5, Math.floor(cell / columns) + 0.5]);
+            centreX = points.reduce((sum, [x]) => sum + x, 0) / points.length;
+            centreY = points.reduce((sum, [, y]) => sum + y, 0) / points.length;
+            consider(centreX, centreY);
+            for (const [x, y] of points) consider(x, y);
+        }
+        return best;
+    }
+
     function rectangleBetween(a, b) {
         const x = [Math.round(a[0]), Math.round(b[0])].sort((first, second) => first - second);
         const y = [Math.round(a[1]), Math.round(b[1])].sort((first, second) => first - second);
@@ -175,7 +257,7 @@ const FP400Grid = (() => {
     }
 
     return {columns, rows, encode, decode, compareMasks, cellsBetween, fitRoom, roomTransform, snapDirection,
-        rectangleBetween, softwareGridBox, maskIntersections, edgeIntersections: maskIntersections};
+        rectangleBetween, softwareGridBox, maskIntersections, edgeIntersections: maskIntersections, overviewLabelPoint};
 })();
 
 if (typeof module !== 'undefined' && module.exports) {

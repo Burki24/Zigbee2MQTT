@@ -17,6 +17,7 @@ function openEditor(software = null, extraState = {}) {
     const commands = [];
     let responseTimeout;
     const symbols = [];
+    const fonts = new Map();
     const clips = [];
     const stripes = [];
     let startY, direction;
@@ -29,9 +30,15 @@ function openEditor(software = null, extraState = {}) {
             if (this.lineWidth === 1.5 && direction) stripes.push([this.strokeStyle, direction]);
         },
         rect(...args) { clips.push(args); },
-        fillText(mark, x, y) { symbols.push([mark, x, y]); },
+        fillText(mark, x, y) {
+            symbols.push([mark, x, y]);
+            fonts.set(mark, this.font);
+        },
         getTransform: () => ({transformPoint: point => point}),
-        measureText: text => ({width: text.length})
+        measureText(text) {
+            const px = parseFloat(this.font?.split(' ')[1]) || 14;
+            return {width: text.length * px * 0.55, actualBoundingBoxAscent: px * 0.4, actualBoundingBoxDescent: px * 0.4};
+        }
     }, {get: (target, key) => target[key] ?? (() => {})});
     const makeElement = () => ({
         handlers: {}, dataset: {}, style: {setProperty() {}}, value: '', textContent: '',
@@ -80,7 +87,7 @@ function openEditor(software = null, extraState = {}) {
     }
 
     return {
-        element, commands, zone, openBackups, symbols, clips, stripes,
+        element, commands, zone, openBackups, symbols, fonts, clips, stripes,
         reply: fields => sandbox.handleMessage({...state, ...fields}),
         expire: () => responseTimeout()
     };
@@ -247,6 +254,44 @@ test('overview combines numbered zones and area symbols with local layer switche
     assert.equal(element('plan').disabled, false);
     assert.equal(element('zoneActions').hidden, false);
     assert.equal(element('overviewPanel').hidden, true);
+});
+
+for (const view of ['overview', 'softwareOverview']) {
+    test(view + ' keeps the entire software label inside the rectangle when hiding interference', () => {
+        const software = {revision: 's1', zones: [
+            {zone_id: 1, rectangle: {x_min: 275, x_max: 365, y_min: 0, y_max: 85}}
+        ]};
+        const areas = {...areaState.areas, edge_mask_hex: '0'.repeat(80)};
+        const {element, symbols, commands, fonts} = openOverview({software, zones: [], areas}, view);
+        const interference = element('overviewLayers').children[2];
+        const position = () => {
+            const [, x, y] = symbols.find(([id]) => id === 'S1');
+            const px = parseFloat(fonts.get('S1').split(' ')[1]);
+            assert.ok(x - px * 0.55 - 1.5 >= 405 && x + px * 0.55 + 1.5 <= 459);
+            assert.ok(y - px * 0.4 - 1.5 >= 549 && y + px * 0.4 + 1.5 <= 600);
+            return [x, y];
+        };
+        const before = position();
+        interference.click();
+        assert.deepEqual(position(), [432, 574.5]);
+        interference.click();
+        assert.deepEqual(position(), before);
+        assert.equal(commands.length, 0);
+    });
+}
+
+test('overlapping labels avoid each other and tiny rectangles remain in the legend', () => {
+    const rectangle = {x_min: -100, x_max: 100, y_min: 200, y_max: 300};
+    const software = {revision: 's1', zones: [
+        {zone_id: 1, rectangle}, {zone_id: 2, rectangle},
+        {zone_id: 3, rectangle: {...rectangle, x_max: -99}}
+    ]};
+    const {element, symbols} = openOverview({software}, 'softwareOverview');
+    const labels = symbols.filter(([id]) => id.startsWith('S'));
+    assert.equal(element('overviewLayers').children.length, 6);
+    assert.deepEqual(labels.map(([id]) => id).sort(), ['S1', 'S2']);
+    const [[, x, y], [, otherX, otherY]] = labels;
+    assert.ok(Math.abs(x - otherX) >= 24 || Math.abs(y - otherY) >= 18);
 });
 
 test('overview clips hatching to the visible software rectangle and the excluded part of a cell', () => {

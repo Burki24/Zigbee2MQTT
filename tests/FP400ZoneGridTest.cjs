@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {encode, decode, compareMasks, cellsBetween, fitRoom, roomTransform, snapDirection, rectangleBetween,
-    softwareGridBox, edgeIntersections} = require('../FP400ZoneEditor/grid.js');
+    softwareGridBox, edgeIntersections, overviewLabelPoint} = require('../FP400ZoneEditor/grid.js');
 
 test('comparison maps the sensor corners and colors changes in the direction of a restore', () => {
     const saved = '8001' + '00'.repeat(38);
@@ -46,6 +46,46 @@ test('software rectangles use centimetres on the rotated sensor axes', () => {
     const box = softwareGridBox(rectangle);
     assert.deepEqual(toGrid(262, 362).map(Math.round), [box.left * 30, box.bottom * 30]);
     assert.deepEqual(toGrid(312, 437).map(Math.round), [box.right * 30, box.top * 30]);
+});
+
+test('upright labels fit inside the rotated software rectangle and the visible room', () => {
+    const room = fitRoom(480, 600, 6, 5);
+    const placement = {mode: 'ceiling', points: [[0.35, 0.6], [0.8, 0.2]]};
+    const transform = roomTransform(placement, room, 30);
+    const layout = {size: 30, scene: {room, transform}, marked: new Set(), occupied: []};
+    const box = softwareGridBox({x_min: -75, x_max: 75, y_min: 130, y_max: 610});
+    const point = overviewLabelPoint({box}, 15, 11, layout);
+    assert.ok(point);
+    for (const x of [point.x - 15, point.x + 15]) {
+        for (const y of [point.y - 11, point.y + 11]) {
+            assert.ok(x >= room.left && x <= room.left + room.width);
+            assert.ok(y >= room.top && y <= room.top + room.height);
+            const [gx, gy] = transform.toGrid(x, y);
+            assert.ok(gx / 30 >= box.left && gx / 30 <= box.right);
+            assert.ok(gy / 30 >= box.top && gy / 30 <= box.bottom);
+        }
+    }
+    const narrow = softwareGridBox({x_min: -20, x_max: 20, y_min: 130, y_max: 220});
+    assert.equal(overviewLabelPoint({box: narrow}, 15, 11, layout), null);
+});
+
+test('native numbers stay out of holes, masks and protected screen areas', () => {
+    const cells = new Set([0, 1, 2, 16, 18, 32, 33, 34]);
+    const layout = {size: 30, marked: new Set([1, 16, 18]), occupied: [{x: 45, y: 75, halfWidth: 9, halfHeight: 12}]};
+    const point = overviewLabelPoint({cells}, 9, 12, layout);
+    assert.ok([15, 75].includes(point.x) && [15, 75].includes(point.y));
+    assert.equal(overviewLabelPoint({cells}, 16, 16, layout), null);
+    assert.equal(overviewLabelPoint({cells: new Set([1])}, 5, 5, layout), null);
+});
+
+test('nearby clear label positions are preferred to another zone outline', () => {
+    const device = {cells: new Set([0, 1, 2])};
+    const software = {box: {left: 1.5, right: 3.5, top: 0, bottom: 1}};
+    const layout = {size: 30, marked: new Set(), occupied: [], zones: [device, software]};
+    assert.equal(overviewLabelPoint(device, 8, 10, layout).x, 15);
+    assert.ok(overviewLabelPoint(software, 6, 10, layout).x >= 96);
+    layout.marked.add(0);
+    assert.equal(overviewLabelPoint(device, 8, 10, layout).x, 45);
 });
 
 test('mask coordinates follow the sensor frame in both axes', () => {
