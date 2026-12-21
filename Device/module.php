@@ -62,6 +62,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
         $this->RegisterAttributeString('Model', '');
         $this->RegisterAttributeString(self::COMPATIBILITY_ATTRIBUTE, '');
         $this->RegisterAttributeString('Icon', '');
+        $this->RegisterAttributeArray('EndpointCacheBaseline', []);
         $this->RegisterAttributeArray(self::DEVICE_ROUTING_TABLE, []);
         $this->RegisterAttributeArray(self::DEVICE_OBSERVED_ROUTE, []);
         $this->RegisterAttributeArray(self::FP400_STATUS_IDS, []);
@@ -694,7 +695,12 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
         if ($refreshEndpoints) {
             $endpoints = \is_array($Result['endpoints'] ?? null) ? $Result['endpoints'] : [];
             // Ab Extension 6.17 sind auch bewusst leere Bindings und Reportings Teil der aktuellen Antwort.
-            $this->WriteAttributeArray(parent::ATTRIBUTE_DEVICE_ENDPOINTS, ($Result['interview_state'] ?? '') === 'SUCCESSFUL'
+            $confirmed = ($Result['interview_state'] ?? '') === 'SUCCESSFUL';
+            $this->WriteAttributeArray('EndpointCacheBaseline', $confirmed ? [
+                'scope'       => $this->CompatibilityScope(),
+                'fingerprint' => self::EndpointCacheFingerprint($this->ReadBridgeCachedDeviceEndpoints())
+            ] : []);
+            $this->WriteAttributeArray(parent::ATTRIBUTE_DEVICE_ENDPOINTS, $confirmed
                 ? $endpoints : $this->MergeBridgeCachedDeviceEndpoints($endpoints));
         }
         $this->WriteAttributeArray(parent::ATTRIBUTE_FILTERED, \is_array($filteredAttributes) ? $filteredAttributes : []);

@@ -317,6 +317,8 @@ Die Auswahl eines bestehenden Bindings füllt **Binden** und **Lösen** mit Quel
 
 Vorhandene Bindings und Reportings werden aus dem von Zigbee2MQTT veröffentlichten `bridge/devices` Cache gelesen. Zigbee2MQTT stellt dafür keinen separaten "Binding lesen"-Request bereit. Wenn ein Binding gerade erst angelegt oder in Zigbee2MQTT geändert wurde, kann die Anzeige zunächst leer bleiben. Mit **Endpoint-Daten aktualisieren** liest die Device-Konfiguration den aktuellen Bridge-Cache erneut ein und baut die Übersichten neu auf. Der Button ruft keine Geräteinformationen über die Symcon-Extension ab und ist deshalb unabhängig vom `getDeviceInfo` Request.
 
+Meldet die Extension ein erfolgreiches Interview, behält **Endpoint-Daten aktualisieren** die bestätigten Details bei, solange der Bridge-Cache unverändert ist oder aus einer gespeicherten MQTT-Meldung stammt. Das gilt auch nach einem Neustart der Geräteinstanz. Eine geänderte Live-Liste kann neue Details liefern. Bei veraltetem Bestand nach Abschluss des Interviews **Geräteinformationen aktualisieren** wählen.
+
 Über den Binding-Bereich können Geräte oder Gruppen direkt gebunden oder wieder gelöst werden. Der Quell-Endpoint wird aus den bekannten Endpoints des Geräts als Auswahl angeboten. Als Ziel können lokale Zigbee2MQTT-Geräte- und Gruppeninstanzen desselben MQTT-Splitters und MQTT-Basistopics sowie von der zugehörigen Bridge gemeldete Geräte und Gruppen ausgewählt werden. Die Cluster-Auswahl wird aus den bekannten Clustern des Quell-Endpoints aufgebaut und beim Wechsel von Endpoint oder Zielgerät aktualisiert. Bleibt der Quell-Endpoint leer, wird das Gerät ohne Endpoint-Suffix verwendet.
 
 Ein typisches Beispiel ist ein Zigbee-Taster, der eine Lampe oder eine Gruppe direkt schalten soll:

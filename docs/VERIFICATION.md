@@ -2,6 +2,48 @@
 
 Stand **21.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
 
+## Vorprüfung für Arbeitspaket 18
+
+**Teilpakete 18.1 bis 18.4 · 21.12.2026 · Basis 7.0 Build 2776**. Der [Arbeitsplan](WORK_PLAN.md) unterscheidet den installierbaren Entwicklungsstand von offenen Upstream-Vorschlägen. Die folgenden Tests verwenden lokale Symcon- und MQTT-Testinstanzen mit synthetischen Definitionen. Es gab keinen Zugriff auf eine produktive Installation.
+
+### 18.1 · Welche Endpunktdaten Vorrang haben
+
+Bei einer erfolgreichen Extension-Antwort mit unveränderter Endpunktnummer konnten gelöschte Cluster, Bindings und Reportings beim nächsten Klick auf **Endpoint-Daten aktualisieren** wieder erscheinen. Zusätzlich konnte ein nachträglich zugestellter MQTT-Bestand mit Retain-Flag einen entfernten Endpunkt oder ein gesperrtes Gerät wieder für Befehle freigeben. Alle neun ursprünglichen Fälle in [DeviceUpdateCases](../tests/DeviceUpdateCases.php) schlugen vor der Korrektur fehl. Weitere Fehlernachweise betreffen die Reihenfolge der Objektfelder und die erste gespeicherte Liste nach einer bereits bestätigten Extension-Antwort.
+
+| Prüfablauf | Erwartetes und beobachtetes Verhalten |
+|---|---|
+| Endpunkt entfällt, Extension oder Bridge zuerst | Einzel- und Sammelabruf lehnen widersprüchliche ID-Listen ab. Bei Übereinstimmung gilt die neue Liste. Ein späterer Retain-Versand innerhalb derselben Verbindung gibt den entfernten Endpunkt nicht wieder frei. |
+| ID bleibt gleich, Details entfallen | Nach erfolgreicher Extension-Antwort bleibt der neue Stand auch nach einem Neustart der Geräteinstanz erhalten. Eine andere Reihenfolge von JSON-Objektfeldern zählt nicht als Änderung. |
+| Erste gespeicherte Geräteliste nach der Extension-Antwort | Die Bridge kann sich initialisieren. Der manuelle Cache-Abruf überschreibt die bestätigten Details nicht. Eine geänderte Live-Liste kann anschließend übernommen werden. |
+| Unvollständiges Interview oder fehlender Status | Laufende und fehlgeschlagene Interviews bleiben gesperrt. Ältere Definitionen ohne Interviewstatus nutzen weiterhin die bisherige Ergänzung aus dem Cache. |
+| Reporting und [Herstellercodes](../tests/DevicesTest.php) | Fehlende und auf `null` gesetzte Codes in beiden Schreibweisen werden bei sonst gleichen Zeilen zusammengefasst. Null als Zahl, abweichende Codes, Intervalle und Endpunkte bleiben getrennt. Die Rohdaten bleiben erhalten. |
+
+**Speicherung.** Das neue Geräteattribut `EndpointCacheBaseline` startet leer. Es enthält nach erfolgreichem Abruf den Zuordnungskontext und eine Prüfsumme des zu diesem Zeitpunkt vorliegenden Bridge-Eintrags. Eine geänderte, passende Live-Liste löst die Sperre beim Cache-Abruf. Ein später neu angelegtes identisches Binding kann so wieder erscheinen. Es gibt keine zweite persistente Kopie der Endpunktlisten und keinen zusätzlichen MQTT-Auftrag. Für vorhandene Geräte wird der Vergleichsstand beim nächsten erfolgreichen Geräteabruf aufgebaut.
+
+**Grenze der Reihenfolge.** Der [Verbindungstest](../tests/MQTTReconnectTest.php) prüft den Vorrang einer Live-Liste mit Interviewdaten, ein ausdrückliches `[]` und die Initialisierung nach Wiederverbindung. In der Bridge ist dieser Vorrang an die aktuelle Verbindung und das Basistopic gebunden. Die Herkunft gespeicherter Listen ist im Snapshot optional an `devices.retained` erkennbar. Ohne Versionszähler des Absenders kann das Modul zwei unterschiedliche reguläre Listen nur in Empfangsreihenfolge auswerten. Ein Wechsel der Verbindung belegt für sich keine Aktualität.
+
+### 18.2 · Rollläden und Licht
+
+- **MINI-ZBRBS.** Die Symcon-Variablen übernehmen gemeldete Position, Bewegung und Zustand bei beiden Werten von `invert_cover`. Die Befehle OPEN, CLOSE und STOP bleiben unverändert. Der Entwurf für `motor_reversal` und die Zusatzlaufzeit wurde mit 0, 0,5, 119,5 und 120 Sekunden geprüft. Keine zweite Invertierung im Modul. Die tatsächliche Motordrehrichtung bleibt eine Hardwarefrage.
+- **WZ5_dim_2 / TS0505B.** Der [Gerätebericht](https://github.com/Koenkk/zigbee2mqtt/issues/34080) betrifft die Variante `_TZB210_3zfp8mki` im RGB+CCW-Modus. Eine Gerätefirmware ist dort nicht ausgewiesen. Für Ein, Aus und Helligkeit bleiben 0, 0,5 und 3 Sekunden in Geräte- und [Gruppenbefehlen](../tests/GroupTest.php) erhalten. Der [Szenentest](../tests/BridgeTest.php) prüft die Zeit beim Anlegen und die reine Szenen-ID beim Abruf. Der Test endet beim gesendeten Auftrag. Über das reale Dimmverhalten entscheidet auch der Converter.
+- **MINI-ZBDIM.** Die Testdefinition mit erweitertem Wertebereich nimmt 0 und 0,5 Sekunden als Einschaltverzögerung an. `dimmer_transition_time` bleibt unabhängig. Die reale Verfügbarkeit von null Sekunden bleibt für 18.6 vorgemerkt.
+
+### 18.3 · Tasten und Kanäle
+
+[Neue Fälle](../tests/DeviceUpdateCases.php) und [bestehende Ereignistests](../tests/ConverterCompatibilityCases.php) prüfen Legrand, EnOcean und IKEA. Jede zugestellte Aktion aktualisiert die Variable genau einmal. Eine identische Wiederholung lässt den Änderungszeitpunkt unverändert. Der Test simuliert den Zeitabstand über die Variablenzeitpunkte. Eine verspätete Funkkopie lässt sich allein am MQTT-Aktionswert nicht von einer weiteren Betätigung unterscheiden. Es gibt keinen Zeitfilter. Beschreibungsdaten und eine Aktualisierung der Definition lösen keine zusätzlichen Tastenaktionen aus.
+
+Beim YIJA-M8-Pro teilen vier logische Kanäle den Endpunkt 1. Zwölf Variablen für Schalter, Vorhänge und Dimmer erhielten unterschiedliche IDs. Jede getestete Aktion sendete ausschließlich die zugehörige Eigenschaft. Szenen- und Gruppentasten erzeugten einzelne Ereignisse ohne Schaltbefehl.
+
+### 18.4 · Bestehende Automationen
+
+Der AVATTO-Schreibschutz blieb nach Neustart und Rückwechsel über Skript-, freie und bestätigte Befehle wirksam. Die eigene Aktion der alten Boost-Variable blieb zugeordnet. Beim TO-Q-SA1 veränderte eine reine Energiemeldung keinen Aktualisierungszeitpunkt der drei Momentanwerte. Erneut übermittelte identische Messwerte aktualisierten die Zeitpunkte ohne Wertänderung.
+
+Die Wartungstests erhalten eine referenzierte Ganzzahlvariable für Spannung und die bisherigen Variablen für `indicator_mode` und `calibration` einschließlich eigener Aktionen. Die produktive Nutzung dieser Altvariablen bleibt vor einer individuellen Bereinigung zu klären. Der lokale Test enthält keine Aussage über dynamische Verweise in Benutzerskripten.
+
+### Prüfstand und nächste Abnahme
+
+25 neue Testfälle und ein erweiterter Reporting-Test. Der gezielte Lauf bestand mit 127 Tests und 1.848 Assertions. Im Gesamtlauf bestanden 1.273 PHP-Tests mit 15.624 Assertions und 90 JavaScript-Tests. Die Strukturprüfung ist im PHP-Lauf enthalten. PHP CS Fixer, Syntax, JSON und Dokumentationsprüfung bestanden. Es gab keine Änderung an der Extension oder an Kacheln. Keine visuelle Client- oder Hardwareprüfung. Die Versionsabnahme 18.5 bis 18.8 bleibt offen.
+
 ## Abschluss von Arbeitspaket 17
 
 **Teilpakete 17.6 bis 17.9 · 21.12.2026**. Beide Bridges waren online. Geprüft wurden Symcon 10.0, Modul 7.0 Build 2772, Extension 6.18, Zigbee2MQTT 2.14.4-dev, Herdsman 11.4.2 und Converter 26.144.0. Die Nachprüfung für 17.9 erfolgte mit Build 2774 und unveränderter Extension 6.18.

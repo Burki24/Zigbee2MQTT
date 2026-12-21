@@ -88,6 +88,8 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## Fixes
 
+- **Endpunkt-Cache.** Beim erneuten Lesen eines unveränderten Cache-Eintrags bleiben bestätigte Cluster, Bindings und Reportings erhalten. Eine gespeicherte Geräteliste kann nach einer Live-Meldung mit Interviewdaten auf derselben Verbindung keine entfernten Endpunkte mehr freigeben.
+
 - Modell und Dokumentationslink bleiben auch bei fehlendem Gerätebild verfügbar. Das Modul erkennt WebP-Bilder auch unter einer PNG-Adresse, etwa beim SBTR-001AEU. Eine manuelle Aktualisierung der Geräteinformationen lädt fehlende Bilder erneut.
 - **Reporting.** Die Extension 6.18 für Zigbee2MQTT 2.x überträgt gemeinsam verwendete Attribute vollständig und verkleinert die Geräteantworten. Die Anzeige trennt alte Einträge ohne eindeutige Attributzuordnung. Bei fehlenden Namen nach dem Extension-Update am betroffenen Gerät **Geräteinformationen aktualisieren** wählen.
 

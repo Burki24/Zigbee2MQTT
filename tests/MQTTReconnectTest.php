@@ -632,6 +632,26 @@ final class MQTTReconnectTest extends TestCase
         $this->assertSame($before['VariableCustomAction'], IPS_GetVariable($id)['VariableCustomAction']);
     }
 
+    public function testDeviceUpdateRetainedInventoryCanInitializeANewConnection(): void
+    {
+        $row = ['type' => 'Router', 'friendly_name' => 'Desk', 'ieee_address' => self::A, 'interview_state' => 'SUCCESSFUL'];
+        $first = $row + ['endpoints' => [1 => ['id' => 1]]];
+        $second = $row + ['endpoints' => [2 => ['id' => 2]]];
+        $this->report('devices', [$first], true);
+        $this->assertSame($first['endpoints'], $this->cached('endpoints'));
+        $this->report('devices', [$second]);
+        $this->report('devices', [$first], true);
+        $this->assertSame($second['endpoints'], $this->cached('endpoints'));
+        $this->assertFalse($this->device->Command('1/set', '{"state":"ON"}'));
+        $this->report('devices', []);
+        $this->report('devices', [$first], true);
+        $this->assertSame([], $this->cached('devices'));
+        $this->interrupt('parent');
+        $this->report('devices', [$second], true);
+        $this->assertSame($second['endpoints'], $this->cached('endpoints'));
+        $this->assertSame([], $this->topics());
+    }
+
     public function testInventoryDistinguishesMissingFromExplicitlyEmptyLists(): void
     {
         $this->rawInventory('devices', '{}', true);

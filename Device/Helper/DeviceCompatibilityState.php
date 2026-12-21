@@ -162,7 +162,7 @@ trait DeviceCompatibilityState
         return $payload;
     }
 
-    private function CompatibilityScope(): array
+    protected function CompatibilityScope(): array
     {
         return [
             'gateway' => (int) IPS_GetInstance($this->InstanceID)['ConnectionID'],

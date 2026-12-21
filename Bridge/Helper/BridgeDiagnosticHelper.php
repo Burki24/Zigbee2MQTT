@@ -313,8 +313,13 @@ trait BridgeDiagnosticHelper
     /**
      * Aktualisiert Diagnose-Listen aus bridge/devices.
      */
-    private function UpdateDeviceDiagnostics(array $devices): void
+    private function UpdateDeviceDiagnostics(array $devices, bool $retained): void
     {
+        // Ein erneutes Abo darf einen laufenden oder abgeschlossenen Interviewstand nicht zurücksetzen.
+        if ($retained && $devices !== [] && $this->GetBuffer('LiveDeviceInventory') === '1') {
+            return;
+        }
+        $hasInterview = false;
         $networkDevices = [];
         $unsupported = [];
         $interviewIssues = [];
@@ -323,6 +328,7 @@ trait BridgeDiagnosticHelper
                 continue;
             }
 
+            $hasInterview = $hasInterview || \Zigbee2MQTT\DeviceInterview::Status($device) !== '';
             $row = $this->BuildDeviceDiagnosticRow($device);
             if (($row['status'] ?? '') !== 'Coordinator') {
                 $networkDevices[] = $this->BuildCachedNetworkDeviceRow($device, $row);
@@ -340,7 +346,11 @@ trait BridgeDiagnosticHelper
 
         usort($networkDevices, static fn (array $left, array $right): int => strnatcasecmp($left['friendly_name'], $right['friendly_name']));
         $this->WriteAttributeArray(self::ATTRIBUTE_NETWORK_DEVICES, $networkDevices);
-        $this->WriteAttributeArray(self::ATTRIBUTE_NETWORK_SOURCE, $this->NetworkSource());
+        $this->WriteAttributeArray(self::ATTRIBUTE_NETWORK_SOURCE, $this->NetworkSource() + ['retained' => $retained]);
+        if (!$retained) {
+            // Ältere Listen ohne Interviewdaten behalten das bisherige Verhalten.
+            $this->SetBuffer('LiveDeviceInventory', $hasInterview || $devices === [] ? '1' : '');
+        }
         $this->RefreshAvailabilityDevices($networkDevices);
         $this->WriteAttributeArray(self::ATTRIBUTE_DIAGNOSTIC_UNSUPPORTED_DEVICES, $unsupported);
         $this->WriteAttributeArray(self::ATTRIBUTE_DIAGNOSTIC_INTERVIEW_DEVICES, $interviewIssues);

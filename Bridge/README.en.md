@@ -35,6 +35,8 @@ If several Bridges match the same network, the module blocks device and group sw
 
 **Device and group lists.** The Bridge checks each report on `bridge/devices` and `bridge/groups` before updating its cache. If the JSON is malformed, the payload is an object such as `{}` or an entry is unusable, the Bridge keeps the last valid list and its original reception time. This also applies to retained MQTT messages. An empty list `[]` clears only the corresponding inventory.
 
+A retained `bridge/devices` message can initialize a connection. After a live device list with interview information or an explicit live `[]`, the Bridge ignores further non-empty retained device lists on that connection. This prevents a repeated subscription from restoring removed endpoints. A reconnect or a change of base topic allows initialization again. Legacy lists without interview information keep their previous behavior.
+
 Until the next valid report, commands from automations still use the previous inventory to verify recipients. A recent rename or reassignment may go undetected. Check the assignment in the configurator after such changes. Compact OTA lists without IEEE addresses cannot replace known device assignments.
 
 The Bridge keeps up to 512 device mappings and their availability in memory using messages already received through the gateway. This also works with native MQTT gateways. No additional subscription is required. After a disconnect, a base topic change or a restart, incoming messages repopulate the cache. While the MQTT parent is disconnected or Zigbee2MQTT has reported offline, device availability reports do not repopulate this cache.
@@ -45,7 +47,7 @@ The following script functions read the local Bridge cache without sending an MQ
 
 | Call | Return value |
 | --- | --- |
-| `Z2M_GetConfiguratorSnapshot($bridgeID)` | JSON string containing `devices` and/or `groups`, each with `received` and `list`, excluding endpoints. Missing lists are omitted. A confirmed empty list has `list: []`. With no data, the result is `[]`. |
+| `Z2M_GetConfiguratorSnapshot($bridgeID)` | JSON string containing `devices` and/or `groups`, each with `received` and `list`, excluding endpoints. Missing lists are omitted. A confirmed empty list has `list: []`. With no data, the result is `[]`. The optional `devices.retained` flag is `true` for a retained device list. |
 | `Z2M_GetCachedBindingGroupName($bridgeID, $groupID)` | Cached group name for the ID or an empty string. |
 | `Z2M_GetReportedMQTTProtocol($bridgeID)` | Protocol level last reported by Zigbee2MQTT (`3`, `4` or `5`), otherwise `0`. This does not check online status. |
 

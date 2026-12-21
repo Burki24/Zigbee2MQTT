@@ -84,6 +84,8 @@ Passen mehrere Bridges zum selben Netz, sperrt das Modul Geräte- und Gruppensch
 
 **Geräte- und Gruppenlisten.** Die Bridge prüft jede Meldung auf `bridge/devices` und `bridge/groups` vor der Übernahme. Bei fehlerhaftem JSON, einem Objekt wie `{}` oder einem unbrauchbaren Eintrag behält sie die letzte gültige Liste samt Empfangszeitpunkt. Das gilt auch für gespeicherte MQTT-Meldungen mit Retain-Flag. Eine leere Liste `[]` leert gezielt den jeweiligen Bestand.
 
+Eine gespeicherte Meldung auf `bridge/devices` kann den Anfangsbestand liefern. Nach einer laufend empfangenen Geräteliste mit Interviewdaten oder einem expliziten `[]` ohne Retain-Flag ignoriert die Bridge auf derselben Verbindung weitere nicht leere Gerätelisten mit Retain-Flag. So kann ein erneutes Abonnement entfernte Endpunkte nicht wieder freigeben. Nach Wiederverbindung oder Wechsel des Basistopics ist die Initialisierung erneut möglich. Für ältere Listen ohne Interviewdaten bleibt das bisherige Verhalten erhalten.
+
 Bis zur nächsten gültigen Meldung prüft das Modul die Empfänger von Automationsbefehlen weiterhin anhand des bisherigen Bestands. Eine inzwischen erfolgte Umbenennung oder Neubelegung kann dabei unerkannt bleiben. Prüfen Sie nach einer solchen Änderung die Zuordnung im Konfigurator. Verkürzte OTA-Listen ohne IEEE-Adressen können bekannte Gerätezuordnungen nicht ersetzen.
 
 Die Bridge merkt sich im Arbeitsspeicher bis zu 512 Gerätezuordnungen und deren Verfügbarkeit aus den bereits empfangenen MQTT-Meldungen. Die Funktion arbeitet auch über die nativen MQTT-Gateways. Sie benötigt kein zusätzliches Abonnement. Nach einer Trennung, einem Wechsel des Basistopics oder einem Neustart füllen neue Meldungen den Speicher wieder. Solange die MQTT-Verbindung unterbrochen ist oder Zigbee2MQTT sich offline gemeldet hat, füllen Verfügbarkeitsmeldungen der Geräte diesen Speicher nicht wieder auf.
@@ -94,7 +96,7 @@ Weitere Skriptfunktionen lesen den lokalen Bestand der Bridge ohne MQTT-Anfrage.
 
 | Aufruf | Rückgabe |
 | --- | --- |
-| `Z2M_GetConfiguratorSnapshot($bridgeID)` | JSON-Text mit `devices` und/oder `groups`, jeweils mit `received` und `list`, ohne Endpunktdaten. Eine fehlende Liste hat keinen Eintrag. Eine bestätigt leere Liste enthält `list: []`. Ohne Daten erhalten Sie `[]`. |
+| `Z2M_GetConfiguratorSnapshot($bridgeID)` | JSON-Text mit `devices` und/oder `groups`, jeweils mit `received` und `list`, ohne Endpunktdaten. Eine fehlende Liste hat keinen Eintrag. Eine bestätigt leere Liste enthält `list: []`. Ohne Daten erhalten Sie `[]`. Bei einer gespeicherten Geräteliste enthält `devices.retained` optional den Wert `true`. |
 | `Z2M_GetCachedBindingGroupName($bridgeID, $groupID)` | Gespeicherter Gruppenname zur ID oder eine leere Zeichenfolge. |
 | `Z2M_GetReportedMQTTProtocol($bridgeID)` | Zuletzt von Zigbee2MQTT gemeldete Protokollstufe (`3`, `4` oder `5`), sonst `0`. Dies ist keine Online-Prüfung. |
 

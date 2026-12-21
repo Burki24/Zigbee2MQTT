@@ -7,6 +7,7 @@ require_once __DIR__ . '/../Device/module.php';
 require_once __DIR__ . '/ImouCompatibilityCases.php';
 require_once __DIR__ . '/ConverterCompatibilityCases.php';
 require_once __DIR__ . '/ConverterCommandCases.php';
+require_once __DIR__ . '/DeviceUpdateCases.php';
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -133,6 +134,7 @@ final class DeviceCompatibilityTest extends TestCase
     use ImouCompatibilityCases;
     use ConverterCompatibilityCases;
     use ConverterCommandCases;
+    use DeviceUpdateCases;
 
     private const IEEE = '0x00124b0000000001';
     private int $id;

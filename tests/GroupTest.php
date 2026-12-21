@@ -833,6 +833,24 @@ class GroupTest extends DumpInclude
         $this->assertArrayHasKey('color', $group->GetVariableMaintenanceInputs()['LastPayload']);
     }
 
+    public function testDeviceUpdateGroupTransitionNeverLeaksIntoSceneRecall(): void
+    {
+        $group = $this->lightingGroup();
+        $group->reply['options'] = ['transition' => 3];
+        $this->assertTrue($group->refresh());
+        $before = $group->scenesAndOptions();
+        foreach ([['state' => 'ON'], ['state' => 'OFF'], ['brightness' => 128]] as $change) {
+            foreach ([0, 0.5, 3] as $seconds) {
+                $command = $change + ['transition' => $seconds];
+                $this->assertTrue($group->SendSetCommand($command));
+                $this->assertSame(['/Lights/set', $command], end($group->sent));
+                $group->RequestAction('RecallGroupScene', 3);
+                $this->assertSame(['RecallScene', ['Lights', 3]], end($group->commands));
+            }
+        }
+        $this->assertSame($before, $group->scenesAndOptions());
+    }
+
     public function testGroupSceneRecallAndOverlappingGroupsWaitForIndependentReports(): void
     {
         $one = $this->lightingGroup();

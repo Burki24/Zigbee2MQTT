@@ -2699,6 +2699,21 @@ class BridgeTest extends TestCase
         $this->assertSame(0, $bridge->lastTimeout);
     }
 
+    public function testDeviceUpdateSceneTransitionIsOnlySentWhenDefiningTheScene(): void
+    {
+        $bridge = $this->createBridgeTestDouble(true);
+        foreach (['Desk', 'Lights'] as $name) {
+            foreach ([0, 0.5, 3] as $seconds) {
+                $scene = ['ID' => 3, 'state' => 'ON', 'brightness' => 128, 'transition' => $seconds];
+                $this->assertTrue($bridge->AddScene($name, json_encode($scene)));
+                $this->assertSame(['scene_add' => $scene], $bridge->lastPayload);
+                $this->assertTrue($bridge->RecallScene($name, 3));
+                $this->assertSame('/' . $name . '/set', $bridge->lastTopic);
+                $this->assertSame(['scene_recall' => 3], $bridge->lastPayload);
+            }
+        }
+    }
+
     public function testAddSceneRejectsInvalidJson(): void
     {
         $bridge = $this->createBridgeTestDouble(true);

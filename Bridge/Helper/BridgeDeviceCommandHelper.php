@@ -30,6 +30,9 @@ trait BridgeDeviceCommandHelper
                 unset($list[$index]['endpoints']);
             }
             $result[$key] = ['received' => $source['received'], 'list' => $list];
+            if ($key === 'devices' && !empty($source['retained'])) {
+                $result[$key]['retained'] = true;
+            }
         }
         return json_encode($result, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '[]';
     }

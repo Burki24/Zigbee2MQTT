@@ -21,6 +21,9 @@ trait MQTTRoutingHelper
             return ['targets' => [], 'unavailable' => true];
         }
         $routes = ['targets' => []];
+        if (!empty($snapshot['devices']['retained'])) {
+            $routes['devices_retained'] = true;
+        }
         foreach (['devices', 'groups'] as $kind) {
             if (!\is_array($snapshot[$kind]['list'] ?? null)) {
                 continue;

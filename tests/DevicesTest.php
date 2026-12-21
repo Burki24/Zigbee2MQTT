@@ -3722,7 +3722,7 @@ class DevicesTest extends DumpInclude
     {
         $device = $this->createDeviceOptionFormTestDouble();
         $row = ['cluster' => 'genOnOff', 'attribute' => 'onOff', 'minimum_report_interval' => 1, 'maximum_report_interval' => 60];
-        $rows = [$row, $row + ['manufacturerCode'                                              => null], $row + ['manufacturer_code' => 0],
+        $rows = [$row, $row + ['manufacturerCode'                                              => null], $row + ['manufacturer_code' => null], $row + ['manufacturer_code' => 0],
             $row + ['manufacturerCode' => 123], array_replace($row, ['maximum_report_interval' => 120])];
         $device->setAttributeArrayForTest('DeviceEndpoints', [
             1 => ['id' => '1', 'configured_reportings' => $rows],

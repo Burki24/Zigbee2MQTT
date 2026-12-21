@@ -244,6 +244,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
             $this->WriteAttributeArray(self::ATTRIBUTE_NETWORK_SOURCE, ['legacy_display' => [$gateway, $BaseTopic]]);
         }
         if ($this->GetBuffer('AvailabilityBase') !== $BaseTopic) {
+            $this->SetBuffer('LiveDeviceInventory', '');
             $this->UpdateCommandSession();
             $this->ClearAvailabilityCache();
             $this->SetBuffer('AvailabilityBase', $BaseTopic);
@@ -339,6 +340,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
             || ($SenderID === $this->ReadAttributeInteger('ConnectionStatusParentID') && $SenderID > 0 && $Message === IM_CHANGESTATUS)
         ) {
             if ($Message !== IM_CHANGESTATUS || ($Data[0] ?? null) !== IS_ACTIVE) {
+                $this->SetBuffer('LiveDeviceInventory', '');
                 $this->UpdateCommandSession();
                 $this->ClearAvailabilityCache();
             }
@@ -792,7 +794,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
                     $this->TraceHelperCall(
                         'BridgeDiagnosticHelper',
                         'UpdateDeviceDiagnostics',
-                        fn (): mixed => $this->UpdateDeviceDiagnostics($Payload),
+                        fn (): mixed => $this->UpdateDeviceDiagnostics($Payload, !empty($Buffer['Retain'])),
                         'Topic=devices'
                     );
                 }

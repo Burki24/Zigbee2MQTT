@@ -398,12 +398,19 @@ trait DeviceFormHelper
         return $functionName($bridgeID, ...$arguments);
     }
 
+    /** Die Bridge kann noch den Stand vor der bestätigten Extension-Antwort enthalten. */
+    protected static function EndpointCacheFingerprint(array $endpoints): string
+    {
+        return hash('sha256', serialize(self::SortEndpointFields($endpoints)));
+    }
+
     /**
      * Ergaenzt Endpoint-Daten um den Bridge-Cache aus bridge/devices.
      */
     protected function MergeBridgeCachedDeviceEndpoints(array $endpoints, bool $cacheRefresh = false): array
     {
-        $target = $this->ConfiguredMQTTRecipient($this->ReadPropertyString(self::MQTT_TOPIC), $this->ReadMQTTRoutes());
+        $routes = $this->ReadMQTTRoutes();
+        $target = $this->ConfiguredMQTTRecipient($this->ReadPropertyString(self::MQTT_TOPIC), $routes);
         if ($target === null || DeviceInterview::Incomplete($target)) {
             return $endpoints;
         }
@@ -412,9 +419,21 @@ trait DeviceFormHelper
             return $endpoints;
         }
 
-        // Nur ein bestätigter Bridge-Stand darf beim Cache-Abruf alte Endpunkte und Bindings entfernen.
-        if ($cacheRefresh && isset($target['endpoint_ids'])) {
-            return DeviceInterview::EndpointIDs($cachedEndpoints) === $target['endpoint_ids'] ? $cachedEndpoints : $endpoints;
+        if ($cacheRefresh) {
+            if (isset($target['endpoint_ids']) && DeviceInterview::EndpointIDs($cachedEndpoints) !== $target['endpoint_ids']) {
+                return $endpoints;
+            }
+            $baseline = $this->ReadAttributeArray('EndpointCacheBaseline');
+            if ($baseline !== [] && ($baseline['scope'] ?? null) === $this->CompatibilityScope()) {
+                if (!empty($routes['devices_retained']) || ($baseline['fingerprint'] ?? '') === self::EndpointCacheFingerprint($cachedEndpoints)) {
+                    return $endpoints;
+                }
+                // Ein später wieder eingerichtetes, identisches Binding ist dann wieder zulässig.
+                $this->WriteAttributeArray('EndpointCacheBaseline', []);
+            }
+            if (isset($target['endpoint_ids'])) {
+                return $cachedEndpoints;
+            }
         }
         return $this->MergeEndpointCollections($endpoints, $cachedEndpoints, $cacheRefresh || !$endpoints);
     }
@@ -507,6 +526,20 @@ trait DeviceFormHelper
         }
 
         return false;
+    }
+
+    /** Die Feldreihenfolge von JSON-Objekten kann sich zwischen zwei Abrufen ändern. */
+    private static function SortEndpointFields(array $data): array
+    {
+        if (!array_is_list($data)) {
+            ksort($data, SORT_STRING);
+        }
+        foreach ($data as $key => $value) {
+            if (\is_array($value)) {
+                $data[$key] = self::SortEndpointFields($value);
+            }
+        }
+        return $data;
     }
 
     private function FetchBridgeNetworkDevices(int $bridgeID): array
