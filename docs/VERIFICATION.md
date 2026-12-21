@@ -4,7 +4,7 @@ Stand **21.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
 
 ## Vorprüfung für Arbeitspaket 18
 
-**Teilpakete 18.1 bis 18.4 · 21.12.2026 · Basis 7.0 Build 2776**. Der [Arbeitsplan](WORK_PLAN.md) unterscheidet den installierbaren Entwicklungsstand von offenen Upstream-Vorschlägen. Die folgenden Tests verwenden lokale Symcon- und MQTT-Testinstanzen mit synthetischen Definitionen. Es gab keinen Zugriff auf eine produktive Installation.
+**Teilpakete 18.1 bis 18.4 · 21.12.2026 · Basis 7.0 Build 2776**. Der [Arbeitsplan](WORK_PLAN.md) unterscheidet den installierbaren Entwicklungsstand von offenen Upstream-Vorschlägen. Die folgenden Tests verwenden lokale Symcon- und MQTT-Testinstanzen mit synthetischen Definitionen. Die [ergänzende Praxisprüfung auf Build 2778](#praxisprüfung-der-cache-korrekturen) ist separat dokumentiert.
 
 ### 18.1 · Welche Endpunktdaten Vorrang haben
 
@@ -40,9 +40,28 @@ Der AVATTO-Schreibschutz blieb nach Neustart und Rückwechsel über Skript-, fre
 
 Die Wartungstests erhalten eine referenzierte Ganzzahlvariable für Spannung und die bisherigen Variablen für `indicator_mode` und `calibration` einschließlich eigener Aktionen. Die produktive Nutzung dieser Altvariablen bleibt vor einer individuellen Bereinigung zu klären. Der lokale Test enthält keine Aussage über dynamische Verweise in Benutzerskripten.
 
-### Prüfstand und nächste Abnahme
+### Lokale Abschlussprüfung
 
-25 neue Testfälle und ein erweiterter Reporting-Test. Der gezielte Lauf bestand mit 127 Tests und 1.848 Assertions. Im Gesamtlauf bestanden 1.273 PHP-Tests mit 15.624 Assertions und 90 JavaScript-Tests. Die Strukturprüfung ist im PHP-Lauf enthalten. PHP CS Fixer, Syntax, JSON und Dokumentationsprüfung bestanden. Es gab keine Änderung an der Extension oder an Kacheln. Keine visuelle Client- oder Hardwareprüfung. Die Versionsabnahme 18.5 bis 18.8 bleibt offen.
+25 neue Testfälle und ein erweiterter Reporting-Test. Der gezielte Lauf bestand mit 127 Tests und 1.848 Assertions. Im Gesamtlauf bestanden 1.273 PHP-Tests mit 15.624 Assertions und 90 JavaScript-Tests. Die Strukturprüfung ist im PHP-Lauf enthalten. PHP CS Fixer, Syntax, JSON und Dokumentationsprüfung bestanden. Es gab keine Änderung an der Extension oder an Kacheln. Die Darstellung im Client und das physische Geräteverhalten lagen außerhalb des lokalen Prüfumfangs.
+
+### Praxisprüfung der Cache-Korrekturen
+
+**21.12.2026 · 15:07 bis 15:11 Uhr MEZ**. Beide Bridges waren online. Geprüft wurden Symcon 10.0, Modul 7.0 Build 2778, Extension 6.18 auf beiden Bridges, Zigbee2MQTT 2.14.4-dev, Herdsman 11.4.2 und Converter 26.144.0. Die Prüfsummen der zehn geprüften Dateien stimmten mit dem [Entwicklungsstand](https://github.com/Burki24/Zigbee2MQTT/commit/2b4dc83375656853af184529e417a79d9a403e31) überein.
+
+Je Gerät wurde einmal **Geräteinformationen aktualisieren** über die Extension und zweimal **Endpoint-Daten aktualisieren** aus dem lokalen Bridge-Cache ausgeführt. Zwischen den Cache-Abrufen wurde je MQTT-Client das genaue Topic `bridge/devices` unter dem zugehörigen Basistopic zusätzlich abonniert und wieder abgemeldet. Beide An- und Abmeldungen wurden bestätigt. Die Sammelabonnements und die Client-Konfigurationen blieben unverändert.
+
+| Netz | Gerät | Endpunkte | Clusterzuordnungen | Bindings | Reporting-Zeilen roh / Anzeige |
+|---|---|---:|---:|---:|---:|
+| 1 | FP400 | 10 | 46 | 8 | 5 / 5 |
+| 2 | SP 240 | 2 | 13 | 3 | 10 / 6 |
+
+Die Empfangszeiten der Bestände wechselten auf 15:09:56 und 15:09:57 Uhr. Beide Snapshots wiesen die erneute Zustellung mit `devices.retained = true` aus. Die Inhalte der Rohdaten und der kompakten Gerätelisten blieben gleich. Die Formularlisten für Endpunkte, Bindings und Reporting stimmten vor und nach jedem Schritt überein. Alle 59 Clusterzuordnungen passten nach dem Abgleich von Namen und IDs. Beim SP 240 fasste die Anzeige vier identische Wiederholungen zusammen. Wirkleistung und Spannung blieben getrennt.
+
+Von 174 gespeicherten Interviewzuständen waren 173 erfolgreich (95 von 95 und 78 von 79). Der bekannte Eintrag mit fehlgeschlagenem Interview hatte weiterhin keine zugeordnete Instanz, Gruppenmitgliedschaft oder bestätigten Endpunkte. Alle 19 Mitgliedschaften der neun Gruppen waren gültig. Die 166 Geräte- und neun Gruppeninstanzen blieben aktiv. Bei 2.745 Variablen blieben IDs, Idents, Typen, Modulaktionen und eigene Aktionen unverändert. Die beteiligten Modulinstanzen meldeten während der Abrufe keine Warnungen oder Fehler.
+
+**Aussagegrenze.** Die Prüfung belegt die Stabilität bei inhaltsgleicher erneuter Zustellung anhand der Bridge-Bestände und Formularwerte. Das interne Vergleichsattribut wurde nicht direkt ausgelesen. Der Datenverkehrszähler blieb deaktiviert. Widersprüchliche Altstände, Vorrang einer Live-Liste und Neustarts wurden ausschließlich lokal geprüft. Es gab keine neuen Geräteinterviews, Schaltbefehle oder Änderungen an Bindings und Zonen.
+
+**Abschluss.** 18.1 bis 18.4 sind für den geprüften Stand abgeschlossen. Für 18.5 bis 18.8 gelten die [Startkriterien im Arbeitsplan](WORK_PLAN.md).
 
 ## Abschluss von Arbeitspaket 17
 

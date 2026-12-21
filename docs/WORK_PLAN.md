@@ -1,14 +1,18 @@
 # Arbeitsplan für Arbeitspaket 18
 
-**Stand 21.12.2026 · `Symcon-9.1_MQTT5` · Entwicklungsbasis 7.0 Build 2776**
+**Stand 21.12.2026 · 15:14 Uhr MEZ · `Symcon-9.1_MQTT5` · Modul 7.0 Build 2778 · Extension 6.18**
 
-**18.1 bis 18.4 lokal abgeschlossen.** Der [Prüfnachweis](VERIFICATION.md#vorprüfung-für-arbeitspaket-18) dokumentiert den Schutz vor veralteten Endpunkten und die Ergebnisse für Gerätebefehle, Ereignisse und bestehende Automationen. Als Nächstes folgt 18.5 bei geänderten Abhängigkeiten oder einem neuen Zigbee2MQTT-Tag. Die endgültige Versionsabnahme bleibt offen.
+**18.1 bis 18.4 sind abgeschlossen. 18.5 wartet auf einen Versionswechsel.** Der [Praxisnachweis](VERIFICATION.md#praxisprüfung-der-cache-korrekturen) ergänzt die lokalen Prüfungen um die Cache-Abrufe an beiden Bridges. Die Geräte- und Automationsfälle aus 18.2 bis 18.4 wurden lokal geprüft.
 
-[Arbeitspaket 17](VERIFICATION.md#abschluss-von-arbeitspaket-17) ist abgeschlossen. Letzter bestätigter Produktivstand war Build 2774 mit Extension 6.18 auf beiden Bridges. Seitdem kamen der Dokumentationsabschluss und [Build 2776](https://github.com/Burki24/Zigbee2MQTT/commit/384a3651d9bd2baead9048dd5820b5437279a4c4) hinzu. Der automatische Commit ändert nur Buildnummer und Zeitstempel. Für die Planung gab es keinen Produktivzugriff.
+**Startkriterien für 18.5**
+
+1. Sobald Zigbee2MQTT im Entwicklungszweig eine andere Herdsman- oder Converter-Version einbindet, den Commit festhalten und die betroffenen Änderungen gegen den unten genannten Stand vergleichen.
+2. Sobald ein neuer stabiler Zigbee2MQTT-Tag vorliegt, den vollständigen Versionsvergleich am Tag durchführen. Das gilt auch, wenn vorher kein Entwicklungsvergleich erforderlich war.
+3. Bis dahin die Tagesberichte weiter auswerten. Ein offener Release-PR oder eine separat veröffentlichte Bibliothek ohne Einbindung in Zigbee2MQTT genügt für den Start noch nicht.
 
 ## Berichte und Versionsstand
 
-Die Berichte vom 19. und 20. Dezember beruhten auf Build 2711 und 2746. Der Bericht vom **21. Dezember** deckt den Zeitraum vom 20.12., 07:57 Uhr bis 21.12., 08:03 Uhr MEZ ab. Er prüfte neun Repositories auf Grundlage von Build 2766. Im Berichtsfenster gab es keine Veröffentlichung und keinen Merge. Der ergänzende Abgleich bis 13:43 Uhr MEZ ergab weiterhin denselben Entwicklungsstand. Neue Fehlerberichte und Kommentare sind unten als Prüfanlässe gekennzeichnet.
+Der jüngste Tagesbericht vom 21.12. erfasst neun Repositories bis 08:03 Uhr MEZ und bezieht sich auf Build 2766. Sein Hinweis zum Endpunkt-Cache ist mit [der Korrektur](https://github.com/Burki24/Zigbee2MQTT/commit/87c3bad6ff6ac6ef2659dc7fd57e3f9e4c9c1d27) und der Praxisprüfung auf [Build 2778](https://github.com/Burki24/Zigbee2MQTT/commit/2b4dc83375656853af184529e417a79d9a403e31) bearbeitet. Der ergänzende Direktabgleich am Nachmittag ergab keinen neuen Release und keine geänderte Einbindung. Die Paketdateien und die aufgelösten Versionen stimmen sowohl für [Stable](https://github.com/Koenkk/zigbee2mqtt/blob/2.14.4/pnpm-lock.yaml) als auch für [dev](https://github.com/Koenkk/zigbee2mqtt/blob/62eabeff0240671ca6f56c4b0786bc71dad178d4/pnpm-lock.yaml) überein.
 
 | Referenz | Tatsächlicher Stand | Bedeutung |
 |---|---|---|
@@ -16,13 +20,24 @@ Die Berichte vom 19. und 20. Dezember beruhten auf Build 2711 und 2746. Der Beri
 | [Zigbee2MQTT dev `62eabeff`](https://github.com/Koenkk/zigbee2mqtt/blob/62eabeff0240671ca6f56c4b0786bc71dad178d4/package.json) | [Herdsman 11.4.2](https://github.com/Koenkk/zigbee-herdsman/releases/tag/v11.4.2) und [Converter 26.144.0](https://github.com/Koenkk/zigbee-herdsman-converters/releases/tag/v26.144.0) | Vergleich mit dem zuletzt geprüften Betrieb auf 2.14.4-dev. |
 | [Zigbee2MQTT 2.15.0](https://github.com/Koenkk/zigbee2mqtt/pull/33886) und [Converter 26.145.0](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14203) | Beide Release-PRs offen | Die Aufnahme einzelner Vorschläge ist offen. Maßgeblich sind Tag, Paketdatei und aufgelöste Abhängigkeiten. |
 
-**Vorhandene Absicherung.** 21 ausgewählte PHP-Tests mit 262 Assertions zu Interviews, AVATTO, Tuya, EnOcean und IKEA bestanden auf Build 2776. Sie belegen das bisher getestete Modulverhalten. Die folgenden Punkte ergänzen die Abdeckung.
+### Zusätzliche Hinweise seit dem Abgleich um 13:43 Uhr
+
+| Wiedervorlage | Prüfanlass und erwartetes Verhalten |
+|---|---|
+| 18.6 · Messwerte | [Aqara H2 EU, zusätzlich SP-P06E](https://github.com/Koenkk/zigbee2mqtt/issues/33521#issuecomment-7913809952) meldet laut Nutzerbericht fehlende Werte für Energie und Strom. Bei einer Converter-Änderung fehlende Felder, explizites `null`, echte Nullwerte und neue Messungen getrennt prüfen. Einheit, Skalierung und Zeitstempel abgleichen. |
+| 18.6 · Reporting | Beim [Third Reality 3RSPE01044BZ](https://github.com/Koenkk/zigbee2mqtt/issues/31332#issuecomment-7913380822) wird weiterhin von unregelmäßiger Übermittlung berichtet. Konfigurierte Intervalle und tatsächlich empfangene Meldungen getrennt beurteilen. Keine automatische Neukonfiguration. |
+| 18.6 · Schaltkanäle | Für [TS0601_switch_12](https://github.com/Koenkk/zigbee2mqtt/issues/34081) wird eine Impulsdauer gewünscht. Erst bei einem entsprechenden Expose Kanalzuordnung, Zeiteinheit und Schreibrechte gegen die [Mehrkanaltests](../tests/ChannelCompatibilityTest.php) prüfen. |
+| 18.7 · Gruppenbefehle | Bei [`NWK_NO_ROUTE`](https://github.com/Koenkk/zigbee2mqtt/issues/32885#issuecomment-7912371176) MQTT-Versand, Funkfehler und gemeldeten Zustand auseinanderhalten. Keine erfundene Bestätigung und keine automatische Wiederholung eines Schaltbefehls. |
+
+Diese Meldungen liefern Prüffälle für den nächsten Versionsvergleich. Ein neuer Fehler im Symcon-Modul ist daraus bisher nicht belegt.
 
 ## 18.1 bis 18.4 · Prüfauftrag und Ergebnis
 
+Die folgenden Punkte dokumentieren den ursprünglichen Prüfauftrag. Die [Ergebnisse](#abschluss-der-teilpakete-181-bis-184) und der [Prüfnachweis](VERIFICATION.md#vorprüfung-für-arbeitspaket-18) zeigen, welche Fälle lokal und welche im Betrieb geprüft wurden.
+
 ### 18.1 · Endpunkte und veraltete Cache-Daten · hohe Priorität
 
-Der Bericht nennt einen möglichen Rückfall auf alte Endpunkte nach [Herdsman #2007](https://github.com/Koenkk/zigbee-herdsman/pull/2007). Seit Paket 17 vergleicht [Device](../Device/module.php) die Endpunkt-IDs mit dem bestätigten Bestand. Bei `SUCCESSFUL` übernimmt es auch leere Bindings und Reportings direkt. Der [separate Cache-Abruf](../libs/Configuration/DeviceFormHelper.php) kann bei identischen IDs die Details ersetzen. Die IDs allein belegen das Alter der Clusterlisten nicht.
+Der Bericht nennt einen möglichen Rückfall auf alte Endpunkte nach [Herdsman #2007](https://github.com/Koenkk/zigbee-herdsman/pull/2007). Seit Paket 17 vergleicht [Device](../Device/module.php) die Endpunkt-IDs mit dem bestätigten Bestand. Bei `SUCCESSFUL` übernimmt es auch leere Bindings und Reportings direkt. Der [separate Cache-Abruf](../libs/Configuration/DeviceFormHelper.php) konnte vor der Korrektur bei identischen IDs die neueren Details durch ältere Daten ersetzen. Die IDs allein belegen das Alter der Clusterlisten nicht.
 
 1. [Bestehende Tests](../tests/DeviceCompatibilityTest.php) um zwei Fälle ergänzen. Ein Endpunkt entfällt vollständig oder dieselbe ID verliert einen Cluster, ein Binding oder ein Reporting. Alten und neuen Bridge-Stand in beiden Reihenfolgen mit Einzelabruf, Sammelabruf und späterer Cache-Aktualisierung kombinieren.
 2. Fehlenden Interviewstatus älterer Extensions, unvollständiges Interview, Retain und Neustart separat prüfen. [Herdsman #1976](https://github.com/Koenkk/zigbee-herdsman/pull/1976) mit fehlendem, leerem und abweichendem Herstellercode vergleichen.
@@ -46,17 +61,17 @@ Der Bericht nennt einen möglichen Rückfall auf alte Endpunkte nach [Herdsman #
 - Bei [Tuya TO-Q-SA1 #14221](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14221) Energie und Momentanwerte getrennt beurteilen. Aktualisierungszeit, wiederholte MQTT-Werte und neue Messungen unterscheiden. Kein aktives Aufwecken des Zählers.
 - Die ältere Spannungsvariable aus Paket 14 sowie `indicator_mode` beim MINI-ZB1GP und `calibration` beim MINI-ZBRBS aus [Paket 15](VERIFICATION.md#skriptbefehle-und-geänderte-exposes) zur Nutzungsprüfung vormerken. Keine automatische Löschung, Umleitung oder Änderung eigener Aktionen. Dynamische Skriptaufrufe bleiben bei der Referenzsuche möglicherweise unerkannt.
 
-### Ergebnis der lokalen Prüfung
+### Abschluss der Teilpakete 18.1 bis 18.4
 
-- **18.1** Die Bridge schützt den laufenden Interviewstand vor erneut zugestellten gespeicherten Listen. Der Geräteabruf merkt sich den damaligen Cache-Eintrag als Prüfsumme. Der spätere Cache-Abruf übernimmt keine veralteten Details aus diesem Eintrag. Einzelheiten und Grenzen stehen im [Prüfnachweis](VERIFICATION.md#vorprüfung-für-arbeitspaket-18).
+- **18.1** Die Bridge schützt den laufenden Interviewstand vor erneut zugestellten gespeicherten Listen. Der Geräteabruf merkt sich den damaligen Cache-Eintrag als Prüfsumme. Der spätere Cache-Abruf übernimmt keine veralteten Details aus diesem Eintrag. Einzelheiten und Grenzen stehen im [Prüfnachweis](VERIFICATION.md#vorprüfung-für-arbeitspaket-18). Beim FP400 und SP 240 blieben Endpunkte, Bindings und Reporting nach erneuter Zustellung beider gespeicherten Listen unverändert. Die Auswirkung widersprüchlicher Altbestände wurde lokal geprüft.
 - **18.2 und 18.3** Die geprüften Meldungen und Befehle wurden korrekt zugeordnet. Zusätzliche Tests sichern Überblendzeiten, Rollladenwerte, Tastendrücke und die zwölf YIJA-Kanalvariablen ab. Keine gerätespezifische Korrektur erforderlich.
-- **18.4** Schreibschutz, Zeitstempel und Referenzen blieben in den lokalen Tests erhalten. Zur späteren Nutzungsprüfung vorgemerkte Variablen bleiben unverändert. Kein Eingriff in die Installation.
+- **18.4** Schreibschutz, Zeitstempel und Referenzen blieben in den lokalen Tests erhalten. Zur späteren Nutzungsprüfung vorgemerkte Variablen bleiben unverändert. Die Praxisprüfung der Cache-Korrekturen ergab keine geänderten Variablenzuordnungen.
 
 ## 18.5 bis 18.8 · Bei Versionswechsel abnehmen
 
 | Schritt | Auslöser und Ergebnis |
 |---|---|
-| 18.5 · Versionsvergleich | Beim nächsten übernommenen Herdsman- oder Converter-Update den Entwicklungsstand prüfen. Bei Veröffentlichung von Zigbee2MQTT den Vergleich für den endgültigen Tag wiederholen. Für jeden Vorschlag festhalten, ob er enthalten ist, welche Modelle betroffen sind und ob ein Test fehlt. |
+| 18.5 · Versionsvergleich | Beim ersten der oben genannten Auslöser Commit oder Tag, Paketdatei und Lockdatei sichern. Pro Änderung die tatsächlich enthaltenen Modelle, Exposes, Befehle und Testlücken festhalten. Beim stabilen Tag den endgültigen Umfang bestätigen. |
 | 18.6 · Geräte und Gruppen | Die tatsächlich ausgelieferten Definitionen mit den Fallgruppen unten und den Ergebnissen aus 18.1 bis 18.4 vergleichen. Fehler zuerst reproduzieren und durch dauerhafte Tests belegen. Bestehende IDs, Archivdaten, Benutzeraktionen und die getrennten Ereignisse „Aktualisiert“ und „Geändert“ erhalten. |
 | 18.7 · Gesamtprüfung | [MQTT und Wiederverbindung](VERIFICATION.md#wiederverbindung-und-versionswechsel) für 2.14.4, den geprüften Entwicklungsstand und den neuen Tag vergleichen. Namenskollisionen, Empfänger nach Umbenennung, Transaktionen, Teilfehler, Zeitüberschreitungen, verspätete Antworten, Retain, Watchdog, RAW-Scan und [Export](VERIFICATION.md#raw-export) prüfen. PHP- und JavaScript-Gesamtlauf, Stil, Syntax, JSON und beide Sprachfassungen abschließen. |
 | 18.8 · Praxis und Abschluss | Nach dem Update zuerst Modulversion, beide Bridges, Extension und Gerätebestand lesen. Vorher und nachher Endpunkte, Reporting, Variablen und Aktionen vergleichen. Fehlende Hardware als Prüfgrenze festhalten. Produktive Schreibtests nur mit festgelegtem Ziel, Umfang, Freigabe und Rückstellung. |
