@@ -11,9 +11,9 @@
 | 19.4 | Erweiterte Direktabfrage mit Extension 6.19, Vorprüfung, einzelner Schreibbefehl und direkte Nachprüfung umgesetzt. |
 | 19.5 und 19.6 | Freiwillige Sicherung im Format 2, Vergleich und selektive Wiederherstellung einschließlich Bestätigung beim Leeren umgesetzt. Format 1 bleibt Standard. |
 | 19.7 | Lokale Regression und zweisprachige Dokumentation abgeschlossen. |
-| 19.8 | Bestandsprüfung und drei reguläre Leseabfragen am Sensor mit Build 2778 und Extension 6.18 durchgeführt. Abnahme der neuen Funktionen nach Installation ausstehend. |
+| 19.8 | Nach den drei regulären Abfragen mit Build 2778 die letzte gemeinsame Direktantwort mit Build 2782 und Extension 6.19 geprüft. Sicherung und Vergleich im Format 2 sowie die neue Gesamtansicht am Gerät bleiben offen. |
 
-Nach dem Update Modulstand und Extension 6.19 auf der zuständigen Bridge prüfen. Im Editor alle drei Masken direkt lesen, mit dem gemeldeten Stand abgleichen und die neue Sicherung sowie den Vergleich prüfen. Eine vorhandene Sicherung im Format 1 darf keine Masken zum Zurückspielen anbieten. Vor produktiven Schreibtests Ausgangsstand sichern und Ziel, Umfang und Rückstellung abstimmen.
+Nach dem nächsten Modulupdate die Gesamtansicht in der Kachel und die neue Sicherung sowie den Vergleich prüfen. Eine vorhandene Sicherung im Format 1 darf keine Masken zum Zurückspielen anbieten. Vor produktiven Schreibtests Ausgangsstand sichern und Ziel, Umfang und Rückstellung abstimmen.
 
 ## 18 · Versionsabnahme
 

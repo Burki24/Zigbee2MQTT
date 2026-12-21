@@ -40,6 +40,8 @@
     let areaIndex = 0;
     let areaSyncRequired = false;
     const statusMessages = {
+        overview: 'Read-only view of the last combined sensor reading.',
+        read_overview: 'Read zones and areas together to see the overview.',
         read_areas: 'Read the masks before editing.',
         areas_loaded: 'All three masks were read directly from the sensor.',
         area_saved: 'Mask saved and verified.',
@@ -72,12 +74,17 @@
     let zoneMode = !initial.native && initial.software ? 'software' : 'native';
     const softwareMode = () => zoneMode === 'software';
     const areaMode = () => zoneMode === 'areas';
+    const overviewMode = () => zoneMode === 'overview';
+    const overviewColors = ['#155fab', '#643e9c', '#007184', '#904b26', '#574980', '#24537a', '#8e346c', '#31643d'];
+    const hiddenLayers = new Set();
     const validMasks = masks => masks && Object.keys(masks).length === areaLayers.length
         && areaLayers.every(({key}) => typeof masks[key] === 'string' && /^[a-f0-9]{80}$/.test(masks[key]));
     const validAreaState = data => data.areaSupported && typeof data.areaRevision === 'string' && data.areaRevision.length > 0 && validMasks(data.areas);
     const areaReady = () => !areaSyncRequired && validAreaState(state);
     const zoneState = () => softwareMode() ? state.software ?? {} : areaMode()
         ? {revision: areaReady() ? state.areaRevision : null} : state;
+    const overviewReady = () => !contextChanged && !nativeSyncRequired && areaReady() && state.overviewReady
+        && Array.isArray(state.zones) && Boolean(state.revision);
     const activeMask = () => state.areas?.[areaLayers[areaIndex].key];
     const coordinateFields = ['x_min', 'x_max', 'y_min', 'y_max'];
     const validRectangle = rectangle => rectangle && coordinateFields.every(key => Number.isFinite(rectangle[key]))
@@ -196,6 +203,7 @@
     }
 
     function dirty() {
+        if (overviewMode()) return false;
         const zone = zoneByID(selected);
         if (areaMode()) return encode(cells) !== encode(decode(activeMask()));
         if (softwareMode()) return JSON.stringify(rectangle) !== JSON.stringify(zone?.rectangle ?? null);
@@ -251,14 +259,47 @@
         if (areaDialog.open && element('write').disabled) areaDialog.close();
     }
 
+    function renderOverview() {
+        const ready = overviewReady();
+        const layers = [];
+        function add(id, mark, color, label, count) {
+            const row = document.createElement('button');
+            row.type = 'button';
+            row.className = 'area-row';
+            row.dataset.mark = mark;
+            row.style.setProperty('--area-color', color);
+            row.textContent = label + ' · ' + (count === 1 ? text('1 cell') : text('{count} cells').replace('{count}', count));
+            row.setAttribute('aria-pressed', String(!hiddenLayers.has(id)));
+            row.addEventListener('click', () => {
+                if (hiddenLayers.has(id)) hiddenLayers.delete(id);
+                else hiddenLayers.add(id);
+                row.setAttribute('aria-pressed', String(!hiddenLayers.has(id)));
+                redraw();
+            });
+            layers.push(row);
+        }
+        if (ready) {
+            for (const {zone_id: id, mask_hex, enabled} of state.zones) {
+                const name = zoneLabel(id) + (enabled ? '' : ' · ' + text('Inactive'));
+                add(id, String(id), overviewColors[id - 1], name, decode(mask_hex).size);
+            }
+            for (const {key, color, mark} of areaLayers) {
+                add(key, mark, color, text(fp400AreaLabel(key)), decode(state.areas[key]).size);
+            }
+        }
+        element('overviewLayers').replaceChildren(...layers);
+        element('overviewHint').hidden = !ready;
+    }
+
     function render() {
         const locked = !state.scope || contextChanged || state.pending || Boolean(waitingFor);
         const software = softwareMode();
         const area = areaMode();
-        const needsNativeRead = !software && !area && nativeSyncRequired;
+        const overview = overviewMode();
+        const needsNativeRead = !software && !area && !overview && nativeSyncRequired;
         const revision = needsNativeRead ? null : zoneState().revision ?? null;
         const staleArea = area && draftRevision !== revision;
-        const editing = !locked && revision !== null && !staleArea && positioning === null && !removal;
+        const editing = !overview && !locked && revision !== null && !staleArea && positioning === null && !removal;
         const zone = zoneByID(selected);
         const hasCells = cells.size > 0;
         const enabled = element('enabled');
@@ -270,7 +311,11 @@
         if (contextChanged) message = statusMessages.context_changed;
         else if (!state.scope) message = statusMessages.select_device;
         else if (locked) message = waitingFor === 'PreviewSoftwareZoneRemoval' ? statusMessages.checking_references : statusMessages.waiting;
-        else if (area && staleArea && edited && !areaSyncRequired) message = statusMessages.area_changed;
+        else if (overview) {
+            const failure = state.statusMode === 'areas' && !['areas_loaded', 'area_saved', 'unchanged'].includes(state.status);
+            message = failure && statusMessages[state.status] ? statusMessages[state.status]
+                : overviewReady() ? statusMessages.overview : statusMessages.read_overview;
+        } else if (area && staleArea && edited && !areaSyncRequired) message = statusMessages.area_changed;
         else if (area && revision === null && (!message || state.status === 'areas_loaded')) message = statusMessages.read_areas;
         else if (!message && revision === null) message = statusMessages.read_first;
         else if (!message && state.media && !floorPlan && !floorPlanLoading) message = statusMessages.floor_plan_unavailable;
@@ -283,20 +328,25 @@
         element('deviceIdentity').textContent = state.deviceID > 0
             ? text('Instance ID {id}').replace('{id}', state.deviceID) : '';
         element('deviceContext').hidden = !state.devicePath && !(state.deviceID > 0);
-        element('read').textContent = text(area ? 'Read masks' : 'Read zones');
+        element('read').dataset.overview = String(overview);
+        element('read').textContent = text(overview ? 'Read zones and areas' : area ? 'Read masks' : 'Read zones');
         element('read').disabled = locked || positioning !== null || (edited && !needsNativeRead);
-        element('backups').hidden = software || !state.native;
-        element('backups').disabled = locked || positioning !== null || removal;
+        element('backups').hidden = overview || software || !state.native;
+        element('backups').disabled = overview || locked || positioning !== null || removal;
         if (backupDialog.open) renderBackup(locked);
         plan.disabled = positioning !== null ? locked : !editing || (software && !hasRoom);
 
-        element('zonePanel').hidden = area;
+        plan.dataset.overview = String(overview);
+        element('overviewOption').disabled = element('overviewOption').hidden = !state.areaSupported;
+        element('overviewPanel').hidden = !overview;
+        if (overview) renderOverview();
+        element('zonePanel').hidden = area || overview;
         element('areaPanel').hidden = !area;
         element('areaHint').hidden = !area;
-        if (!area) renderZones(!editing || edited);
+        if (!area && !overview) renderZones(!editing || edited);
         element('areaOption').disabled = element('areaOption').hidden = !state.areaSupported;
         element('softwareOption').disabled = element('softwareOption').hidden = !state.software;
-        element('zoneModeField').hidden = !state.native || (!state.software && !state.areaSupported && !area);
+        element('zoneModeField').hidden = !state.native || (!state.software && !state.areaSupported && !area && !overview);
         element('zoneMode').value = zoneMode;
         element('zoneMode').disabled = locked || edited || removal || positioning !== null;
         element('zoneNameField').hidden = software || area;
@@ -320,21 +370,22 @@
         element('remove').hidden = area;
         if (area) renderAreas(editing, edited);
         element('write').textContent = text(software ? 'Save in Zigbee2MQTT' : 'Send to sensor');
-        element('remove').disabled = locked || positioning !== null || edited || revision === null || !zone;
+        element('remove').disabled = overview || locked || positioning !== null || edited || revision === null || !zone;
         element('remove').textContent = text(removal ? 'Confirm removal' : 'Remove zone');
         element('view').hidden = software || !hasRoom || positioning !== null;
         element('view').textContent = text(roomView ? 'Sensor grid' : 'Room view');
         element('view').disabled = locked;
-        element('position').disabled = locked || edited || removal || positioning !== null || floorPlanLoading;
+        element('position').hidden = overview;
+        element('position').disabled = overview || locked || edited || removal || positioning !== null || floorPlanLoading;
         element('placementControls').hidden = positioning === null;
-        element('zoneDetails').hidden = positioning !== null;
-        element('zoneActions').hidden = positioning !== null;
+        element('zoneDetails').hidden = overview || positioning !== null;
+        element('zoneActions').hidden = overview || positioning !== null;
         const onRoom = positioning !== null || (software || roomView) && hasRoom;
         const mode = positioning ? element('mount').value : saved?.mode;
         element('mapCaption').textContent = software ? text('Software zones · centimetres from the sensor') : onRoom
             ? text(mountingNames[mode]) + ' · ' + text('Native zone grid · 50 cm per cell')
             : text('FP400 ↑ · 8 m × 10 m · 50 cm per cell');
-        plan.setAttribute('aria-label', text(positioning
+        plan.setAttribute('aria-label', text(overview ? 'Zones + areas' : positioning
             ? 'Position on the room view. Move with the arrow keys and select with Enter.'
             : software ? 'Draw a software zone or enter its coordinates.' : 'Zone grid. Use the arrow keys to select a cell and Enter to toggle it.'));
         if (positioning !== null) renderPositioning(locked);
@@ -425,8 +476,8 @@
                 ctx.globalAlpha = 0.08;
                 ctx.fillRect(0, 0, canvas.width, canvas.height);
             }
-            drawGrid(ink, scene === null, activeCells);
-            if (positioning === null && activeCells.size && !areaMode()) captionPoint = zoneCaptionPoint(activeCells, scene?.room);
+            drawGrid(ink, scene, activeCells);
+            if (positioning === null && activeCells.size && !areaMode() && !overviewMode()) captionPoint = zoneCaptionPoint(activeCells, scene?.room);
             ctx.restore();
         }
         if (scene) drawRoomMarkers(scene);
@@ -464,7 +515,7 @@
         return point;
     }
 
-    function drawGrid(ink, drawSensor, activeCells) {
+    function drawGrid(ink, scene, activeCells) {
         ctx.globalAlpha = 0.26;
         ctx.strokeStyle = ink;
         ctx.lineWidth = 1;
@@ -480,7 +531,9 @@
         ctx.stroke();
         ctx.globalAlpha = 1;
 
-        if (areaMode()) {
+        if (overviewMode()) {
+            if (overviewReady()) drawOverview(scene);
+        } else if (areaMode()) {
             drawAreaLayers(activeCells);
         } else {
             for (const zone of state.zones ?? []) {
@@ -493,7 +546,7 @@
             ctx.lineWidth = 3;
             ctx.strokeRect(keyboardCell.x * size + 2, keyboardCell.y * size + 2, size - 4, size - 4);
         }
-        if (drawSensor) {
+        if (!scene) {
             ctx.fillStyle = '#147fc0';
             ctx.beginPath();
             ctx.arc(canvas.width / 2, canvas.height - 4, 6, 0, 2 * Math.PI);
@@ -501,14 +554,48 @@
         }
     }
 
-    function drawAreaLayers(activeCells) {
+    function drawOverview(scene) {
+        const masks = areaLayers.map(({key}) => hiddenLayers.has(key) ? new Set() : decode(state.areas[key]));
+        const marked = new Set(masks.flatMap(mask => [...mask]));
+        const numbers = [];
+        for (const {zone_id: id, mask_hex, enabled} of state.zones) {
+            if (hiddenLayers.has(id)) continue;
+            const zone = decode(mask_hex);
+            const color = overviewColors[id - 1];
+            drawZone(zone, color, enabled, true);
+            // Keep the area marks visible. The legend still identifies zones entirely under a mask.
+            const free = [...zone].filter(cell => !marked.has(cell));
+            const point = zoneCaptionPoint(free, scene?.room);
+            if (point) {
+                numbers.push({id, color, point});
+                marked.add(point.cell);
+            }
+        }
+        drawAreaLayers(null, masks);
+        // Keep numbers upright when the floor plan rotates the grid.
+        ctx.save();
+        ctx.resetTransform();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = 'bold ' + Math.min(20, size * (scene?.transform?.scale ?? 1) * 0.62) + 'px sans-serif';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#fff';
+        for (const {id, color, point} of numbers) {
+            ctx.fillStyle = color;
+            ctx.strokeText(String(id), point.x, point.y);
+            ctx.fillText(String(id), point.x, point.y);
+        }
+        ctx.restore();
+    }
+
+    function drawAreaLayers(activeCells, overviewMasks = null) {
         // Keep each symbol in its own part of a cell so overlapping masks remain distinguishable.
-        const overlay = element('areaOverlay').checked && areaReady();
-        const masks = areaLayers.map(({key}, i) => i === areaIndex ? activeCells : overlay ? decode(state.areas[key]) : new Set());
+        const overlay = overviewMasks !== null || element('areaOverlay').checked && areaReady();
+        const masks = overviewMasks ?? areaLayers.map(({key}, i) => i === areaIndex ? activeCells : overlay ? decode(state.areas[key]) : new Set());
         areaLayers.forEach(({color}, i) => {
-            if (i !== areaIndex) drawZone(masks[i], color, true, false);
+            if (overviewMasks || i !== areaIndex) drawZone(masks[i], color, true, false);
         });
-        drawZone(activeCells, areaLayers[areaIndex].color, true, true);
+        if (!overviewMasks) drawZone(activeCells, areaLayers[areaIndex].color, true, true);
         ctx.save();
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -592,10 +679,13 @@
 
     function zoneCaptionPoint(zone, room) {
         const transform = ctx.getTransform();
-        const points = [...zone].map(cell => transform.transformPoint({
-            x: (cell % columns + 0.5) * size,
-            y: (Math.floor(cell / columns) + 0.5) * size
-        })).filter(({x, y}) => !room || (x >= room.left && x <= room.left + room.width
+        const points = [...zone].map(cell => {
+            const {x, y} = transform.transformPoint({
+                x: (cell % columns + 0.5) * size,
+                y: (Math.floor(cell / columns) + 0.5) * size
+            });
+            return {cell, x, y};
+        }).filter(({x, y}) => !room || (x >= room.left && x <= room.left + room.width
             && y >= room.top && y <= room.top + room.height));
         if (!points.length) return null;
         const centreX = points.reduce((sum, point) => sum + point.x, 0) / points.length;
@@ -824,6 +914,7 @@
     }
 
     plan.addEventListener('keydown', event => {
+        if (overviewMode()) return;
         const move = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[event.key];
         if (!move) return;
         event.preventDefault();
@@ -843,7 +934,7 @@
         redraw();
     });
     plan.addEventListener('click', event => {
-        if (event.detail !== 0) return;
+        if (overviewMode() || event.detail !== 0) return;
         if (positioning !== null) {
             pickPlacementPoint(positionCursor ?? placementKeyboardAnchor(), roomScene().room);
             return;
@@ -1055,7 +1146,7 @@
             }
             return;
         }
-        if ((areaMode() ? areaSyncRequired : nativeSyncRequired) && data.pending && !waitingFor) return;
+        if (((areaMode() || overviewMode()) ? areaSyncRequired : nativeSyncRequired) && data.pending && !waitingFor) return;
         // A regular zone update cannot complete an area command or overwrite its draft.
         const areaRequest = waitingFor === 'WriteArea' || waitingFor === 'ReadAreas';
         if (areaRequest && data.statusMode !== 'areas' && !['busy', 'invalid', 'unavailable'].includes(data.status)) return;
@@ -1067,7 +1158,7 @@
         if (!data.pending && data.status && !data.statusMode && ['PreviewNativeZoneBackup', 'SaveNativeZoneBackup'].includes(response)) {
             receiveBackup(data, response);
         }
-        const relevant = !data.statusMode || data.statusMode === zoneMode;
+        const relevant = !data.statusMode || data.statusMode === zoneMode || (overviewMode() && data.statusMode === 'areas');
         const reportedNativeState = !data.pending && !data.statusMode && data.status === 'reported' && Boolean(data.revision);
         const recoveredByRead = reportedNativeState && nativeSyncRequired && response === 'ReadNativeZones';
         if (!data.status && !waitingFor && softwareMode()) {
@@ -1084,6 +1175,7 @@
             if (areaSuccess && !validAreaState(data)) data.status = 'invalid_areas';
             else if (areaSuccess && response === 'WriteArea' && data.areas[areaLayers[areaIndex].key] !== encode(cells)) data.status = 'area_changed';
             areaSyncRequired = !areaSuccess || ['invalid_areas', 'area_changed'].includes(data.status);
+            if (!areaSyncRequired && data.overviewReady) nativeSyncRequired = false;
             if (data.status === 'unconfirmed') data.status = 'area_unconfirmed';
             if (data.status === 'read_failed') data.status = 'invalid_areas';
         }
@@ -1148,6 +1240,7 @@
     element('label').addEventListener('input', render);
     element('zoneMode').addEventListener('change', () => {
         zoneMode = element('zoneMode').value;
+        hiddenLayers.clear();
         state.status = '';
         selected = 1;
         resetDraft();
@@ -1173,7 +1266,7 @@
         resetDraft();
         render();
     });
-    element('read').addEventListener('click', () => send(areaMode() ? 'ReadAreas' : softwareMode() ? 'ReadSoftwareZones' : 'ReadNativeZones', {}));
+    element('read').addEventListener('click', () => send(areaMode() || overviewMode() ? 'ReadAreas' : softwareMode() ? 'ReadSoftwareZones' : 'ReadNativeZones', {}));
     element('write').addEventListener('click', () => {
         if (areaMode()) return reviewArea();
         const target = {revision: draftRevision, zone_id: selected};

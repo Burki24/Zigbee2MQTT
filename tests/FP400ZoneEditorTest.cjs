@@ -83,6 +83,67 @@ function openAreas(state = areaState) {
     return editor;
 }
 
+function openOverview(data) {
+    const editor = openEditor(null, {...areaState, overviewReady: true, ...data});
+    const mode = editor.element('zoneMode');
+    mode.value = 'overview';
+    mode.handlers.change();
+    return editor;
+}
+
+test('overview combines numbered zones and area symbols with local layer switches only', () => {
+    const mask = 'f'.repeat(80);
+    const {element, symbols, commands} = openOverview({
+        labels: {2: 'Desk'}, zones: [
+            {zone_id: 2, mask_hex: mask, enabled: true},
+            {zone_id: 5, mask_hex: '01' + '0'.repeat(78), enabled: false}
+        ],
+        areas: {...areaState.areas, entry_exit_mask_hex: areaState.areas.edge_mask_hex}
+    });
+    assert.equal(element('overviewPanel').hidden, false);
+    assert.equal(element('plan').disabled, true);
+    for (const id of ['zoneActions', 'zoneDetails', 'areaPanel', 'zonePanel', 'position', 'backups']) {
+        assert.equal(element(id).hidden, true, id);
+    }
+    const items = element('overviewLayers').children;
+    assert.equal(items.length, 5);
+    assert.match(items[0].textContent, /Desk/);
+    assert.match(items[1].textContent, /Inactive/);
+    assert.deepEqual(symbols.map(item => item[0]).sort(), ['2', '5', '×', '↔', '●'].sort());
+    items[0].click();
+    items[4].click();
+    assert.deepEqual(symbols.map(item => item[0]).sort(), ['5', '↔', '●'].sort());
+    element('plan').handlers.click({detail: 0});
+    assert.equal(element('zoneMode').disabled, false);
+    assert.equal(commands.length, 0);
+    element('zoneMode').value = 'native';
+    element('zoneMode').handlers.change();
+    assert.equal(element('plan').disabled, false);
+    assert.equal(element('zoneActions').hidden, false);
+    assert.equal(element('overviewPanel').hidden, true);
+});
+
+test('overview requires one matching direct snapshot and recovers after a timed-out read', () => {
+    assert.equal(openEditor().element('overviewOption').hidden, true);
+    const {element, commands, reply, expire, symbols} = openOverview({overviewReady: false});
+    assert.equal(symbols.length, 0);
+    assert.equal(commands.length, 0);
+    element('read').click();
+    assert.deepEqual(commands.pop(), ['ReadAreas', {scope: 'device'}]);
+    expire();
+    assert.equal(element('read').disabled, false);
+    assert.equal(symbols.length, 0);
+    element('read').click();
+    reply({...areaState, overviewReady: true, statusMode: 'areas', status: 'areas_loaded', zones: []});
+    assert.equal(element('read').disabled, false);
+    assert.equal(element('overviewLayers').children.length, 3);
+    assert.equal(symbols.length, 2);
+    reply({...areaState, revision: 'r2', overviewReady: false});
+    assert.equal(symbols.length, 0);
+    assert.equal(element('overviewLayers').children.length, 0);
+    assert.equal(commands.length, 1);
+});
+
 test('masks require support and a complete direct read before editing', () => {
     assert.equal(openEditor().element('zoneModeField').hidden, true);
     const {element, commands, reply} = openAreas({areaSupported: true});

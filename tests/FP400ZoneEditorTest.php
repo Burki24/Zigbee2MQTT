@@ -2760,6 +2760,19 @@ class FP400ZoneEditorTest extends TestCase
         $this->assertContains('occupancy_1', $publish($p));
     }
 
+    public function testOverviewRequiresZonesAndAreasFromTheSameDirectRead(): void
+    {
+        $this->enableAreas();
+        $this->assertFalse($this->tileState()['overviewReady']);
+        $this->backupAction('ReadAreas');
+        $this->assertTrue($this->replyAreas([], $this->areaMasks())['overviewReady']);
+        $this->report([]);
+        $this->assertTrue($this->tileState()['overviewReady']);
+        $this->report([['zone_id' => 3, 'mask_hex' => str_repeat('ac', 40), 'enabled' => false]]);
+        $this->assertFalse($this->tileState()['overviewReady']);
+        $this->assertCount(1, $this->gateway->publications);
+    }
+
     public function testAreaEditorRequiresAllExposesAndNeverFallsBackToCachedReports(): void
     {
         $this->assertFalse($this->tileState()['areaSupported']);

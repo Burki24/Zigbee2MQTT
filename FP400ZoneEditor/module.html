@@ -66,6 +66,12 @@
         .area-row::before { content: attr(data-mark); color: white; background: var(--area-color);
             width: 1.35rem; line-height: 1.35rem; text-align: center; font-weight: bold; border-radius: .2rem; }
         #areaHint { grid-column: 1 / -1; line-height: 1.4; margin: 0; }
+        #overviewPanel p { margin: 0; line-height: 1.4; overflow-wrap: anywhere; }
+        #overviewLayers .area-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+        #overviewLayers .area-row::after { content: '✓'; font-weight: bold; }
+        #overviewLayers [aria-pressed=false]::after { visibility: hidden; }
+        #overviewLayers [aria-pressed=false]::before { background: transparent; color: currentColor; outline: 1px solid; }
+        #plan[data-overview=true] { touch-action: auto; }
         #areaPanel .check input, #backupAreasField input { flex: 0 0 auto; width: auto; }
         #areaPanel .check, #backupAreasField, #confirmClearField { min-height: 44px; }
         #areaDialog .actions { margin-top: .75rem; }
@@ -240,6 +246,9 @@
             #zoneDetails { grid-template-columns: repeat(2, minmax(0, 1fr)); }
             #zoneDetails h2, #zoneDetails .check { grid-column: 1 / -1; }
         }
+        @container tile (max-width: 25rem) {
+            #read[data-overview=true] { max-width: 10rem; white-space: normal; }
+        }
         @media (pointer: coarse) {
             .zone-row { min-height: 44px; }
         }
@@ -268,6 +277,7 @@
                         <select id="zoneMode">
                             <option value="native" data-label="Device zones"></option>
                             <option id="areaOption" value="areas" data-label="Area masks" hidden></option>
+                            <option id="overviewOption" value="overview" data-label="Zones + areas" hidden></option>
                             <option id="softwareOption" value="software" data-label="Software zones"></option>
                         </select>
                     </label>
@@ -317,6 +327,12 @@
                     <p id="placementHint" role="status"></p>
                     <button type="button" id="savePlacement" data-label="Save sensor position"></button>
                     <button type="button" id="cancelPlacement" data-label="Cancel positioning"></button>
+                </section>
+                <section id="overviewPanel" class="panel field" aria-labelledby="overviewHeading" hidden>
+                    <h2 id="overviewHeading" data-label="Zones + areas"></h2>
+                    <p data-label="Show or hide individual layers. This only changes the view."></p>
+                    <div class="field" id="overviewLayers"></div>
+                    <p id="overviewHint" data-label="Dashed lines indicate inactive zones. Crosses mark excluded cells."></p>
                 </section>
                 <section id="areaPanel" class="panel field" aria-labelledby="areasHeading" hidden>
                     <h2 id="areasHeading" data-label="Area masks"></h2>

@@ -38,6 +38,14 @@ Beim Speichern und Löschen muss die gesamte gemeldete Liste der erwarteten Änd
 
 Die Prüfung des Inhalts allein belegt nicht, wann der Sensor die Liste gesendet hat. **Zonen einlesen** verwendet weiterhin den normalen MQTT-Gerätestatus. Der [Direktabruf über die Geräteinstanz](../Device/README.md#fp400-gerätezonen-direkt-lesen) ordnet die Antwort einem bestimmten Leseauftrag zu.
 
+## Zonen und Bereiche gemeinsam anzeigen
+
+Wähle unter **Zonentyp** die Ansicht **Zonen + Bereiche**. Sie zeigt die nummerierten Gerätezonen und alle drei Bereichsmasken aus der letzten gemeinsamen Direktabfrage. Mit **Zonen und Bereiche einlesen** aktualisierst du beides über die Symcon Extension ab 6.19. Fehlt ein gemeinsamer Stand, bleibt die Übersicht bis zum Einlesen leer. Die Voraussetzungen sind unter [Bereichsmasken bearbeiten](#bereichsmasken-bearbeiten) beschrieben.
+
+- Wechsle zwischen Raumansicht und Sensorraster. Klicke rechts auf eine Zone oder einen Bereich, um die Ebene aus- oder einzublenden. Ein Häkchen kennzeichnet sichtbare Ebenen. Beim erneuten Öffnen der Übersicht sind alle Ebenen eingeblendet.
+- Die Farben und Nummern gehören zu den Gerätezonen. Inaktive Zonen haben gestrichelte Umrisse. Pfeile zeigen Ein- und Ausgänge, Punkte Störquellen und Kreuze ausgeschlossene Randzellen. Mehrere Symbole in derselben Zelle zeigen eine Überschneidung. Die Zellzahlen beziehen sich auf das vollständige Raster.
+- Die Übersicht dient nur zur Anzeige. Ein- und Ausblenden sendet keine Befehle. Zum Bearbeiten wechsle zu **Gerätezonen** oder **Bereichsmasken**. Die separat in Zigbee2MQTT definierten Softwarezonen haben eine eigene Ansicht.
+
 ## Bereichsmasken bearbeiten
 
 Mit der **Symcon Extension ab 6.19** für Zigbee2MQTT 2.x kannst du drei zusätzliche Bereiche zeichnen. Bestätige das Update in der zuständigen Bridge. Die Geräteinstanz benötigt die eingetragene IEEE-Adresse, native Zonen und alle drei les- und schreibbaren Masken. Fehlt **Bereichsmasken** unter **Zonentyp**, prüfe die [FP400-Funktionen in Zigbee2MQTT](https://www.zigbee2mqtt.io/devices/FP400.html) und aktualisiere die Geräteinformationen in Symcon.

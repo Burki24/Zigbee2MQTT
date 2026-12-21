@@ -34,6 +34,14 @@ Symcon 10.0, Modul 7.0 Build 2778 und Extension 6.18 auf beiden aktiven Bridges.
 
 Die Prüfung umfasste weder Sensoränderungen noch eine Installation. Offen sind die native Bedienung, die erweiterte Direktabfrage mit 6.19 sowie Sicherung und Vergleich mit der aktualisierten Installation. Die Schreib- und Wiederherstellungstests liefen ausschließlich mit simuliertem Sensor.
 
+### 19.8 · Ergänzende Prüfung nach dem Update
+
+Mit Modul 7.0 Build 2782 und Extension 6.19 auf der zugeordneten Bridge enthielt die zuletzt abgeschlossene direkte Antwort sowohl die Gerätezonen als auch alle drei Bereichsmasken. Die Revisionen stimmten mit den angezeigten Daten überein. Die gemeldeten Zellzahlen und die Überlagerung waren in der bereitgestellten Editoransicht nachvollziehbar. Die Prüfung dieses Ergebnisses löste keinen Schreibbefehl aus. Sicherung und Wiederherstellung im Format 2 am realen Sensor bleiben separat zu prüfen.
+
+### Gesamtansicht für Gerätezonen und Bereiche
+
+Die [Übersicht](../FP400ZoneEditor/README.md#zonen-und-bereiche-gemeinsam-anzeigen) setzt eine gemeinsame Direktantwort mit passenden Revisionen voraus. Eine abweichende Zonenmeldung sperrt die kombinierte Anzeige bis zur erneuten Abfrage. Lokale Regression mit 1.290 PHP-Tests und 106 JavaScript-Tests bestanden. Im lokalen Chromium-Test mit synthetischen Daten wurden acht Gerätezonen und drei Masken bei 320, 740, 1050 und 1820 Pixeln Fensterbreite geprüft. Die Ebenenauswahl per Leertaste und der Wechsel zwischen gedrehter Raumansicht und Sensorraster lösten keine Aufträge aus. Mausradtests erreichten auf kleinen Geräten das Seitenende, bei begrenzter Höhe das Ende der Ebenenliste und jeweils wieder den Anfang. Die native Abnahme der Gesamtansicht steht aus.
+
 ## Vorprüfung für Arbeitspaket 18
 
 **Teilpakete 18.1 bis 18.4 · 21.12.2026 · Basis 7.0 Build 2776**. Der [Arbeitsplan](WORK_PLAN.md) unterscheidet den installierbaren Entwicklungsstand von offenen Upstream-Vorschlägen. Die folgenden Tests verwenden lokale Symcon- und MQTT-Testinstanzen mit synthetischen Definitionen. Die [ergänzende Praxisprüfung auf Build 2778](#praxisprüfung-der-cache-korrekturen) ist separat dokumentiert.

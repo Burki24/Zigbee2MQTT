@@ -419,6 +419,10 @@ class Zigbee2MQTTFP400ZoneEditor extends IPSModuleStrict
             'areaSupported' => $device['areaSupported'] ?? false,
             'areas'         => !empty($device['areaSupported']) ? ($device['areas'] ?? null) : null,
             'areaRevision'  => !empty($device['areaSupported']) ? ($device['areaRevision'] ?? null) : null,
+            'overviewReady' => !empty($device['areaSupported']) && isset($device['revision'], $device['areaRevision'])
+                && ($device['result']['status'] ?? '') === 'direct'
+                && ($device['result']['revision'] ?? null) === $device['revision']
+                && ($device['result']['areaRevision'] ?? null) === $device['areaRevision'],
             'software'      => $device['software'] ?? null,
             'pending'       => ($device['pending'] ?? null) !== null || $this->GetBuffer('NativeRestore') !== '' || $this->GetBuffer('ZoneCommand') !== '',
             'status'        => $status,

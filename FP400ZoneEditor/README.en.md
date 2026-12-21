@@ -38,6 +38,14 @@ After you save or remove a zone, the entire reported list must match the expecte
 
 Content validation alone cannot establish when the sensor sent the list. **Read zones** continues to use the regular MQTT device state. For a response tied to a specific request, use the [direct read through the device instance](../Device/README.en.md#read-fp400-device-zones-directly).
 
+## View zones and areas together
+
+Under **Zone type**, select **Zones + areas**. This view shows the numbered device zones and all three area masks from the last combined direct read. Select **Read zones and areas** to refresh both through Symcon Extension 6.19 or later. If no matching reading is available, the overview stays empty until you read them together. See [Edit area masks](#edit-area-masks) for requirements.
+
+- Switch between the room view and the sensor grid. Select a zone or area in the legend to hide or show that layer. A check mark identifies visible layers. Reopening the overview shows all layers.
+- Colours and numbers identify device zones. Inactive zones have dashed outlines. Arrows mark entries and exits, dots mark interference sources and crosses mark excluded cells. Multiple symbols in a cell indicate an overlap. Cell counts cover the full grid.
+- This is a read-only view. Toggling layers sends no commands. To edit, switch to **Device zones** or **Area masks**. Software zones configured separately in Zigbee2MQTT have their own view.
+
 ## Edit area masks
 
 With **Symcon Extension 6.19 or later** for Zigbee2MQTT 2.x you can draw three additional areas. Confirm the extension update in the associated bridge. The device instance needs its IEEE address, native zones and read/write support for all three masks. If **Area masks** is missing from **Zone type**, check the [FP400 features in Zigbee2MQTT](https://www.zigbee2mqtt.io/devices/FP400.html) and refresh the device information in Symcon.

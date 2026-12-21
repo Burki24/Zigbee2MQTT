@@ -11,6 +11,8 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## 7.0 compared with dev_V6
 
+- The FP400 **Zones + areas** view combines device zones and area masks from one direct read. You can show or hide each layer independently.
+
 - The FP400 zone editor lets you draw entry and exit areas, interference sources and excluded boundaries with Symcon Extension 6.19. You can include all three masks in a backup, compare them visually and restore them individually. Existing backups remain usable and leave these masks untouched.
 
 - The [configurator](Configurator/README.en.md#configuration-and-everyday-use) warns about ambiguous MQTT names. Existing names such as `Room/request` support [device requests](Device/README.en.md#confirmed-device-commands) after a successful probe. Classic commands and scenes require fresh, non-retained reports of `online` and a stable version through 2.14.4. The module blocks unsafe fallback commands and rejects new ambiguous names. Existing names stay unchanged.
