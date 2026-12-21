@@ -1,12 +1,12 @@
-# Arbeitsplan nach Arbeitspaket 16
+# Arbeitsplan nach Arbeitspaket 17
 
-**Stand 21.12.2026 · Modul 7.0 Build 2768 · `Symcon-9.1_MQTT5`**
+**Stand 21.12.2026 · Modul 7.0 Build 2770 · `Symcon-9.1_MQTT5`**
 
-Die [Prüfung der Tastendrücke und Bewegungsmeldungen](VERIFICATION.md#tastendrücke-und-bewegungsmeldungen) ist lokal abgeschlossen. Der separate Schreibtest für den Zemismart-Datenpunkt 13 aus Arbeitspaket 9 bleibt zurückgestellt.
+Die [Prüfung der Geräteinterviews und Endpunkte](VERIFICATION.md#geräteinterviews-und-endpunkte) ist lokal abgeschlossen. Der separate Schreibtest für den Zemismart-Datenpunkt 13 aus Arbeitspaket 9 bleibt zurückgestellt.
 
 ## Nächste Arbeitspakete
 
-**Als Nächstes folgt Arbeitspaket 17.** Paket 18 wird beim nächsten Versionswechsel fällig.
+**Arbeitspaket 18 folgt beim nächsten Versionswechsel.** Dann auch den endgültigen Umgang mit Endpunkten und Reporting aus Paket 17 abgleichen.
 
 ### Berichtslage am 21.12.2026
 
@@ -20,19 +20,13 @@ Ausgewertet wurden die Tagesberichte vom 19. und 20. Dezember bis **20.12., 07:5
 
 ## Geplante Arbeiten
 
-### 17 · Erneutes Geräteinterview und Endpunkte · vor Herdsman-Übernahme
-
-[Herdsman #2007](https://github.com/Koenkk/zigbee-herdsman/pull/2007) würde bei `ignoreCache` Endpunkte neu aufbauen und Metadaten leeren. Zuerst klären, welche manuellen und OTA-Abläufe diesen Pfad nutzen. Erfolgreiches, abgebrochenes und verspätetes Interview mit unveränderten, fehlenden und neu zugeordneten Endpunkten nachstellen. [Geräteabruf](../Device/module.php), [Gruppeninformationen](../Group/module.php), Bindings und [Variablenwartung](../libs/Maintenance/StaleVariableCleanupHelper.php) gemeinsam prüfen.
-
-Ein Zwischenstand darf keine Löschung oder automatische Neuzuordnung bewirken. Ein bestätigter Zielwechsel darf keinen Befehl an den früheren Empfänger leiten. [Reporting ohne Herstellercode](https://github.com/Koenkk/zigbee-herdsman/pull/1976) auf doppelte Einträge prüfen. Keine produktiven Interviews, OTA-Updates oder Änderungen an Bindings für diese Vorbereitung.
-
 ### 18 · Abnahme beim Versionswechsel · ereignisabhängig
 
 1. Bei Veröffentlichung die Tags, tatsächlich eingebundenen Abhängigkeiten und endgültigen Änderungen prüfen. Den bereits übernommenen [Moes ZM9LT1](https://github.com/Koenkk/zigbee-herdsman-converters/pull/13916) erst nach Einbindung in Zigbee2MQTT als verfügbar bewerten. Offene Punkte aus 10 und 11 zu Gruppen, Szenen, IMOU, Legrand, AVATTO und Tuya gegen die vorhandenen Tests abgleichen. Die offenen Praxisfälle aus Paket 15 bei passender Hardware nachholen und die endgültigen Ereignismeldungen aus Paket 16 prüfen.
 2. [Wiederverbindung und Transaktionen](VERIFICATION.md#wiederverbindung-und-versionswechsel) einschließlich Namensschutz, Retain und RAW-Export erneut prüfen. PHP- und JavaScript-Gesamtlauf, Stil, Syntax und Dokumentation abschließen. Für einen notwendigen Versionswechsel kann diese Prüfung vorgezogen werden.
 3. Je Paket Befund, Korrektur und Prüfgrenze getrennt dokumentieren. Praxisprüfungen beginnen mit einer Versions- und Bestandsprüfung. Schreibtests bedürfen einer eigenen Festlegung von Ziel, Umfang und Rückstellung.
 
-## Rückblick auf die Arbeitspakete 10 bis 16
+## Rückblick auf die Arbeitspakete 10 bis 17
 
 Die folgenden Abschnitte halten den damaligen Prüfauftrag und das Ergebnis fest. Offene Upstream-Vorschläge werden in Paket 18 erneut bewertet.
 
@@ -127,3 +121,9 @@ Der [Prüfnachweis](VERIFICATION.md#wiederverbindung-und-versionswechsel) vergle
 - [IKEA E1525/E1745](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14222) mit beiden Feldreihenfolgen, identischer Wiederholung und Teilmeldungen geprüft. „Aktualisiert“ und „Geändert“ getrennt nachgewiesen. Die Reihenfolge der Schreibvorgänge bleibt erhalten.
 - [Aqara E1](https://github.com/Koenkk/zigbee2mqtt/issues/34077) und [FP300](https://github.com/Koenkk/zigbee2mqtt/issues/34055) getrennt beobachten. Keine künstliche Freimeldung und keine Gleichsetzung von PIR und Präsenz.
 - [Acht Regressionstests](../tests/ConverterCompatibilityCases.php), beide Anleitungen und [Gesamtlauf](VERIFICATION.md#tastendrücke-und-bewegungsmeldungen) abgeschlossen. Die beiden Converter-Vorschläge sind noch offen. Keine Änderung der Modul- oder Extension-Logik.
+
+## 17 · Erneutes Geräteinterview und Endpunkte · lokal abgeschlossen
+
+- Manuelles Interview und erneute Abfrage nach erfolgreichem OTA-Update gegen Zigbee2MQTT und Herdsman 11.4.2 geprüft. Die Vorschläge [#2007](https://github.com/Koenkk/zigbee-herdsman/pull/2007) und [#1976](https://github.com/Koenkk/zigbee-herdsman/pull/1976) sind beim Abgleich offen.
+- Modul 7.0 Build 2770 und Extension 6.17 für 2.x schützen Geräte- und Gruppendaten vor unvollständigen Antworten. Explizite numerische Endpunkte werden gegen den bestätigten Bestand geprüft. Identische Reporting-Einträge erscheinen je Endpunkt einmal.
+- [Regressionstests und Prüfgrenzen](VERIFICATION.md#geräteinterviews-und-endpunkte) dokumentiert. Keine produktiven Interviews, OTA-Updates oder Binding-Änderungen. In Paket 18 die tatsächlich ausgelieferten Interviewzustände, Endpunktlisten und Herstellercodes prüfen.

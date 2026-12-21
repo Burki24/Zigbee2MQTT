@@ -24,7 +24,9 @@ During an outage, the device list for the same connection remains visible. After
 
 With extension **6.09**, dynamic group exposes are evaluated using current member options. Missing definitions or errors for one member no longer abort the whole group response. Other members and group metadata remain available; failed members are reconsidered on the next refresh after the underlying problem is fixed.
 
-After changing members or endpoints, select **Refresh group information**. Extension **6.16** for Zigbee2MQTT 2.x and **6.12** for 1.x report whether the lighting capabilities are complete. If the last compatible member has gone, the module removes unsupported brightness, colour temperature, colour and mode data from its group cache. Partial reports and older extensions cannot confirm such a loss. Refresh again once missing members are available.
+After changing members or endpoints, select **Refresh group information**. Extension **6.17** for Zigbee2MQTT 2.x and **6.12** for 1.x report whether the lighting capabilities are complete. If the last compatible member has gone, the module removes unsupported brightness, colour temperature, colour and mode data from its group cache. Partial reports and older extensions cannot confirm such a loss. Refresh again once missing members are available.
+
+If extension 6.17 reports an incomplete interview for a member or its endpoint is missing from the confirmed inventory, the group retains its previous information, including scenes and lighting capabilities. After a successful interview, refresh the device information first, check member endpoints in Zigbee2MQTT, then refresh group information again. Membership is never reassigned automatically.
 
 Existing variables retain their IDs and last values. Variable maintenance protects the affected variables. A saved value alone does not confirm current support. Once support returns, new reports update the same variables. Storing or recalling a scene does not generate a substitute report.
 

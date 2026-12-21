@@ -2,6 +2,32 @@
 
 Stand **21.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
 
+## Geräteinterviews und Endpunkte
+
+**Arbeitspaket 17 · 21.12.2026 · Modul 7.0 Build 2770 · Extension 6.17 für Zigbee2MQTT 2.x**
+
+### Auslöser und Grenzen des Upstream-Abgleichs
+
+Der [manuelle Interviewauftrag](https://github.com/Koenkk/zigbee2mqtt/blob/62eabeff0240671ca6f56c4b0786bc71dad178d4/lib/extension/bridge.ts#L614) ruft [`reInterview()`](https://github.com/Koenkk/zigbee2mqtt/blob/62eabeff0240671ca6f56c4b0786bc71dad178d4/lib/model/device.ts#L76) mit `zh.interview(true)` auf. Ein erfolgreiches [OTA-Update](https://github.com/Koenkk/zigbee2mqtt/blob/62eabeff0240671ca6f56c4b0786bc71dad178d4/lib/extension/otaUpdate.ts#L517) plant denselben Aufruf fünf Sekunden später ein. Das gilt auch für ein tatsächlich ausgeführtes geplantes Update. Die Verfügbarkeitsprüfung, das bloße Vormerken, ein Durchlauf ohne neue Firmware und die separate Gerätekonfiguration lösen diesen Pfad nicht aus. Beim [regulären Beitritt](https://github.com/Koenkk/zigbee-herdsman/blob/v11.4.2/src/controller/controller.ts#L895) erfolgt der Aufruf ohne dieses Argument.
+
+Der geprüfte Entwicklungsstand verwendet Herdsman 11.4.2. [Vorschlag #2007](https://github.com/Koenkk/zigbee-herdsman/pull/2007) würde nach erfolgreicher Abfrage der aktiven Endpunkte auch bei gleichen IDs neue Endpunktobjekte erzeugen und Gerätemetadaten leeren. Spätere Schritte können noch scheitern. Leere Listen in einem Zwischenstand belegen daher keine Löschung am Gerät. [Vorschlag #1976](https://github.com/Koenkk/zigbee-herdsman/pull/1976) behandelt fehlenden Herstellercode und `null` bei der Reporting-Konfiguration gleich. Beide Änderungen waren beim Abgleich offen.
+
+### Nachgestellte Fälle
+
+| Fall | Geprüftes Verhalten |
+|---|---|
+| Laufendes, ausstehendes oder fehlgeschlagenes Interview | Die Extension gibt bei der Detailabfrage keine vorläufigen Exposes frei. Das Modul erhält die bisherige Definition und Endpunkte. Die Variablenwartung leitet aus dem Zwischenstand keinen Wegfall ab. |
+| Verspätete Geräteantwort | Formular und Sammelaktualisierung teilen eine Anfragekennung. In beiden Reihenfolgen verwirft der ältere Abruf sein Ergebnis. Der bisherige Status `address_mismatch` bleibt beim Adresskonflikt im Sammelabruf erhalten. |
+| Gleiche oder geänderte Endpunkt-ID | Bei widersprüchlichen Listen bleibt der vorherige Stand erhalten. Nach Übereinstimmung übernimmt das Modul die neuen Daten. Bei erfolgreichem Interview werden leere Bindings und Reportings aus der Extension nicht aus dem alten Cache aufgefüllt. |
+| Gruppe mit unvollständigem Mitglied oder veraltetem Endpunkt | Die bisherigen Szenen und Lichtfunktionen bleiben erhalten. Die Gruppe ordnet das Mitglied keinem Ersatzendpunkt zu. |
+| Wechsel von Endpunkt 1 auf 2 | Der Testtransport empfängt keine Anforderung für die alte ID über Gerät, IEEE-Adresse, freies Topic, Bindings, Reporting oder Hinzufügen zur Gruppe. Die neue ID und der symbolische Name bleiben verwendbar. |
+| Mehrfache Reporting-Einträge | Anzeige und Anzahl fassen gleiche Zeilen je Endpunkt zusammen. Ein fehlender Herstellercode und `null` sind gleichwertig. Abweichende Intervalle und Codes einschließlich 0 bleiben unterscheidbar. Die gespeicherten Rohdaten bleiben erhalten. |
+
+**Nachweis.** [Gezielte Regressionstests](../tests/DeviceCompatibility.md#geräteinterviews-und-endpunkte) mit simulierten Antworten. Der Gesamtlauf mit PHP 8.5.10 und PHPUnit 10.5.63 bestand mit 1.244 Tests und 15.182 Assertions. Der erste Lauf erreichte das lokale Speicherlimit von 128 MB. Die Wiederholung mit `php -d memory_limit=512M` benötigte 130 MB. Alle 87 JavaScript-Tests bestanden.
+
+**Prüfgrenze.** Bei älteren Quellen ohne Interviewstatus bleibt der bisherige Zugriff möglich. Der Schutz vor entfallenen IDs setzt einen bestätigten Gerätebestand voraus. Symbolische Aliase sind daraus nicht vollständig rekonstruierbar. Auch [`bridge/devices`](https://github.com/Koenkk/zigbee2mqtt/blob/62eabeff0240671ca6f56c4b0786bc71dad178d4/lib/extension/bridge.ts#L845) liefert nicht alle Herstellercodes. Die Tests bestätigen weder die physische Belegung noch den Zustand im Funkgerät. Keine produktiven Interviews, OTA-Updates, Binding-Änderungen oder Installationen. Die Extension 6.12 für 1.x blieb unverändert.
+
+
 ## Tastendrücke und Bewegungsmeldungen
 
 **Arbeitspaket 16 · 21.12.2026 · Modul 7.0 Build 2768**

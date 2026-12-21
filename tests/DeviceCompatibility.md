@@ -79,6 +79,16 @@ Die [acht Fälle](ConverterCompatibilityCases.php) starten in [DeviceCompatibili
 
 Der Kernel-Stub speichert Sekunden. Die Tests setzen vor der nächsten Meldung nur seine beiden Zeitfelder auf unterschiedliche feste Ausgangswerte und prüfen sie danach getrennt. Der Testclient erfasst den Versand, die Testinstanz protokolliert die Variablenschreibvorgänge. Bei IKEA liest sie unmittelbar nach dem Schreiben von `action` auch `occupancy`. [Prüfnachweis und Grenzen](../docs/VERIFICATION.md#tastendrücke-und-bewegungsmeldungen).
 
+## Geräteinterviews und Endpunkte
+
+Mit `phpunit -c tests/phpunit.xml --filter testInterview tests` die Geräte-, Gruppen-, Bridge- und Routingfälle gemeinsam ausführen. Für die Extension `node --test --test-name-pattern="interview:" tests/ExtensionsTest.cjs` verwenden. Beide Läufe arbeiten ohne Funkgerät.
+
+- [Geräteabruf](DeviceCompatibilityTest.php) prüft konkurrierende Formular- und Sammelabfragen in beiden Reihenfolgen, die Variablenwartung und die Übernahme eines bestätigten Endpunktwechsels ohne alte Bindings.
+- [Gruppen](GroupTest.php) prüfen Szenen und Lichtfunktionen bei unvollständigen Mitgliedern und älteren Antworten. [Bridge](BridgeTest.php) prüft Topic und Zeitlimit des Interviewauftrags.
+- [MQTT-Versand](MQTTCommandRoutingTest.php) prüft die veröffentlichten Topics vor und nach einem Wechsel von 1 auf 2. [Reporting](DevicesTest.php) unterscheidet leere und numerische Herstellercodes.
+- [Extension](ExtensionsTest.cjs) simuliert neu aufgebaute Endpunkte und unvollständige Mitglieder. [Auslöser und Prüfgrenzen](../docs/VERIFICATION.md#geräteinterviews-und-endpunkte) beim nächsten Versionswechsel erneut abgleichen.
+
+
 ## Nachweisgrenzen und ergänzende Tests
 
 - Die Instanz läuft mit Symcon-Stubs, synthetischen Gerätebeschreibungen und dem vorhandenen [MQTT-5-Testclient](fixtures/DiscoveryMqtt5Client/module.php). Er zeichnet klassische Nachrichten, Proben und bestätigte Anfragen auf. Auch ein einziger unerlaubter Versand verletzt die Sperre. Ein simuliertes `ok` prüft die Transaktionszuordnung und bestätigt keine physische Schaltung.

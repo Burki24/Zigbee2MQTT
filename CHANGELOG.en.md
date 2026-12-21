@@ -87,6 +87,8 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## Fixes
 
+- **Device interviews.** Extension 6.17 for Zigbee2MQTT 2.x reports incomplete interviews. Devices and groups retain their previous definitions when intermediate results are detected. Commands to numeric endpoints missing from a confirmed inventory are rejected. The reporting view combines identical entries per endpoint.
+
 - **Network map exports.** The direct JSON result switches to compact formatting when needed and returns an empty string with a notice if still too large. File sets share a snapshot and a random filename suffix to avoid overwriting simultaneous exports.
 
 - **MQTT reconnects.** Late replies from a previous session no longer confirm pending Bridge, Extension or watchdog requests. Availability reports received during an outage no longer refill the Bridge cache. An interrupted RAW scan preserves the last topology and requires a manual restart.
