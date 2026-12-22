@@ -387,7 +387,7 @@ Die bisherige Temperaturvariable behält ihre ID und Bedienung. Ältere Converte
 
 **Dynamische Listen in Automationen**
 
-Bietet ein Gerät genau eine der unterstützten MQTT-Listen an, kannst du unter **Erweiterte Geräteeinstellungen → Variablen** den Meldungsstatus und die Anzahl einzeln als schreibgeschützte Variablen anlegen. Bei mehreren passenden Listen bleibt diese Zusatzauswertung deaktiviert. Die Auswahl verwendet die bereits vorliegenden Meldungen und löst keine Geräteabfrage aus. Bestehende Positionsvariablen behalten ihre IDs, Werte und bisherige Aktualisierungsreihenfolge.
+Unter **Erweiterte Geräteeinstellungen → Variablen** kannst du für jede unterstützte MQTT-Liste den Meldungsstatus und die Anzahl einzeln als schreibgeschützte Variablen anlegen. Das gilt auch, wenn ein Gerät mehrere Listen anbietet. Die Auswahl verwendet bereits vorliegende Meldungen und löst keine Geräteabfrage aus. Bestehende Positionsvariablen behalten ihre IDs, Werte und Aktualisierungsreihenfolge.
 
 | Liste (Beispielgerät) | Meldungsstatus (String) | Anzahl (Integer) |
 | --- | --- | --- |
@@ -399,7 +399,9 @@ Bietet ein Gerät genau eine der unterstützten MQTT-Listen an, kannst du unter 
 | Philips Hue – Farbverlauf | `gradient_report_status` | `gradient_count` |
 | HALO+ – ausgewählte Wetterwarnungen | `weather_alerts_interest_report_status` | `weather_alerts_interest_count` |
 
-**Für eine Automation wähle „Bei Aktualisierung“ am Meldungsstatus.** Symcon schreibt zuerst die bisherigen Werte, dann eine geänderte Anzahl und zuletzt den Status. Derselbe Status wird bei einer erneuten Listenmeldung wieder aktualisiert. „Bei Änderung“ reagiert nur auf einen Statuswechsel. Eine Meldung ohne Bezug zur Liste löst keine Statusaktualisierung aus.
+**Für eine Automation wähle „Bei Aktualisierung“ am Meldungsstatus der gewünschten Liste.** Symcon schreibt zuerst die Positionswerte des Telegramms. Danach aktualisiert es für jede gemeldete Liste die Anzahl, falls sie sich geändert hat, und zuletzt den zugehörigen Status. Auch eine identische Meldung löst „Bei Aktualisierung“ aus. „Bei Änderung“ reagiert nur auf einen Statuswechsel.
+
+**Beispiel mit zwei Listen.** Meldet ein Gerät `faults` und `alarms` gemeinsam, erhalten beide Listen ihren eigenen Status. Enthält das nächste Telegramm nur `faults`, bleiben `alarms_count` und `alarms_report_status` unverändert. Eine Automation am Alarmstatus wird dadurch nicht ausgelöst. Ist eine Liste ungültig, wird die andere weiterhin ausgewertet.
 
 | Wert im Skript | Bedeutung |
 | --- | --- |
@@ -483,7 +485,7 @@ Die Wartung verwendet die bereits vorliegenden Daten und löst keine Sensorabfra
 - **Fehlendes Feld an dieser Listenposition** bedeutet, dass die Position noch belegt ist, aber eine frühere Eigenschaft fehlt oder als `null` gemeldet wurde.
 - **Unbestätigte Listenposition** bedeutet, dass die Bestätigung fehlt oder die MQTT-Meldung keine verlässliche Zuordnung zur bestätigten Liste erlaubt.
 
-Die Wartung schützt auch die Positionen **weiterer dynamischer Listen**. Die Gerätebeschreibung muss eine der oben aufgeführten Listen eindeutig ausweisen. Entscheidend sind lesbare Elemente, passende Datentypen und die Felder der Liste. Für Werte und Listenlängen gelten die Grenzen des Exposes.
+Die Wartung schützt die Positionen **aller erkannten dynamischen Listen**. Ist dieselbe Listen-Property mehrfach definiert, bleiben ihre bisherigen Positionen geschützt. Nur für diese Property entfällt die Statusauswertung. Eine vorhandene Statusvariable zeigt dann `unknown`, die letzte Anzahl bleibt erhalten. Entscheidend sind lesbare Elemente, passende Datentypen und die Felder der Liste. Für Werte und Listenlängen gelten die Grenzen des Exposes.
 
 Meldet ein Zähler beispielsweise nur noch einen Fehler, bleibt `faults__1` mit seinem letzten Wert erhalten. **Position zuletzt nicht gemeldet** bezieht sich auf die letzte Listenmeldung. Der Fehler kann nach einer Umsortierung an einer anderen Position stehen. Fehlt bei einem weiterhin gemeldeten Ziel nur die Zone, erscheint allein das betroffene Feld unter **Fehlendes Feld an dieser Listenposition**.
 

@@ -425,7 +425,7 @@ trait PayloadProcessingHelper
         $report = $this instanceof \Zigbee2MQTTDevice && $rawPayload !== null
             ? $this->ObserveDynamicLists($payload, $rawPayload, $retained) : null;
         try {
-            $this->processPayloadValues($payload);
+            $failure = $this->processPayloadValues($payload, $report ?? []);
             if ($this instanceof \Zigbee2MQTTDevice) {
                 $this->CompleteSecurityReport($payload, $retained, $this->reportPolicy);
             }
@@ -438,9 +438,12 @@ trait PayloadProcessingHelper
         if ($report !== null) {
             $this->CompleteDynamicListReport($report, $this->failedListWrites);
         }
+        if ($failure !== null) {
+            throw $failure;
+        }
     }
 
-    private function processPayloadValues(array $payload): void
+    private function processPayloadValues(array $payload, array $reports): ?\Throwable
     {
         $flattenedPayload = $this->TraceHelperCall(
             'PayloadStructureHelper',
@@ -461,8 +464,18 @@ trait PayloadProcessingHelper
                 );
                 continue;
             }
-            $this->processPayloadEntry($key, $value);
+            try {
+                $this->processPayloadEntry($key, $value);
+            } catch (\Throwable $error) {
+                if (\count($reports) < 2 || !isset($reports[$this->ListForWrite($key)])) {
+                    throw $error;
+                }
+                // Unabhängige Listen abschließen, den ursprünglichen Fehler danach weitergeben.
+                $this->failedListWrites[] = $key;
+                $failure ??= $error;
+            }
         }
+        return $failure ?? null;
     }
 
     /**

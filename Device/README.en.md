@@ -188,7 +188,7 @@ The original temperature variable keeps its ID and controls. Older converters th
 
 **Dynamic lists in automations**
 
-If a device exposes exactly one supported MQTT list, you can add its report status and count as separate read-only variables under **Advanced device settings → Variables**. If several lists match, these optional status and count variables stay disabled. Selection uses available reports without querying the device. Existing positional variables keep their IDs, values and update order.
+Under **Advanced device settings → Variables**, you can add the report status and count as separate read-only variables for each supported MQTT list, including multiple lists on one device. Selection uses available reports without querying the device. Existing positional variables keep their IDs, values and update order.
 
 | List (example device) | Report status (String) | Count (Integer) |
 | --- | --- | --- |
@@ -200,7 +200,9 @@ If a device exposes exactly one supported MQTT list, you can add its report stat
 | Philips Hue gradient | `gradient_report_status` | `gradient_count` |
 | HALO+ weather alert interests | `weather_alerts_interest_report_status` | `weather_alerts_interest_count` |
 
-**Trigger your automation on the report status using On update.** Symcon writes the existing values first, then the count if it changed, and finally the status. Repeated list reports update the status even when it stays the same. **On change** only fires when the status changes. Unrelated messages leave the status untouched.
+**Trigger your automation using On update on the report status of the list you want to monitor.** Symcon first writes the positional values from the message. For each reported list, it then updates the count if it changed and writes that list’s status last. Identical reports still trigger **On update**. **On change** only fires when the status changes.
+
+**Example with two lists.** If a device reports `faults` and `alarms` together, each list receives its own status. If the next message contains only `faults`, both `alarms_count` and `alarms_report_status` stay unchanged. An automation monitoring the alarm status will not run. If one list is invalid, the other is still evaluated.
 
 | Script value | Meaning |
 | --- | --- |
@@ -265,7 +267,7 @@ Maintenance uses existing data without querying the sensor. When the directly ve
 - **Field missing at this list position** means the position still exists but a previously reported property is missing or was reported as `null`.
 - **List position unconfirmed** means confirmation is missing or the MQTT report cannot reliably map the position to the verified list.
 
-Maintenance also protects positions in **other dynamic lists**. The device definition must unambiguously identify one of the lists above. The module checks readable elements, data types and list fields. The expose defines the limits for values and list lengths.
+Maintenance protects positions in **all recognized dynamic lists**. If the same list property is defined more than once, its existing positions stay protected. Only that property loses status tracking. An existing status variable then shows `unknown`, and the last count is preserved. The module checks readable elements, data types and list fields. The expose defines the limits for values and list lengths.
 
 For example, when a meter reports only one fault, `faults__1` keeps its last value. **Position missing from last list report** refers to that report. A fault may have moved to another position. If a target is still present and only its zone is missing, only the zone field appears under **Field missing at this list position**.
 

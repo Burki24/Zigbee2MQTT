@@ -6,7 +6,7 @@ namespace Zigbee2MQTT;
 
 require_once __DIR__ . '/DynamicListDefinition.php';
 
-/** Flüchtige Metadaten der letzten Listenmeldung. Keine Aktionen, Variablen oder MQTT-Anfragen. */
+/** Flüchtige Metadaten der letzten Meldung je Liste. Keine Aktionen, Variablen oder MQTT-Anfragen. */
 trait DynamicListHelper
 {
     private const LIST_REPORT = 'DynamicListReport';
@@ -17,15 +17,30 @@ trait DynamicListHelper
     protected function RunListPayload(array $payload, \Closure $process): void
     {
         $exposes = \is_array($payload['exposes'] ?? null) ? $payload['exposes'] : null;
-        $context = $this->DynamicListContext($exposes);
-        if (!isset($context[1]) || !$this->ContainsListReport($context[0], $payload)) {
+        $lists = $this->ReportedListContexts($payload, $exposes);
+        if (!$lists) {
             $process($payload);
             return;
         }
-        $scope = $context[1];
-        $run = function () use ($scope, $exposes, $process, $payload): bool
+        $run = function (bool $timeout = false) use ($lists, $exposes, $process, $payload): bool
         {
-            if ($scope === ($this->DynamicListContext($exposes)[1] ?? null)) {
+            $current = $this->ReportedListContexts($payload, $exposes);
+            $matching = array_filter($lists, static fn ($list, $path) => $list[1] === ($current[$path][1] ?? null), ARRAY_FILTER_USE_BOTH);
+            if (!$matching) {
+                return true;
+            }
+            if ($timeout) {
+                $this->SendDebug('Dynamic list processing', 'Timeout waiting for payload lock', 0);
+                $this->DiscardListReports($matching);
+            }
+            // Bei einem Schemawechsel in der Warteschlange bleiben unabhängige Listen gültig.
+            foreach ($timeout ? $lists : array_diff_key($lists, $matching) as $path => [$definition]) {
+                unset($payload[$path]);
+                if ($definition->alarmValues !== []) {
+                    unset($payload['alarm_active']);
+                }
+            }
+            if ($payload) {
                 $process($payload);
             }
             return true;
@@ -34,56 +49,73 @@ trait DynamicListHelper
             $this->pendingListPayloads->enqueue($run);
             return;
         }
-        if ($this->WithListPayloadLock($run, 5000) !== null || $scope !== ($this->DynamicListContext($exposes)[1] ?? null)) {
-            return;
-        }
-        // Bei Zeitüberschreitung nur die betroffene Liste verwerfen. Unabhängige Messwerte bleiben erhalten.
-        $this->SendDebug('Dynamic list processing', 'Timeout waiting for payload lock', 0);
-        $this->ClearDynamicListReport();
-        $this->ResetListStatus();
-        $path = $context[0]->path;
-        unset($payload[$path]);
-        if ($context[0]->alarmValues !== []) {
-            unset($payload['alarm_active']);
-        }
-        if ($payload !== []) {
-            $process($payload);
+        if ($this->WithListPayloadLock($run, 5000) === null) {
+            $run(true);
         }
     }
 
     /** Auch ein Wechsel zurück zum alten Topic darf den alten Stand nicht wiederherstellen. */
     protected function SynchronizeDynamicListContext(): void
     {
-        $report = $this->StoredDynamicListReport();
-        if ($report === []) {
-            $this->ResetListStatus();
-            return;
+        $contexts = $this->DynamicListContexts();
+        $reports = $this->StoredDynamicListReports(migrate: true);
+        $ids = $this->GetListStatusIDs();
+        $invalid = [];
+        foreach ($reports as $path => $report) {
+            $scope = $contexts[$path][1] ?? null;
+            if ($report['scope'] !== $scope || ($ids && isset($report['mqttSlots'])
+                && $this->ReadDynamicListReport($contexts[$path][0], $scope, $this->lastPayload, $report)['status'] === 'unknown')) {
+                $invalid[$path] = true;
+            }
         }
-        $context = $this->DynamicListContext();
-        if ($report['scope'] !== ($context[1] ?? null)
-            || (isset($report['mqttSlots']) && $this->GetListStatusIDs() !== []
-                && $this->ReadDynamicListReport($context[0], $context[1], $this->lastPayload, $report)['status'] === 'unknown')) {
-            $this->ClearDynamicListReport();
-            $this->ResetListStatus();
-        } elseif ($this->GetBuffer(self::LIST_STATUS_RECOVERY) !== '') {
+        if ($invalid) {
+            $this->SaveDynamicListReports(array_diff_key($reports, $invalid));
+        }
+        foreach (array_keys(self::LIST_LABELS) as $path) {
+            if (!isset($reports[$path]) && isset($ids[$path . '_report_status'])) {
+                $invalid[$path] = true;
+            }
+        }
+        $this->ResetListStatus($invalid);
+        if ($this->GetBuffer(self::LIST_STATUS_RECOVERY) !== '') {
             $this->RetryDynamicListStatus();
         }
     }
 
-    /** null lässt die bisherigen Werte unberührt, ein leerer Report entzieht die Gültigkeit. */
+    /** Nur in diesem Telegramm enthaltene Listen werden abgeschlossen. */
     protected function ObserveDynamicLists(array $payload, string $rawPayload, bool $retained): ?array
     {
         if (!DynamicListDefinition::IsRelevant($payload)) {
             return null;
         }
-        try {
-            return $this->StoreDynamicListReport($payload, $rawPayload, $retained);
-        } catch (\Throwable $error) {
-            // Fehler im Zusatzpuffer dürfen die bisherigen Variablenschreibvorgänge nicht verhindern.
-            $this->SendDebug('Dynamic list report', $error::class, 0);
-            $this->ClearDynamicListReport();
-            return [];
+        $lists = $this->ReportedListContexts($payload);
+        if (!$lists) {
+            return null;
         }
+        // Alte Wiederholungen dürfen keine noch unvollständige Meldung veröffentlichen.
+        $this->SetListStatusRetry($lists, false);
+        $raw = $retained ? null : json_decode($rawPayload);
+        $reports = [];
+        foreach ($lists as $path => [$definition, $scope]) {
+            if ($retained) {
+                $report = ['status' => 'unknown'];
+            } elseif (!array_key_exists($path, $payload)) {
+                $report = ['status' => 'incomplete'];
+            } else {
+                // Nur der unveränderte JSON-Typ unterscheidet leere Listen von Objekten.
+                $report = $definition->Inspect($raw->$path ?? null, $payload['alarm_active'] ?? null);
+            }
+            $report['scope'] = $scope;
+            $report['source'] = $retained ? 'retained' : 'mqtt';
+            if (isset($report['mqttSlots'])) {
+                $report['revision'] = hash('sha256', serialize($payload[$path]));
+            }
+            $reports[$path] = $report;
+        }
+        if (!$this->SaveDynamicListReports($reports + $this->StoredDynamicListReports())) {
+            return null;
+        }
+        return $reports;
     }
 
     /** Nur die bestehende direkte FP400-Abfrage kann einen Stand als bestätigt ausweisen. */
@@ -98,8 +130,8 @@ trait DynamicListHelper
             }
             return $native;
         }
-        $context = $this->DynamicListContext();
-        if (!isset($context[1]) || $context[0]->path !== $path) {
+        $context = $this->DynamicListContexts()[$path] ?? null;
+        if (!isset($context[1])) {
             return null;
         }
         return $this->ReadDynamicListReport($context[0], $context[1], $this->lastPayload);
@@ -109,14 +141,14 @@ trait DynamicListHelper
     protected function GetDynamicListMaintenanceData(?array $payload = null, ?array $exposes = null): array
     {
         $lists = $this->GetNativeZoneMaintenanceData($payload);
-        $context = $this->DynamicListContext($exposes);
-        if ($context !== null) {
-            [$definition, $scope] = $context;
+        $reports = $this->StoredDynamicListReports();
+        foreach ($this->DynamicListContexts($exposes, maintenance: true) as $path => [$definition, $scope]) {
             if ($payload === null || $scope === null) {
-                return $lists + [$definition->path => []];
+                $lists[$path] = [];
+                continue;
             }
-            $state = $this->ReadDynamicListReport($definition, $scope, $payload);
-            $lists[$definition->path] = [
+            $state = $this->ReadDynamicListReport($definition, $scope, $payload, $reports[$path] ?? []);
+            $lists[$path] = [
                 'status'        => $state['status'],
                 'reportedCount' => $state['count'],
                 'fields'        => array_column($state['mqttSlots'] ?? [], 'fields')
@@ -160,93 +192,95 @@ trait DynamicListHelper
         }
     }
 
-    /** @return array{DynamicListDefinition, ?string}|null Definition und Gültigkeitsbereich der MQTT-Liste. */
-    private function DynamicListContext(?array $exposes = null): ?array
+    /** @return array<string, array{?DynamicListDefinition, ?string}> Gültigkeitsbereich je Liste. */
+    private function DynamicListContexts(?array $exposes = null, bool $maintenance = false): array
     {
-        $model = $this->ReadAttributeString('Model');
-        $definition = DynamicListDefinition::Resolve($exposes ?? $this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES));
-        if ($definition === null) {
-            return null;
+        $definitions = DynamicListDefinition::Resolve($exposes ?? $this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES));
+        if (!$definitions) {
+            return [];
         }
         [$connection, $base, $topic, $ieee] = $this->AvailabilityScope();
-        if ($base === '' || $topic === '') {
-            // Auch ohne empfangsbereites Topic schützt die Wartung die bekannten Listenfelder.
-            return [$definition, null];
+        $device = [$this->ReadAttributeString('Model'), $connection, $base, $topic, $ieee, $this->ReadAttributeString('IEEE')];
+        $contexts = [];
+        foreach ($definitions as $path => $definition) {
+            if ($definition === null) {
+                if ($maintenance) {
+                    $contexts[$path] = [null, null];
+                }
+                continue;
+            }
+            // Der bisherige Schlüssel bleibt bei unveränderter Liste auch nach dem Hinzufügen weiterer Listen gültig.
+            $scope = $base === '' || $topic === '' ? null : hash('sha256', serialize([...$device, $definition]));
+            $contexts[$path] = [$definition, $scope];
         }
-        $scope = hash('sha256', serialize([$model, $connection, $base, $topic, $ieee, $this->ReadAttributeString('IEEE'), $definition]));
-        return [$definition, $scope];
+        return $contexts;
     }
 
-    private function StoredDynamicListReport(): array
+    private function ReportedListContexts(array $payload, ?array $exposes = null): array
+    {
+        return array_filter($this->DynamicListContexts($exposes), static fn (array $context): bool => isset($context[1])
+            && (array_key_exists($context[0]->path, $payload) || ($context[0]->alarmValues !== [] && array_key_exists('alarm_active', $payload))));
+    }
+
+    private function StoredDynamicListReports(bool $migrate = false): array
     {
         try {
             $stored = $this->GetBuffer(self::LIST_REPORT);
-            $report = $stored === '' ? null : json_decode($stored, true);
-            // Ein alter oder fremder Puffer darf niemals eine direkte Bestätigung vortäuschen.
-            if (!isset($report['scope'], $report['source'], $report['status'])
-                || !\in_array($report['source'], ['mqtt', 'retained'], true)
-                || !\in_array($report['status'], ['unknown', 'invalid', 'conflicting', 'incomplete', 'reported'], true)) {
+            $reports = $stored === '' ? [] : json_decode($stored, true);
+            if (!\is_array($reports)) {
                 return [];
             }
-            return $report;
+            if (isset($reports['scope'])) {
+                // Alte Einzelmeldung beim Kontextabgleich einmalig zuordnen oder verwerfen.
+                $legacy = $reports;
+                $reports = [];
+                foreach ($this->DynamicListContexts() as $path => [, $scope]) {
+                    if ($scope === $legacy['scope']) {
+                        $reports[$path] = $legacy;
+                        break;
+                    }
+                }
+                if ($migrate && !$this->SaveDynamicListReports($reports)) {
+                    return [];
+                }
+            }
+            return array_filter($reports, static fn ($report): bool => isset($report['scope'], $report['source'], $report['status'])
+                && \in_array($report['source'], ['mqtt', 'retained'], true)
+                && \in_array($report['status'], ['unknown', 'invalid', 'conflicting', 'incomplete', 'reported'], true));
         } catch (\Throwable $error) {
             $this->SendDebug('Dynamic list read', $error::class, 0);
             return [];
         }
     }
 
-    private function ClearDynamicListReport(): void
+    private function SaveDynamicListReports(array $reports): bool
     {
+        try {
+            if ($this->SetBuffer(self::LIST_REPORT, $reports ? json_encode($reports, JSON_THROW_ON_ERROR) : '')) {
+                return true;
+            }
+        } catch (\Throwable $error) {
+            $this->SendDebug('Dynamic list report', $error::class, 0);
+        }
+        // Ohne verlässlichen Puffer darf kein Status eine abgeschlossene Meldung anzeigen.
         try {
             $this->SetBuffer(self::LIST_REPORT, '');
         } catch (\Throwable $error) {
             $this->SendDebug('Dynamic list reset', $error::class, 0);
         }
+        $this->ResetListStatus(self::LIST_LABELS);
+        return false;
     }
 
-    private function ContainsListReport(DynamicListDefinition $definition, array $payload): bool
+    private function DiscardListReports(array $paths): void
     {
-        return array_key_exists($definition->path, $payload) || ($definition->alarmValues !== [] && array_key_exists('alarm_active', $payload));
-    }
-
-    private function StoreDynamicListReport(array $payload, string $rawPayload, bool $retained): ?array
-    {
-        $context = $this->DynamicListContext();
-        if (!isset($context[1])) {
-            return null;
-        }
-        [$definition, $scope] = $context;
-        $path = $definition->path;
-        if (!$this->ContainsListReport($definition, $payload)) {
-            return null;
-        }
-        // Ein alter Timer darf den neuen Stand nicht mitten in der Payload-Verarbeitung veröffentlichen.
-        $this->SetListStatusRetry(false);
-        if ($retained) {
-            $report = ['status' => 'unknown'];
-        } elseif (!array_key_exists($path, $payload)) {
-            // Bei einem Alarmstatus ohne Liste keine alten Details aus LastPayload ergänzen.
-            $report = ['status' => 'incomplete'];
-        } else {
-            // Bei assoziativer Dekodierung wären {} und {"0": ...} nicht von Listen unterscheidbar.
-            $raw = json_decode($rawPayload);
-            $report = $definition->Inspect($raw->$path ?? null, $payload['alarm_active'] ?? null);
-        }
-        $report['scope'] = $scope;
-        $report['source'] = $retained ? 'retained' : 'mqtt';
-        if (isset($report['mqttSlots'])) {
-            $report['revision'] = hash('sha256', serialize($payload[$path]));
-        }
-        if (!$this->SetBuffer(self::LIST_REPORT, json_encode($report, JSON_THROW_ON_ERROR))) {
-            $this->ClearDynamicListReport();
-            return [];
-        }
-        return $report;
+        $this->SaveDynamicListReports(array_diff_key($this->StoredDynamicListReports(), $paths));
+        $this->ResetListStatus($paths);
     }
 
     private function ReadDynamicListReport(DynamicListDefinition $definition, string $scope, array $payload, ?array $report = null): array
     {
-        $report ??= $this->StoredDynamicListReport();
+        $report ??= $this->StoredDynamicListReports()[$definition->path] ?? [];
         $path = $definition->path;
         $slots = $report['mqttSlots'] ?? null;
         // LastPayload und Listenpuffer können bei parallelen Meldungen aus verschiedenen Durchläufen stammen.

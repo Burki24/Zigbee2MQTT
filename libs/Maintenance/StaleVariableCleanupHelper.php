@@ -428,9 +428,8 @@ final class StaleVariableCleanupHelper
         $model = $data['Model'] ?? '';
         require_once dirname(__DIR__, 2) . '/Device/Helper/DynamicListDefinition.php';
         $lists = $model === 'FP400' ? ['native_zones' => []] : [];
-        $definition = \Zigbee2MQTT\DynamicListDefinition::Resolve((array) ($data['Exposes'] ?? []));
-        if ($definition !== null) {
-            $lists[$definition->path] = [];
+        foreach (\Zigbee2MQTT\DynamicListDefinition::Resolve((array) ($data['Exposes'] ?? [])) as $path => $definition) {
+            $lists[$path] = [];
         }
         return $lists;
     }

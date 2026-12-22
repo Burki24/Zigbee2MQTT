@@ -34,30 +34,23 @@ final class DynamicListDefinition
         return array_key_exists('alarm_active', $payload) || array_intersect_key($payload, self::FORMATS) !== [];
     }
 
-    /** Das Modell gehört zum Gerätekontext. Das Listenformat ergibt sich allein aus den Exposes. */
-    public static function Resolve(array $exposes): ?self
+    /** @return array<string, ?self> Bei mehrdeutiger Property schützt die Wartung nur die vorhandenen Positionen. */
+    public static function Resolve(array $exposes): array
     {
-        $definition = null;
+        $definitions = [];
         $seen = [];
         foreach ($exposes as $feature) {
             $path = $feature['property'] ?? null;
             if (!\is_string($path) || !isset(self::FORMATS[$path])) {
                 continue;
             }
-            if (isset($seen[$path])) {
-                return null;
+            $definition = self::FromExpose($path, $feature, $exposes);
+            if ($definition !== null || isset($definitions[$path])) {
+                $definitions[$path] = isset($seen[$path]) ? null : $definition;
             }
             $seen[$path] = true;
-            $candidate = self::FromExpose($path, $feature, $exposes);
-            if ($candidate !== null) {
-                // Der Meldepuffer kann genau eine Liste eindeutig zuordnen.
-                if ($definition !== null) {
-                    return null;
-                }
-                $definition = $candidate;
-            }
         }
-        return $definition;
+        return $definitions;
     }
 
     /** Die Position beschreibt die MQTT-Variable, eine Ziel-ID nur das jeweilige Telegramm. */
