@@ -5,6 +5,202 @@ declare(strict_types=1);
 /** Isolierte Converter-Ausschnitte. Der MQTT-Client erfasst auch unerwünschte Proben. */
 trait ConverterCommandCases
 {
+    public function testWholeListActionSendsExactlyOneArrayWithoutChangingReportedPositions(): void
+    {
+        $list = ['name'  => 'samples', 'property' => 'samples', 'type' => 'list', 'access' => 7,
+            'length_min' => 1, 'length_max' => 3, 'unit' => '°C',
+            'item_type'  => ['type' => 'numeric', 'value_min' => -1, 'value_max' => 2, 'value_step' => 0.1]];
+        $this->install('Neutral', [$list]);
+        $this->receive(['samples' => [0.1, 0.2]]);
+        $id = $this->variable('samples');
+        $slot = $this->variable('samples__0');
+        $this->assertSame(VARIABLETYPE_STRING, IPS_GetVariable($id)['VariableType']);
+        $this->assertTrue(HasAction($id));
+        $this->assertFalse(HasAction($slot));
+        $this->device->writes = [];
+        RequestAction($id, '[1.2, 1.2, -1]');
+        $this->assertPublish(['samples' => [1.2, 1.2, -1]]);
+        $this->assertSame(0.1, GetValue($slot));
+        $this->assertSame([], $this->device->writes);
+        $this->assertSame([0.1, 0.2], $this->device->GetVariableMaintenanceInputs()['LastPayload']['samples']);
+        $this->device->RequestAction('samples', [0, 2]);
+        $this->assertPublish(['samples' => [0, 2]]);
+        foreach (['', '[', 'null', 'true', '5', '{}', '{"0":1}', '[]', '[1,2,0,1]', '[0.5,2.1]', '[-1.1]', '[0.15]', '["1"]', '[null]', '[false]', '[1e999]', 1, [1 => 2]] as $invalid) {
+            $this->device->RequestAction('samples', $invalid);
+            $this->assertSilent();
+        }
+        $this->device->RequestAction('samples__0', 1);
+        $this->device->RequestAction('samples__other', 1);
+        $this->assertSilent();
+    }
+
+    public function testWholeListActionValidatesNestedFieldsAndNeverFillsGapsFromPreviousReports(): void
+    {
+        $list = ['name' => 'entries', 'property' => 'entries', 'type' => 'list', 'access' => 3,
+            'item_type' => ['type' => 'composite', 'features' => [
+                ['property' => 'mode', 'type' => 'enum', 'access' => 3, 'values' => ['eco', 'auto']],
+                ['property' => 'config', 'type' => 'composite', 'features' => [
+                    ['property' => 'name', 'type' => 'text'],
+                    ['property'     => 'flags', 'type' => 'list', 'length_min' => 1, 'length_max' => 2,
+                        'item_type' => ['type' => 'binary', 'value_on' => 'Y', 'value_off' => 'N']]
+                ]]
+            ]]];
+        $this->install('Neutral', [$list]);
+        $row = ['mode' => 'eco', 'config' => ['name' => 'A', 'flags' => ['Y', 'N']]];
+        $this->receive(['entries' => [$row]]);
+        $this->device->WriteValueString('entries', json_encode([$row, $row], JSON_THROW_ON_ERROR));
+        $this->assertPublish(['entries' => [$row, $row]]);
+        foreach ([['mode' => 'eco'], ['extra'                               => 1] + $row, ['mode' => 'Eco'] + $row, ['mode' => null] + $row,
+            ['config' => ['name' => 2, 'flags' => ['N']]] + $row, ['config' => ['name' => 'A', 'flags' => [true]]] + $row,
+            ['config' => ['name' => 'A', 'flags' => []]] + $row, ['config'  => ['name' => 'A', 'flags' => ['Y', 'N', 'Y']]] + $row] as $invalid) {
+            $this->device->RequestAction('entries', json_encode([$row, $invalid], JSON_THROW_ON_ERROR));
+            $this->assertSilent();
+        }
+        $this->device->RequestAction('entries__0__config__flags__1', 'Y');
+        $this->assertSilent();
+        $this->device->RequestAction('entries', '[]');
+        $this->assertPublish(['entries' => []]);
+    }
+
+    public function testWholeListActionFollowsAccessAcrossRefreshRestartAndRemoval(): void
+    {
+        $list = ['name' => 'values', 'property' => 'values', 'type' => 'list', 'access' => 3,
+            'item_type' => ['type' => 'text', 'access' => 3]];
+        $this->install('Neutral', [$list]);
+        $this->receive(['values' => ['old']]);
+        $id = $this->variable('values');
+        $position = $this->variable('values__0');
+        IPS_SetName($id, 'My list');
+        $script = IPS_CreateScript(0);
+        IPS_SetVariableCustomAction($position, $script);
+        foreach ([
+            [['access' => 1] + $list],
+            [['item_type' => ['type' => 'text', 'access' => 1]] + $list],
+            [['item_type' => ['type' => 'numeric', 'value_step' => 0]] + $list],
+            [['item_type' => ['type' => 'unknown']] + $list],
+            [$list, $list],
+            [self::binary('other')]
+        ] as $exposes) {
+            $this->refresh($exposes);
+            $this->assertSame(0, IPS_GetVariable($id)['VariableAction']);
+            $this->device->RequestAction('values', '["new"]');
+            $this->device->RequestAction('values__0', 'new');
+            $this->assertSilent();
+            $this->refresh([$list]);
+            $this->assertSame($id, $this->variable('values'));
+            $this->assertTrue(HasAction($id));
+            RequestAction($id, '["new"]');
+            $this->assertPublish(['values' => ['new']]);
+        }
+        $this->device->restartWithEmptyBuffers();
+        $this->client->publications = [];
+        RequestAction($id, '["after restart"]');
+        $this->assertPublish(['values' => ['after restart']]);
+        $this->assertSame('My list', IPS_GetName($id));
+        $this->assertSame($position, $this->variable('values__0'));
+        $this->assertSame('old', GetValue($position));
+        $this->assertSame($script, IPS_GetVariable($position)['VariableCustomAction']);
+    }
+
+    public function testWholeListActionUsesOnlyWritableFieldsAndRespectsCompositeParents(): void
+    {
+        $list = ['type' => 'list', 'name' => 'rows', 'property' => 'rows', 'access' => 3,
+            'item_type' => ['type' => 'composite', 'features' => [
+                ['type' => 'text', 'property' => 'label', 'access' => 3],
+                ['type' => 'numeric', 'property' => 'counter', 'access' => 1]
+            ]]];
+        $parent = ['type' => 'composite', 'name' => 'settings', 'property' => 'settings', 'access' => 3, 'features' => [$list]];
+        $this->install('Neutral', [$parent]);
+        $id = $this->variable('settings__rows');
+        $this->assertTrue(HasAction($id));
+        RequestAction($id, '[{"label":"A"}]');
+        $this->assertPublish(['settings' => ['rows' => [['label' => 'A']]]]);
+        foreach (['[{"label":"A","counter":1}]', '[{"counter":1}]', '[{}]', '[[]]'] as $invalid) {
+            RequestAction($id, $invalid);
+            $this->assertSilent();
+        }
+        $this->refresh([['access' => 1] + $parent]);
+        $this->assertFalse(HasAction($id));
+        $this->device->RequestAction('settings__rows', '[{"label":"B"}]');
+        $this->device->RequestAction('settings__rows__0__label', 'B');
+        $this->assertSilent();
+    }
+
+    public function testWholeListActionSupportsWriteOnlyAndGroupedExposesWithoutAnyReport(): void
+    {
+        $list = ['type' => 'list', 'name' => 'commands', 'property' => 'commands', 'access' => 2,
+            'item_type' => ['type' => 'list', 'access' => 2, 'length_min' => 1,
+                'item_type'        => ['type' => 'binary', 'value_on' => 1, 'value_off' => 0]]];
+        $this->install('Neutral', [['type' => 'switch', 'features' => [$list]]]);
+        $id = $this->variable('commands');
+        $this->assertTrue(HasAction($id));
+        RequestAction($id, '[[1,0],[1]]');
+        $this->assertPublish(['commands' => [[1, 0], [1]]]);
+        $this->assertSame('[[1,0],[1]]', GetValue($id));
+        $this->assertFalse(@IPS_GetObjectIDByIdent('commands__0__0', $this->id));
+        foreach (['[[]]', '[[true]]', '[[2]]', '[{}]', '[[0],{"0":1}]'] as $invalid) {
+            RequestAction($id, $invalid);
+            $this->assertSilent();
+            $this->assertSame('[[1,0],[1]]', GetValue($id));
+        }
+    }
+
+    public function testWholeListActionCannotGainPermissionsFromAReportOrStaleDefinition(): void
+    {
+        $list = ['name' => 'labels', 'property' => 'labels', 'type' => 'list', 'access' => 3,
+            'item_type' => ['type' => 'text', 'access' => 3]];
+        $read = ['item_type' => ['type' => 'text', 'access' => 1]] + $list;
+        $this->install('Neutral', [$read]);
+        $id = $this->variable('labels');
+        $this->assertFalse(HasAction($id));
+        $this->receive(['exposes' => [$list], 'labels' => ['first']]);
+        $this->assertFalse(HasAction($id));
+        $this->device->RequestAction('labels', '["second"]');
+        $this->assertSilent();
+        $this->refresh([$list, $list]);
+        $this->receive(['exposes' => [$list]]);
+        $this->assertFalse(HasAction($id));
+        $this->refresh([$list], true);
+        $this->assertFalse(HasAction($id));
+        $this->refresh([$list]);
+        $this->assertTrue(HasAction($id));
+        $script = IPS_CreateScript(0);
+        IPS_SetVariableCustomAction($id, $script);
+        $this->refresh([self::binary('other')], true);
+        $this->refresh([$read], true);
+        $this->assertSame(0, IPS_GetVariable($id)['VariableAction']);
+        $this->assertSame($script, IPS_GetVariable($id)['VariableCustomAction']);
+        $this->device->RequestAction('labels', '["third"]');
+        $this->assertSilent();
+        $this->refresh([$list], true);
+        $this->assertSame($this->id, IPS_GetVariable($id)['VariableAction']);
+        $this->assertSame($script, IPS_GetVariable($id)['VariableCustomAction']);
+        $this->device->RequestAction('labels', '["fourth"]');
+        $this->assertPublish(['labels' => ['fourth']]);
+    }
+
+    public function testWholeListActionPreservesAnIncompatibleMainVariableAndTheNativeZoneEditor(): void
+    {
+        $old = ['type' => 'numeric', 'property' => 'samples', 'name' => 'samples', 'access' => 3];
+        $this->install('Neutral', [$old]);
+        $this->receive(['samples' => 12]);
+        $id = $this->variable('samples');
+        $list = ['type' => 'list', 'item_type' => ['type' => 'numeric']] + $old;
+        $this->refresh([$list]);
+        $this->assertSame($id, $this->variable('samples'));
+        $this->assertSame(12, GetValue($id));
+        $this->assertFalse(HasAction($id));
+        $this->device->RequestAction('samples', '[1]');
+        $this->assertSilent();
+        $this->refresh([$old]);
+        $this->assertSame($id, $this->variable('samples'));
+        $this->assertTrue(HasAction($id));
+        $this->install('FP400', [['property' => 'native_zones', 'name' => 'native_zones'] + $list]);
+        $this->assertFalse(HasAction($this->variable('native_zones')));
+        $this->device->RequestAction('native_zones', '[]');
+        $this->assertSilent();
+    }
+
     public function testTongouRejectsAllWriteRoutesBeforeAnyPublication(): void
     {
         $this->installTongou();

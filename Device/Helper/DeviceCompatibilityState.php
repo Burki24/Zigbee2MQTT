@@ -315,7 +315,8 @@ trait DeviceCompatibilityState
                     unset($record['suspended'][$ident]);
                     continue;
                 }
-                if ((($variables[$ident]['access'] ?? 0) & 2) && !$this->HasVariableTypeConflict($ident, $child)) {
+                if ((($variables[$ident]['access'] ?? 0) & 2) && !$this->HasVariableTypeConflict($ident, $child)
+                    && ($variables[$ident]['type'] !== 'list' || $this->ListCommand($ident))) {
                     $this->EnableAction($ident);
                     unset($record['suspended'][$ident]);
                 } else {

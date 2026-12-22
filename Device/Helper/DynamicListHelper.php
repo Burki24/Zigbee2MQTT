@@ -6,12 +6,13 @@ namespace Zigbee2MQTT;
 
 require_once __DIR__ . '/DynamicListDefinition.php';
 
-/** Flüchtige Metadaten der letzten Meldung je Liste. Keine Aktionen, Variablen oder MQTT-Anfragen. */
+/** Listen aus Exposes auflösen und die letzte Meldung je Liste getrennt vom Schreibauftrag halten. */
 trait DynamicListHelper
 {
     private const LIST_REPORT = 'DynamicListReport';
     private array $listExposes = [];
     private array $listDefinitions = [];
+    private array $listCommands = [];
     private array $exposePaths = [];
 
     /** Nur für verschachtelte Aufrufe im selben PHP-Kontext. Andere Ausführungen warten am Semaphor. */
@@ -164,14 +165,47 @@ trait DynamicListHelper
         return $lists;
     }
 
-    protected function IsListPosition(string $ident): bool
+    /** Ein Zustandsbericht darf weder Feldrechte ändern noch eine mehrdeutige Liste freigeben. */
+    protected function MatchesListCommands(array $exposes): bool
     {
-        $path = preg_split('/__[0-9]+(?:__|$)/D', $ident, 2)[0];
-        if ($path === $ident) {
+        $this->ListDefinitions();
+        if (!$this->listCommands || $exposes === $this->listExposes) {
+            return true;
+        }
+        $commands = [];
+        DynamicListDefinition::Resolve($exposes, commands: $commands);
+        return serialize($commands) === serialize($this->listCommands);
+    }
+
+    /** null ist keine Liste, false eine gesperrte oder mehrdeutige Liste. */
+    protected function ListCommand(string $ident): DynamicListDefinition|false|null
+    {
+        $this->ListDefinitions();
+        if (!array_key_exists($ident, $this->listCommands)) {
+            // Auch manuelle Aufrufe dürfen keinen Teilpfad als vollständige Liste senden.
+            return $this->IsListChild($ident) ? false : null;
+        }
+        if ($ident === 'native_zones' && $this->ReadAttributeString('Model') === 'FP400') {
             return false;
         }
+        return $this->listCommands[$ident] ?? false;
+    }
+
+    protected function IsListPosition(string $ident): bool
+    {
         $this->ListDefinitions();
-        return $this->exposePaths[$path] ?? false;
+        return $this->IsListChild($ident);
+    }
+
+    private function IsListChild(string $ident): bool
+    {
+        while (($offset = strrpos($ident, '__')) !== false) {
+            $ident = substr($ident, 0, $offset);
+            if (array_key_exists($ident, $this->listCommands)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Vom Zusammenführen der Payload bis zum letzten Statusereignis darf nur eine Meldung schreiben. */
@@ -214,7 +248,7 @@ trait DynamicListHelper
         $exposes ??= $this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES);
         if ($exposes !== $this->listExposes) {
             $this->listExposes = $exposes;
-            $this->listDefinitions = DynamicListDefinition::Resolve($exposes, $this->exposePaths);
+            $this->listDefinitions = DynamicListDefinition::Resolve($exposes, $this->exposePaths, $this->listCommands);
         }
         return $this->listDefinitions;
     }

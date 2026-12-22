@@ -393,6 +393,26 @@ Das Modul liest `type: list` und `item_type` aus dem Expose. Eine Liste kann Zah
 
 Neue Positionsvariablen übernehmen Datentyp und Einheit aus dem Expose. Sie sind auch dann schreibgeschützt, wenn das Gerät vollständige Listen annimmt. Vorhandene Variablen behalten IDs, Typen, eigene Aktionen und Aktualisierungsreihenfolge. Eine bisher als Text gespeicherte Zahl bleibt Text. Fehlende Werte behalten ihren letzten Stand. Ein typgerechter Wert kann eine Position auch außerhalb der angegebenen Grenzen aktualisieren. Prüfe deshalb vor der Auswertung den Meldungsstatus.
 
+**Vollständige Liste senden**
+
+Verwende die Aktion der Hauptvariable der Liste. Gib dort ein JSON-Array als Text ein, zum Beispiel `[1.2,1.2,-1]` für eine Zahlenliste mit passendem Wertebereich. Für eine Liste namens `entries` mit den schreibbaren Feldern `mode` und `hour` kann ein Skript zwei Einträge so senden.
+
+```php
+$listenID = IPS_GetObjectIDByIdent('entries', $geraeteID);
+RequestAction($listenID, json_encode([
+    ['mode' => 'eco', 'hour' => 8],
+    ['mode' => 'auto', 'hour' => 18]
+], JSON_THROW_ON_ERROR));
+```
+
+Übergib die vollständige Liste in der gewünschten Reihenfolge. Das Modul sendet einen MQTT-Befehl mit einem Array unter der Listen-Property. Es ergänzt keine Werte aus alten Positionen. Verwende `[]` nur, wenn du eine leere Liste senden möchtest und die Mindestlänge das erlaubt.
+
+Die Liste und übergeordnete Objekte müssen SET erlauben. Elemente und Felder erben die Rechte, sofern das Expose sie nicht einschränkt. Gib alle schreibbaren Felder an und lasse schreibgeschützte Felder weg. Verwende auch bei Binärwerten die im Expose definierten Werte. Ist ein Eintrag ungültig, fehlt ein Pflichtfeld oder enthält der Auftrag ein unbekanntes oder schreibgeschütztes Feld, sendet das Modul nichts. Einzelne Positionen bleiben schreibgeschützt.
+
+Der Versand aktualisiert weder Positionen noch Anzahl oder Meldungsstatus. Warte dafür auf eine Gerätemeldung. Bei reinen Schreiblisten speichert die Hauptvariable die letzte erfolgreich versendete Eingabe. Das Gerät hat sie damit noch nicht bestätigt. Verwende für native FP400-Zonen weiterhin den Zonen-Editor.
+
+**Beispiele für optionale Meldungsvariablen**
+
 | Liste (Beispielgerät) | Meldungsstatus (String) | Anzahl (Integer) |
 | --- | --- | --- |
 | Tuya – Fehler | `faults_report_status` | `faults_count` |

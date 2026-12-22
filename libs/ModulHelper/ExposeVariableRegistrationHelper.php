@@ -536,6 +536,17 @@ trait ExposeVariableRegistrationHelper
             return;
         }
 
+        if ($this instanceof \Zigbee2MQTTDevice && ($feature['type'] ?? '') === 'list') {
+            // Die Einheit und Sondernamen einzelner Werte bestimmen nicht den Typ der JSON-Hauptvariable.
+            $ident = $this->NormalizeVariableIdent($featureProperty);
+            $this->registerFeatureVariableByType($feature, $ident, $featureProperty, 'list', '', null);
+            if (!$this->ListCommand($ident)) {
+                $feature['access'] = 0;
+            }
+            $this->synchronizeVariableAction($ident, $feature);
+            return;
+        }
+
         if ($this->registerStateFeatureVariable($featureProperty, \is_array($feature) ? $feature : null)) {
             return;
         }

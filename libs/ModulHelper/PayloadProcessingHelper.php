@@ -315,7 +315,8 @@ trait PayloadProcessingHelper
                 }
                 // Aktuelle Einheiten übernehmen, aber niemals Zugriffsrechte aus einem Statusbericht ändern.
                 if (isset($values['exposes']) && ($retained || !\is_array($values['exposes'])
-                    || DeviceCompatibility::Features($values['exposes']) !== $policy['fields'])) {
+                    || DeviceCompatibility::Features($values['exposes']) !== $policy['fields']
+                    || !$this->MatchesListCommands($values['exposes']))) {
                     unset($values['exposes']);
                 }
                 $outer = $this->reportPolicy;

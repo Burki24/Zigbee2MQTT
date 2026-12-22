@@ -194,6 +194,26 @@ The module reads `type: list` and `item_type` from the expose. Elements can be n
 
 New positional variables use the exposed type and unit. They are read-only even when the device accepts a complete list. Existing variables keep their IDs, types, custom actions and update order. A number previously stored as text stays text. Missing values keep their last reading. A value of the correct type can still update a position outside the declared range. Check the report status before using the values.
 
+**Sending a complete list**
+
+Use the action on the list’s main string variable. Enter a JSON array, such as `[1.2,1.2,-1]` for a numeric list whose range permits those values. For example, a script can send two entries to a list named `entries` if its writable fields are `mode` and `hour`.
+
+```php
+$listID = IPS_GetObjectIDByIdent('entries', $deviceID);
+RequestAction($listID, json_encode([
+    ['mode' => 'eco', 'hour' => 8],
+    ['mode' => 'auto', 'hour' => 18]
+], JSON_THROW_ON_ERROR));
+```
+
+Supply the entire list in the intended order. The module sends one MQTT command with an array under the list property. It never fills gaps from old positions. Use `[]` only if you intend to send an empty list and the exposed minimum length allows it.
+
+The list and its enclosing objects must allow SET. Elements and fields inherit access unless the expose restricts it. Include every writable field and omit read-only fields. Use the exact exposed values, including binary tokens. If any entry is invalid, missing a required field or contains an unknown or read-only field, the module sends nothing. Individual positions remain read-only.
+
+Sending a list does not update its positions, count or report status. Wait for a device report before using those values. For write-only lists, the main variable stores the last successfully sent input. This is no confirmation from the device. Continue using the zone editor for native FP400 zones.
+
+**Examples of optional report variables**
+
 | List (example device) | Report status (String) | Count (Integer) |
 | --- | --- | --- |
 | Tuya faults | `faults_report_status` | `faults_count` |

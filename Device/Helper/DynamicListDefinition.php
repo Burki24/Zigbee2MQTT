@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Zigbee2MQTT;
 
-/** Ein lesbares Listen-Expose. Die MQTT-Position ist der einzige Schlüssel einer Zeile. */
+/** Ein Listen-Expose für eine Zugriffsrichtung. Die MQTT-Position ist der einzige Schlüssel einer Zeile. */
 final class DynamicListDefinition
 {
     private function __construct(
@@ -13,12 +13,17 @@ final class DynamicListDefinition
     ) {
     }
 
-    /** @return array<string, ?self> Bei mehrdeutiger Property schützt die Wartung nur die vorhandenen Positionen. */
-    public static function Resolve(array $exposes, array &$properties = []): array
+    /**
+     * @param array<string, bool>  $properties Alle Pfade mit Kennzeichen für Listen.
+     * @param array<string, ?self> $commands   Schreibschema je Liste oder null bei gesperrtem Zugriff.
+     * @return array<string, ?self> Leseschema oder nur Wartungsschutz bei mehrdeutiger Property.
+     */
+    public static function Resolve(array $exposes, array &$properties = [], array &$commands = []): array
     {
         $definitions = [];
         $properties = [];
-        self::Collect($exposes, '', $definitions, $properties);
+        $commands = [];
+        self::Collect($exposes, '', 7, $definitions, $properties, $commands);
         return $definitions;
     }
 
@@ -84,24 +89,50 @@ final class DynamicListDefinition
         return ['status' => $complete ? 'reported' : 'incomplete', 'mqttSlots' => $slots];
     }
 
-    private static function Collect(array $features, string $prefix, array &$definitions, array &$seen): void
+    /** Schreibaufträge sind vollständige Listen. Es werden keine gespeicherten Positionswerte ergänzt. */
+    public function DecodeCommand(mixed $value): ?array
+    {
+        if (\is_array($value)) {
+            $value = json_encode($value);
+        }
+        // Objekte mit numerischen Schlüsseln und leere Objekte sind keine JSON-Listen.
+        $entries = \is_string($value) ? json_decode($value) : null;
+        $fields = null;
+        $complete = true;
+        return self::Visit($this->schema, $entries, '', $fields, $complete) && $complete ? $entries : null;
+    }
+
+    private static function Collect(array $features, string $prefix, int $parentAccess, array &$definitions, array &$seen, array &$commands): void
     {
         foreach ($features as $feature) {
+            if (!\is_array($feature)) {
+                continue;
+            }
             $type = $feature['type'] ?? null;
             $key = $feature['property'] ?? $feature['name'] ?? null;
             $path = self::Key($key) ? $prefix . $key : null;
+            $default = $type === 'composite' ? 1 : 0;
+            $access = $parentAccess & self::Access($feature, $prefix === '' ? $default : $parentAccess);
             if ($path !== null) {
-                if (isset($definitions[$path])) {
-                    $definitions[$path] = null;
+                if ($type === 'list' && ($access & 1)) {
+                    $schema = $feature;
+                    if (self::PrepareSchema($schema, 1)) {
+                        $definitions[$path] = new self($path, $schema);
+                    }
                 }
-                if ($type === 'list' && ($prefix !== '' || isset($feature['access'])) && self::ValidSchema($feature)) {
-                    $definitions[$path] = isset($seen[$path]) ? null : new self($path, $feature);
+                if ($type === 'list' || !empty($seen[$path])) {
+                    $commands[$path] = !isset($seen[$path]) && ($access & 2) && self::PrepareSchema($feature, 2)
+                        ? new self($path, $feature) : null;
+                    if (isset($seen[$path], $definitions[$path])) {
+                        $definitions[$path] = null;
+                    }
                 }
-                $seen[$path] = $type === 'list' || ($seen[$path] ?? false);
+                $seen[$path] = array_key_exists($path, $commands);
             }
             // Funktionsgruppen bündeln Exposes, nur Composites bilden ein JSON-Objekt.
-            if (\is_array($feature['features'] ?? null) && ($type !== 'composite' || ($path !== null && self::Readable($feature)))) {
-                self::Collect($feature['features'], $type === 'composite' ? $path . '__' : $prefix, $definitions, $seen);
+            if (\is_array($feature['features'] ?? null) && ($type !== 'composite' || $path !== null)) {
+                $composite = $type === 'composite';
+                self::Collect($feature['features'], $composite ? $path . '__' : $prefix, $composite ? $access : $parentAccess, $definitions, $seen, $commands);
             }
         }
     }
@@ -111,14 +142,15 @@ final class DynamicListDefinition
         return \is_string($key) && !str_contains($key, '__') && preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*$/D', $key);
     }
 
-    private static function Readable(array $feature): bool
+    private static function Access(array $feature, int $default = 7): int
     {
-        return !array_key_exists('access', $feature) || \in_array($feature['access'], [1, 3, 5, 7], true);
+        $access = array_key_exists('access', $feature) ? $feature['access'] : $default;
+        return \is_int($access) && $access >= 0 && $access <= 7 ? $access : 0;
     }
 
-    private static function ValidSchema(mixed &$feature): bool
+    private static function PrepareSchema(mixed &$feature, int $right): bool
     {
-        if (!\is_array($feature) || !self::Readable($feature)) {
+        if (!\is_array($feature) || !(self::Access($feature) & $right)) {
             return false;
         }
         switch ($feature['type'] ?? '') {
@@ -126,7 +158,7 @@ final class DynamicListDefinition
                 $min = $feature['length_min'] ?? 0;
                 $max = $feature['length_max'] ?? PHP_INT_MAX;
                 return \is_int($min) && \is_int($max) && $min >= 0 && $max >= $min
-                    && isset($feature['item_type']) && self::ValidSchema($feature['item_type']);
+                    && isset($feature['item_type']) && self::PrepareSchema($feature['item_type'], $right);
             case 'composite':
                 $children = $feature['features'] ?? [];
                 if (!\is_array($children) || !$children || !array_is_list($children)) {
@@ -135,13 +167,20 @@ final class DynamicListDefinition
                 $fields = [];
                 foreach ($children as $child) {
                     $key = $child['property'] ?? $child['name'] ?? null;
-                    if (!self::Key($key) || isset($fields[$key]) || !self::ValidSchema($child)) {
+                    if (!self::Key($key) || array_key_exists($key, $fields)) {
+                        return false;
+                    }
+                    if ($right === 2 && \in_array(self::Access($child), [1, 5], true)) {
+                        $fields[$key] = null;
+                        continue;
+                    }
+                    if (!self::PrepareSchema($child, $right)) {
                         return false;
                     }
                     $fields[$key] = $child;
                 }
-                $feature['features'] = $fields;
-                return true;
+                $feature['features'] = array_filter($fields);
+                return $feature['features'] !== [];
             case 'enum':
                 $values = $feature['values'] ?? [];
                 return \is_array($values) && $values && array_is_list($values) && array_filter($values, 'is_string') === $values;
@@ -172,7 +211,8 @@ final class DynamicListDefinition
             && \count($value) >= ($feature['length_min'] ?? 0) && \count($value) <= ($feature['length_max'] ?? PHP_INT_MAX);
     }
 
-    private static function Visit(array $feature, mixed $value, string $suffix, array &$fields, bool &$complete): bool
+    /** Beim Schreiben ($fields === null) sind unbekannte, gesperrte und fehlende Felder unzulässig. */
+    private static function Visit(array $feature, mixed $value, string $suffix, ?array &$fields, bool &$complete): bool
     {
         if ($feature['type'] === 'composite') {
             if (!$value instanceof \stdClass) {
@@ -184,6 +224,8 @@ final class DynamicListDefinition
                 if (isset($children[$key]) && $child !== null) {
                     $valid = self::Visit($children[$key], $child, $suffix . '__' . $key, $fields, $complete) && $valid;
                     unset($children[$key]);
+                } elseif ($fields === null) {
+                    return false;
                 }
             }
             $complete = $complete && !$children;
@@ -208,7 +250,9 @@ final class DynamicListDefinition
         if (!$compatible) {
             return false;
         }
-        $fields[$suffix] = [$feature, $value];
+        if ($fields !== null) {
+            $fields[$suffix] = [$feature, $value];
+        }
         return match ($feature['type']) {
             'enum'    => \in_array($value, $feature['values'], true),
             'numeric' => $value >= ($feature['value_min'] ?? -INF) && $value <= ($feature['value_max'] ?? INF)

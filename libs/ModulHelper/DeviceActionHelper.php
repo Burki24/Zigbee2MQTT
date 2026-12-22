@@ -95,9 +95,6 @@ trait DeviceActionHelper
             return false;
         }
         if ($this instanceof \Zigbee2MQTTDevice) {
-            if ($this->IsListPosition($ident)) {
-                return false;
-            }
             $guard = $this->ReadAttributeArray(self::ATTRIBUTE_VARIABLE_UPDATE_GUARDS)[$ident] ?? null;
             if ($guard !== null && $guard['id'] === $this->GetObjectIDByIdent($ident)) {
                 return false;
@@ -105,6 +102,16 @@ trait DeviceActionHelper
             $result = $this->HandleCompatibilityAction($ident, $value);
             if ($result !== null) {
                 return $result;
+            }
+            $list = $this->ListCommand($ident);
+            if ($list !== null) {
+                $entries = $list && $this->getOrRegisterVariable($ident) ? $list->DecodeCommand($value) : null;
+                if ($entries === null) {
+                    $this->SendDebug(__FUNCTION__, 'Invalid or non-writable list: ' . $ident, 0);
+                    return false;
+                }
+                $payload = $this->buildNestedPayload($ident, $entries);
+                return $this->SendSetCommandAndUpdateLocalIfNoFeedback($ident, $value, $payload, __FUNCTION__);
             }
         }
         $identifyResult = $this->HandleIdentifyEnumAction($ident, $value);
