@@ -276,7 +276,10 @@ Nach einem Zigbee2MQTT-Update ruft **Instanzen aktualisieren** über die Symcon-
 
 - **Neu angelegte Variablen** zeigt jede neue Variable mit Geräteinstanz, Name, Ident und Variablen-ID. Nutzen Sie die Suche auch für gleichnamige Variablen verschiedener Geräte. Bei älteren Berichten ohne gespeicherte ID bleibt diese Spalte leer.
 - **Fehlende Übersetzungen** nennt pro Instanz den Schlüssel und unterscheidet Variablennamen von Auswahlwerten.
+- **Verfügbare Übersetzungen für bestehende Variablennamen** zeigt den bisherigen und den vorgeschlagenen Namen. Ein Vorschlag erscheint nach einem abgeschlossenen Lauf, wenn die Variable den in der Gerätedefinition vorgesehenen Variablentyp hat und noch exakt den englischen Standardnamen trägt.
 - **Fehler und übersprungene Instanzen** nennt die betroffene Instanz und den Grund.
+
+Über **Name prüfen** sehen Sie Gerät, Variablen-ID und beide Namen. Prüfen Sie vorab, ob Skripte oder externe Anwendungen den bisherigen Namen verwenden. Erst **Variable umbenennen** übernimmt den Vorschlag für diese eine Variable. ID, Ident, Wert, Darstellung und Aktionen bleiben bei der Umbenennung erhalten. Die Bridge prüft die Zuordnung und den bisherigen Namen erneut und blockiert bereits belegte Zielnamen. Nach einem Modulupdate starten Sie **Instanzen aktualisieren** erneut, um neue Vorschläge zu erhalten.
 
 Über **Übersetzungsvorlage herunterladen (JSON)** erhalten Sie `locale_z2m_missing.json`. Die Datei enthält jeden Schlüssel einmal, alphabetisch sortiert und ohne Gerätepfade oder IDs. Tragen Sie für Deutsch die Übersetzungen unter `translations.de` ein. Übernehmen Sie anschließend nur die ausgefüllten Einträge in [libs/locale_z2m.json](../libs/locale_z2m.json). Die Vorlage enthält keine vorhandenen Übersetzungen und ersetzt daher die Sprachdatei nicht. Der Download ändert weder Geräte noch Sprachdateien.
 

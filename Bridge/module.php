@@ -434,7 +434,8 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
             'ClearBridgeDiagnostics', 'RunHealthCheck', 'RunCoordinatorCheck' => 'BridgeDiagnosticHelper',
             'RefreshMqtt5GatewayDiagnostics'                                  => 'BridgeDiagnosticHelper',
             'CreateBackupFile'                                                => 'BridgeBackupHelper',
-            'UpdateDeviceInstances', 'ProcessInstanceRefresh'                 => 'BridgeInstanceRefreshHelper',
+            'UpdateDeviceInstances', 'ProcessInstanceRefresh',
+            'ReviewInstanceName', 'ConfirmInstanceName'                       => 'BridgeInstanceRefreshHelper',
             'CheckWatchdog'                                                   => 'BridgeWatchdogHelper',
             'SendInstallCode', 'SaveInstallCode', 'SelectStoredInstallCode', 'SendStoredInstallCode',
             'RequestDeleteStoredInstallCode', 'ConfirmDeleteStoredInstallCode'                     => 'BridgeInstallCodeHelper',
@@ -492,6 +493,10 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
                     break;
                 case 'ProcessInstanceRefresh':
                     $this->ProcessInstanceRefresh();
+                    break;
+                case 'ReviewInstanceName':
+                case 'ConfirmInstanceName':
+                    $this->HandleInstanceName($value, $ident === 'ConfirmInstanceName');
                     break;
                 case 'CheckWatchdog':
                     $this->CheckWatchdog();

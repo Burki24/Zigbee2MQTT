@@ -71,6 +71,8 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## Neu
 
+- **Bridge.** Nach **Instanzen aktualisieren** können Sie vorhandene englische Standardnamen einzeln prüfen und die Übersetzung ausdrücklich bestätigen. Eigene Bezeichnungen bleiben erhalten.
+
 - **Bridge.** Nach **Instanzen aktualisieren** zeigt die Bridge die neu angelegten Variablen mit Name, Ident und ID je Gerät. Fehlende Übersetzungen und Fehler erscheinen in getrennten Listen. Die fehlenden Schlüssel lassen sich als JSON-Übersetzungsvorlage herunterladen.
 
 - **Netzwerkkarte.** Vollständige RAW-Daten lassen sich auch oberhalb des Skriptausgabelimits als private JSON-Datei speichern oder blockweise abrufen.

@@ -179,7 +179,10 @@ After updating Zigbee2MQTT, use **Update instances** to fetch current device fea
 
 - **New variables** lists each new variable with its device instance, name, ident and variable ID. Use the search to distinguish identical names across devices. Older reports leave the ID column blank if they did not store an ID.
 - **Missing translations** lists each key per instance and distinguishes variable labels from selection values.
+- **Available translations for existing variable names** shows the current and suggested names. After a completed run, the bridge suggests translations only for variables whose type matches the current device definition and whose name still matches the English default exactly.
 - **Errors and skipped instances** lists the affected instances and reasons.
+
+Select **Review name** to check the device, variable ID and both names. Check any scripts or external applications that look up the variable by name. **Rename variable** applies the suggestion to that variable only. Renaming preserves the ID, ident, value, presentation and actions. The bridge checks the device assignment and current name again and blocks duplicate names. After a module update, run **Update instances** again to see new suggestions.
 
 Use **Download translation template (JSON)** to save `locale_z2m_missing.json`. Each key appears once in alphabetical order. The file omits device paths and IDs. For German, fill in the values under `translations.de` and merge only the completed entries into [libs/locale_z2m.json](../libs/locale_z2m.json). Keep the existing translations in that file. Downloading the template does not modify any devices or translations.
 

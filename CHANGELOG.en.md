@@ -70,6 +70,8 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## New
 
+- **Bridge.** After **Update instances**, you can review and confirm translations of existing English default names individually. Custom names are preserved.
+
 - **Bridge.** After **Update instances**, the bridge lists each new variable by device, name, ident and ID. Missing translations and errors appear in separate lists. Download the missing keys as a JSON translation template.
 
 - **Network map.** Export full RAW data to a private JSON file or retrieve it in blocks, even when it exceeds the script output limit.

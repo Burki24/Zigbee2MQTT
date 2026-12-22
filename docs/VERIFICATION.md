@@ -187,6 +187,18 @@ Die Symcon-Verwendungssuche, auslesbare Instanzreferenzen, Links, Variablenereig
 
 **Prüfergebnis.** 36 gezielte Aktualisierungstests mit 704 Assertions. Gesamtlauf mit 1.304 PHP-Tests und 16.255 Assertions sowie 123 JavaScript-Tests bestanden. Für den PHP-Gesamtlauf war ein höheres Speicherlimit im Prüfprozess erforderlich. Die Geräteabnahme der neuen Schutzregeln folgt in 18.8.
 
+### Praxisprüfung des Bridge-Berichts und des Übersetzungsexports
+
+Am 22.12.2026 bestätigte der Anwender den Praxistest der Sammelaktualisierung und stellte den JSON-Download bereit. Die Datei ließ sich als Übersetzungsvorlage unter `translations.de` einlesen. Sie enthielt genau einen leeren Eintrag für `Level Config Dim To Warm`. Im [deutschen Katalog](../libs/locale_z2m.json) steht dafür seit Commit `405a3aa` bereits „Warmdimmen“.
+
+Eine lokale Gegenprobe mit Build 2802 und einer nachgebildeten Gerätebeschreibung legte `level_config__dim_to_warm` als „Warmdimmen“ an. Beim ersten und beim wiederholten Sammelabruf erschien jeweils nur ein absichtlich fehlender Kontrollschlüssel. Die drei [Berichtstests](../tests/BridgeTest.php) und drei [Übersetzungstests](../tests/DevicesTest.php) bestanden. Die Ursache der abweichenden Meldung im exportierten Bericht bleibt offen. Der zum Zeitpunkt des Abrufs installierte Sprachkatalog wurde nicht geprüft.
+
+### Nachträgliche Übersetzung bestehender Variablennamen
+
+Nach [Symcon-Store-Regel 11](https://www.symcon.de/de/service/dokumentation/entwicklerbereich/sdk-tools/sdk-php/store/einreichen/) entscheidet der Benutzer nach der Anlage über den Objektnamen. Die Bridge trennt die fehlenden Katalogschlüssel von vorhandenen Übersetzungen für noch englisch benannte Variablen. Der Sammelabruf erzeugt ausschließlich Vorschläge. Erst die Bestätigung des konkreten Namenswechsels löst [IPS_SetName](https://www.symcon.de/de/service/dokumentation/befehlsreferenz/objektverwaltung/ips-setname/) aus.
+
+Der [Regressionstest](../tests/BridgeTest.php) übernahm „Level Config Dim To Warm“ als „Warmdimmen“ bei unveränderter ID, Ident, Wert und Variableneinstellungen. Der alte Name erzeugte bei vorhandenem Katalogeintrag keinen JSON-Export. Eigene Namen, ein belegter Zielname, eine zwischenzeitliche Umbenennung, ein anderes Basistopic sowie wiederholte oder überholte Bestätigungen wurden geprüft. 1.307 PHP-Tests mit 16.322 Assertions und 123 JavaScript-Tests bestanden lokal. Der neue Bestätigungsdialog wurde noch nicht in der produktiven Konsole geprüft.
+
 ## Abschluss von Arbeitspaket 17
 
 **Teilpakete 17.6 bis 17.9 · 21.12.2026**. Beide Bridges waren online. Geprüft wurden Symcon 10.0, Modul 7.0 Build 2772, Extension 6.18, Zigbee2MQTT 2.14.4-dev, Herdsman 11.4.2 und Converter 26.144.0. Die Nachprüfung für 17.9 erfolgte mit Build 2774 und unveränderter Extension 6.18.

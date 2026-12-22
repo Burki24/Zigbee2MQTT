@@ -972,6 +972,107 @@ class BridgeTest extends TestCase
         $this->assertContains('New Radar Mode', array_column($translations, 'key'));
     }
 
+    public function testInstanceRefreshTranslatesOnlyConfirmedExistingDefaultNames(): void
+    {
+        $gateway = IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID);
+        $bridgeID = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
+        IPS_ConnectInstance($bridgeID, $gateway);
+        $bridge = $this->createBridgeTestDouble(true, $bridgeID);
+        $bridge->setBaseTopicForTest('zigbee2mqtt');
+        $bridge->parentActive = true;
+        $owned = $this->createConfiguredVariableMaintenanceInstance(self::DEVICE_MODULE_ID, 'zigbee2mqtt', 'Light', $gateway);
+        $device = new class($owned) extends Zigbee2MQTTDevice {
+            protected function LoadDeviceInfo(): array
+            {
+                return ['model' => 'TestLight', 'exposes' => [
+                    ['type' => 'composite', 'name' => 'level_config', 'property' => 'level_config', 'access' => 7, 'features' => [
+                        ['type' => 'binary', 'name' => 'dim_to_warm', 'property' => 'dim_to_warm', 'access' => 7, 'value_on' => true, 'value_off' => false]
+                    ]],
+                    ['type' => 'numeric', 'property' => 'temperature', 'access' => 1, 'unit' => '°C']
+                ]];
+            }
+        };
+        $device->Create();
+        $device->SetConfiguration(json_encode(['MQTTBaseTopic' => 'zigbee2mqtt', 'MQTTTopic' => 'Light']));
+        $device->ApplyChanges();
+        $stub = new ReflectionProperty(IPS\InstanceManager::class, 'interfaces');
+        $interfaces = $stub->getValue();
+        $interfaces[$owned] = $device;
+        $stub->setValue(null, $interfaces);
+
+        $refresh = static function () use ($bridge): array
+        {
+            $bridge->RequestAction('UpdateDeviceInstances', true);
+            $bridge->RequestAction('ProcessInstanceRefresh', true);
+            return json_decode($bridge->updatedFields['InstanceRefreshNames']['values'], true, flags: JSON_THROW_ON_ERROR);
+        };
+        $this->assertSame([], $refresh());
+        $id = IPS_GetObjectIDByIdent('level_config__dim_to_warm', $owned);
+        $custom = IPS_GetObjectIDByIdent('temperature', $owned);
+        $this->assertSame('Warmdimmen', IPS_GetName($id));
+        $old = 'Level Config Dim To Warm';
+        IPS_SetName($id, $old);
+        IPS_SetName($custom, 'Room Temperature');
+        SetValue($id, true);
+        $before = IPS_GetVariable($id);
+        $rows = $refresh();
+        $this->assertCount(1, $rows);
+        $this->assertSame($old, IPS_GetName($id));
+        $this->assertSame($old, $rows[0]['source']);
+        $this->assertSame('Warmdimmen', $rows[0]['target']);
+        $this->assertSame((string) $id, $rows[0]['variableID']);
+        $this->assertSame('', $bridge->UIExportInstanceTranslations());
+        $form = json_decode($bridge->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame($rows, $this->findFormField($form, 'InstanceRefreshNames')['values']);
+        $review = static function (string $token) use ($bridge): string
+        {
+            $bridge->RequestAction('ReviewInstanceName', $token);
+            return $bridge->updatedFields['InstanceNameNonce']['value'];
+        };
+        $row = $rows[0]['token'];
+        $bridge->RequestAction('ConfirmInstanceName', $row);
+        $this->assertSame($old, IPS_GetName($id));
+        $nonce = $review($row);
+        $this->assertTrue($bridge->updatedFields['InstanceNameWarning']['visible']);
+        $this->assertStringContainsString('Warmdimmen', $bridge->updatedFields['InstanceNameWarningText']['caption']);
+        $this->assertSame($old, IPS_GetName($id));
+        IPS_SetName($id, 'My lamp');
+        $bridge->RequestAction('ConfirmInstanceName', $nonce);
+        $this->assertSame('My lamp', IPS_GetName($id));
+        IPS_SetName($id, $old);
+        $bridge->RequestAction('ConfirmInstanceName', $nonce);
+        $this->assertSame($old, IPS_GetName($id));
+        $nonce = $review($row);
+        IPS_SetName($custom, 'Warmdimmen');
+        $bridge->RequestAction('ConfirmInstanceName', $nonce);
+        $this->assertSame($old, IPS_GetName($id));
+        IPS_SetName($custom, 'Room Temperature');
+        $nonce = $review($row);
+        $bridge->setBaseTopicForTest('other');
+        $bridge->RequestAction('ConfirmInstanceName', $nonce);
+        $this->assertSame($old, IPS_GetName($id));
+        $bridge->setBaseTopicForTest('zigbee2mqtt');
+        $nonce = $review($row);
+        $next = $refresh();
+        $bridge->RequestAction('ConfirmInstanceName', $nonce);
+        $this->assertSame($old, IPS_GetName($id));
+        $this->assertNotSame($row, $next[0]['token']);
+        $stale = $review($next[0]['token']);
+        $nonce = $review($next[0]['token']);
+        $bridge->RequestAction('ConfirmInstanceName', $stale);
+        $this->assertSame($old, IPS_GetName($id));
+        $bridge->RequestAction('ConfirmInstanceName', $nonce);
+        $this->assertSame('Warmdimmen', IPS_GetName($id));
+        $this->assertSame('Room Temperature', IPS_GetName($custom));
+        $reopened = json_decode($bridge->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertFalse($this->findFormField($reopened, 'InstanceRefreshNames')['visible']);
+        $this->assertSame($id, IPS_GetObjectIDByIdent('level_config__dim_to_warm', $owned));
+        $this->assertSame($before, IPS_GetVariable($id));
+        $this->assertTrue(GetValue($id));
+        $this->assertFalse($bridge->updatedFields['InstanceRefreshNames']['visible']);
+        $this->assertSame([], $refresh());
+    }
+
     public function testInstanceRefreshSeparatesAllNewVariablesFromErrorsAndReadsLegacyResults(): void
     {
         $bridge = $this->createBridgeTestDouble(true);

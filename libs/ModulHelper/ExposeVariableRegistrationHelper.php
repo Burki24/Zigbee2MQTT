@@ -128,6 +128,7 @@ trait ExposeVariableRegistrationHelper
     {
         // Liste von Abkürzungen die in Großbuchstaben bleiben sollen
         $upperCaseWords = ['HS', 'RGB', 'XY', 'HSV', 'HSL', 'LED'];
+        $property = $label;
         $this->SendDebug(__FUNCTION__, 'Initial Label: ' . $label, 0);
 
         // Alle Unterstriche (egal ob einfach oder mehrfach) durch ein einzelnes Leerzeichen ersetzen
@@ -151,6 +152,9 @@ trait ExposeVariableRegistrationHelper
         // Prüfe, ob der Name in der locale.json vorhanden ist
         // Füge den Namen zum missingTranslations Buffer hinzu
         $this->isValueInLocaleJson($label, 'label');
+        if ($this->refreshMissingTranslations !== null) {
+            $this->refreshLabelKeys[str_replace('&', '_and_', $property)] = $label;
+        }
         return $label;
     }
 

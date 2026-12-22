@@ -426,12 +426,19 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
         $result['status'] = 'ok';
         try {
             $this->ApplyDeviceVariableDefinitions($definition, !empty($definition['endpoints']));
+            if ($this->refreshNameSuggestions !== [] && $matches()) {
+                $result['names'] = array_values($this->refreshNameSuggestions);
+                $result['topic'] = $topic;
+                $result['ieee'] = $ieee;
+            }
         } catch (\Throwable $error) {
             $result['status'] = 'error';
             $result['detail'] = $error->getMessage();
         } finally {
             $result['translations'] = array_values($this->refreshMissingTranslations ?? []);
             $this->refreshMissingTranslations = null;
+            $this->refreshLabelKeys = [];
+            $this->refreshNameSuggestions = [];
             $this->preservedVariableIdents = null;
         }
         foreach (array_diff(IPS_GetChildrenIDs($this->InstanceID), $before) as $childID) {

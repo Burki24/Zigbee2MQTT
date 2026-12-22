@@ -11,6 +11,10 @@ trait VariableRuntimeHelper
 {
     /** @var array<string, true>|null Idents, die bei der Bridge-Aktualisierung erhalten bleiben. */
     protected ?array $preservedVariableIdents = null;
+    /** @var array<string, string> Englische Originalbezeichnungen des laufenden Sammelabrufs. */
+    protected array $refreshLabelKeys = [];
+    /** @var array<int, array> Vorschläge für bereits vorhandene Variablen mit passendem Typ. */
+    protected array $refreshNameSuggestions = [];
     /** @var array|null Leeres Array vor der ersten Kachelprüfung, null außerhalb einer Meldung. */
     private ?array $payloadTile = null;
     /** @var array<string, \Closure> Nur die passende Kachel darf den Endzustand senden. */
@@ -22,7 +26,7 @@ trait VariableRuntimeHelper
     private ?array $payloadWriteVariable = null;
 
     /** Symcon würde bei einem anderen Typ die bisherige Variable samt ID löschen. */
-    private function PreserveRegisteredVariable(string $ident, int $type): bool
+    private function PreserveRegisteredVariable(string $ident, int $type, string $name): bool
     {
         $bulk = isset($this->preservedVariableIdents[$ident]);
         if (!$this instanceof \Zigbee2MQTTDevice) {
@@ -35,6 +39,14 @@ trait VariableRuntimeHelper
         $variable = IPS_GetVariable($id);
         $guards = $this->ReadAttributeArray(self::ATTRIBUTE_VARIABLE_UPDATE_GUARDS);
         $previous = $guards[$ident] ?? null;
+        if ($bulk) {
+            unset($this->refreshNameSuggestions[$id]);
+            $source = $this->refreshLabelKeys[$ident] ?? '';
+            if ($variable['VariableType'] === $type && $source !== '' && $source !== $name && trim($name) !== ''
+                && IPS_GetName($id) === $source && $this->Translate($source) === $name) {
+                $this->refreshNameSuggestions[$id] = ['id' => $id, 'ident' => $ident, 'type' => $type, 'source' => $source, 'target' => $name];
+            }
+        }
         if ($variable['VariableType'] !== $type) {
             $owned = $variable['VariableAction'] === $this->InstanceID;
             $guards[$ident] = [
@@ -123,7 +135,7 @@ trait VariableRuntimeHelper
      */
     protected function RegisterVariableBoolean(string $Ident, string $Name, string|array $ProfileOrPresentation = '', int $Position = 0): bool
     {
-        if ($this->PreserveRegisteredVariable($Ident, VARIABLETYPE_BOOLEAN)) {
+        if ($this->PreserveRegisteredVariable($Ident, VARIABLETYPE_BOOLEAN, $Name)) {
             return true;
         }
         $this->PrepareVariableRegistration($Ident);
@@ -135,7 +147,7 @@ trait VariableRuntimeHelper
      */
     protected function RegisterVariableInteger(string $Ident, string $Name, string|array $ProfileOrPresentation = '', int $Position = 0): bool
     {
-        if ($this->PreserveRegisteredVariable($Ident, VARIABLETYPE_INTEGER)) {
+        if ($this->PreserveRegisteredVariable($Ident, VARIABLETYPE_INTEGER, $Name)) {
             return true;
         }
         $this->PrepareVariableRegistration($Ident);
@@ -148,7 +160,7 @@ trait VariableRuntimeHelper
      */
     protected function RegisterVariableFloat(string $Ident, string $Name, string|array $ProfileOrPresentation = '', int $Position = 0): bool
     {
-        if ($this->PreserveRegisteredVariable($Ident, VARIABLETYPE_FLOAT)) {
+        if ($this->PreserveRegisteredVariable($Ident, VARIABLETYPE_FLOAT, $Name)) {
             return true;
         }
         $this->PrepareVariableRegistration($Ident);
@@ -161,7 +173,7 @@ trait VariableRuntimeHelper
      */
     protected function RegisterVariableString(string $Ident, string $Name, string|array $ProfileOrPresentation = '', int $Position = 0): bool
     {
-        if ($this->PreserveRegisteredVariable($Ident, VARIABLETYPE_STRING)) {
+        if ($this->PreserveRegisteredVariable($Ident, VARIABLETYPE_STRING, $Name)) {
             return true;
         }
         $this->PrepareVariableRegistration($Ident);

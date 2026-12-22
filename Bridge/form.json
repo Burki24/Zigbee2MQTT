@@ -773,6 +773,38 @@
             }
         },
         {
+            "name": "InstanceNameWarning",
+            "type": "PopupAlert",
+            "visible": false,
+            "popup": {
+                "closeCaption": "Cancel",
+                "buttons": [
+                    {
+                        "caption": "Rename variable",
+                        "onClick": "IPS_RequestAction($id, 'ConfirmInstanceName', $InstanceNameNonce);"
+                    }
+                ],
+                "items": [
+                    {
+                        "name": "InstanceNameWarningText",
+                        "type": "Label",
+                        "bold": true,
+                        "caption": ""
+                    },
+                    {
+                        "type": "Label",
+                        "caption": "Scripts that look up this variable by name may stop working. The variable ID and ident stay the same."
+                    },
+                    {
+                        "type": "ValidationTextBox",
+                        "name": "InstanceNameNonce",
+                        "caption": "Internal ID",
+                        "visible": false
+                    }
+                ]
+            }
+        },
+        {
             "name": "InstallCodeDeleteWarning",
             "type": "PopupAlert",
             "visible": false,
@@ -1244,6 +1276,62 @@
                                     "name": "variableID",
                                     "width": "125px",
                                     "quickFilter": true
+                                }
+                            ],
+                            "values": []
+                        },
+                        {
+                            "type": "List",
+                            "name": "InstanceRefreshNames",
+                            "caption": "Available translations for existing variable names",
+                            "visible": false,
+                            "add": false,
+                            "delete": false,
+                            "rowCount": 8,
+                            "loadValuesFromConfiguration": false,
+                            "columns": [
+                                {
+                                    "caption": "Instance",
+                                    "name": "device",
+                                    "width": "auto",
+                                    "quickFilter": true
+                                },
+                                {
+                                    "caption": "Variable ID",
+                                    "name": "variableID",
+                                    "width": "125px",
+                                    "quickFilter": true
+                                },
+                                {
+                                    "caption": "Ident",
+                                    "name": "ident",
+                                    "width": "auto",
+                                    "quickFilter": true
+                                },
+                                {
+                                    "caption": "Current name",
+                                    "name": "source",
+                                    "width": "auto",
+                                    "quickFilter": true
+                                },
+                                {
+                                    "caption": "Suggested name",
+                                    "name": "target",
+                                    "width": "auto",
+                                    "quickFilter": true
+                                },
+                                {
+                                    "caption": "Internal ID",
+                                    "name": "token",
+                                    "visible": false,
+                                    "width": "1px"
+                                },
+                                {
+                                    "caption": "Action",
+                                    "name": "review",
+                                    "width": "140px",
+                                    "align": "center",
+                                    "onClick": "IPS_RequestAction($id, 'ReviewInstanceName', $InstanceRefreshNames['token']);"
                                 }
                             ],
                             "values": []

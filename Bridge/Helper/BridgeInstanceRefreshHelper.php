@@ -7,6 +7,7 @@ trait BridgeInstanceRefreshHelper
     private const ATTRIBUTE_INSTANCE_REFRESH = 'InstanceRefresh';
     private const TIMER_INSTANCE_REFRESH = 'ProcessInstanceRefresh';
     private const INSTANCE_REFRESH_DELAY = 250;
+    private const NAME_CONFIRMATION = 'InstanceNameConfirmation';
 
     /** Nur Übersetzungsschlüssel aus dem gespeicherten Lauf, ohne Gerätepfade und Objekt-IDs. */
     public function UIExportInstanceTranslations(): string
@@ -59,6 +60,7 @@ trait BridgeInstanceRefreshHelper
             }
             $pending = $this->GetStaleVariableMaintenanceInstanceIDs([self::GUID_MODULE_DEVICE]);
             $job = ['scope' => $scope, 'language' => $this->InstanceRefreshLanguage(), 'total' => \count($pending), 'pending' => $pending, 'results' => []];
+            $this->SetBuffer(self::NAME_CONFIRMATION, '');
             $this->WriteAttributeArray(self::ATTRIBUTE_INSTANCE_REFRESH, $job);
             $this->SetTimerInterval(self::TIMER_INSTANCE_REFRESH, $pending === [] ? 0 : self::INSTANCE_REFRESH_DELAY);
             $this->UpdateInstanceRefreshForm($job);
@@ -112,10 +114,111 @@ trait BridgeInstanceRefreshHelper
                 return ['device' => $device, 'status' => 'skipped'];
             }
             $device = IPS_GetLocation($instanceID) . ' (' . $instanceID . ')';
-            return ['device' => $device] + Z2M_UpdateDeviceVariables($instanceID, ...$scope);
+            $result = ['device' => $device] + Z2M_UpdateDeviceVariables($instanceID, ...$scope);
+            if (!empty($result['names'])) {
+                $result['instance'] = $instanceID;
+                foreach ($result['names'] as $index => $suggestion) {
+                    $result['names'][$index]['token'] = bin2hex(random_bytes(16));
+                }
+            }
+            return $result;
         } catch (\Throwable $error) {
             return ['device' => $device, 'status' => 'error', 'detail' => $error->getMessage()];
         }
+    }
+
+    /** Nur der gespeicherte Bericht bestimmt Quelle, Ziel und ID. Die Bestätigung gilt für genau eine Vorschau. */
+    private function HandleInstanceName(mixed $value, bool $confirm): void
+    {
+        if (!$this->lock(self::TIMER_INSTANCE_REFRESH)) {
+            return;
+        }
+        try {
+            $token = \is_string($value) ? $value : '';
+            $this->TryUpdateFormField('InstanceNameWarning', 'visible', false);
+            if ($confirm) {
+                [$nonce, $row] = explode(':', $this->GetBuffer(self::NAME_CONFIRMATION) . ':', 3);
+                if ($nonce === '' || $nonce !== $token) {
+                    $this->ShowInstanceNameError();
+                    return;
+                }
+                $this->SetBuffer(self::NAME_CONFIRMATION, '');
+                $token = $row;
+            }
+            $job = $this->ReadAttributeArray(self::ATTRIBUTE_INSTANCE_REFRESH);
+            if ($token === '' || !empty($job['pending']) || !empty($job['interrupted'])
+                || ($job['scope'] ?? null) !== $this->GetInstanceRefreshScope()
+                || ($job['language'] ?? '') !== $this->InstanceRefreshLanguage()) {
+                $this->ShowInstanceNameError();
+                return;
+            }
+            $selection = $this->FindInstanceName($job, $token);
+            if ($selection === null) {
+                $this->ShowInstanceNameError();
+                return;
+            }
+            [$index, $key] = $selection;
+            $result = $job['results'][$index];
+            $name = $result['names'][$key];
+            if (!$this->IsCurrentInstanceName($result, $name)) {
+                $this->ShowInstanceNameError();
+                return;
+            }
+            if (!$confirm) {
+                $nonce = bin2hex(random_bytes(16));
+                $text = sprintf($this->Translate('Rename variable #%d from "%s" to "%s"?'), $name['id'], $name['source'], $name['target']);
+                if ($this->TryUpdateFormField('InstanceNameWarningText', 'caption', $result['device'] . "\n" . $text)
+                    && $this->TryUpdateFormField('InstanceNameNonce', 'value', $nonce)) {
+                    $this->SetBuffer(self::NAME_CONFIRMATION, $nonce . ':' . $token);
+                    $this->TryUpdateFormField('InstanceNameWarning', 'visible', true);
+                }
+                return;
+            }
+            IPS_SetName($name['id'], $name['target']);
+            if (IPS_GetName($name['id']) !== $name['target']) {
+                $this->ShowInstanceNameError();
+                return;
+            }
+            array_splice($job['results'][$index]['names'], $key, 1);
+            $this->WriteAttributeArray(self::ATTRIBUTE_INSTANCE_REFRESH, $job);
+            $this->UpdateInstanceRefreshForm($job);
+        } catch (\Throwable $error) {
+            $this->SendDebug(__FUNCTION__, $error->getMessage(), 0);
+            $this->ShowInstanceNameError();
+        } finally {
+            $this->unlock(self::TIMER_INSTANCE_REFRESH);
+        }
+    }
+
+    private function FindInstanceName(array $job, string $token): ?array
+    {
+        foreach ($job['results'] as $index => $result) {
+            foreach ($result['names'] ?? [] as $key => $name) {
+                if ($name['token'] === $token) {
+                    return [$index, $key];
+                }
+            }
+        }
+        return null;
+    }
+
+    private function IsCurrentInstanceName(array $result, array $name): bool
+    {
+        $instance = $result['instance'];
+        $id = $name['id'];
+        return $result['status'] === 'ok'
+            && \in_array($instance, $this->GetStaleVariableMaintenanceInstanceIDs([self::GUID_MODULE_DEVICE]), true)
+            && IPS_GetProperty($instance, 'MQTTTopic') === $result['topic']
+            && trim(IPS_GetProperty($instance, 'IEEE')) === $result['ieee']
+            && IPS_VariableExists($id) && IPS_GetVariable($id)['VariableType'] === $name['type']
+            && @IPS_GetObjectIDByIdent($name['ident'], $instance) === $id
+            && !array_filter(IPS_GetChildrenIDs($instance), static fn (int $child): bool => strcasecmp(IPS_GetName($child), $name['target']) === 0)
+            && IPS_GetName($id) === $name['source'];
+    }
+
+    private function ShowInstanceNameError(): void
+    {
+        $this->TryUpdateFormField('InstanceRefreshStatus', 'caption', $this->Translate('Cannot apply this name. Check for duplicate names and update instances again.'));
     }
 
     private function BuildInstanceRefreshStatus(array $job): string
@@ -153,6 +256,7 @@ trait BridgeInstanceRefreshHelper
         $lists = [
             'InstanceRefreshAdditions'    => [],
             'InstanceRefreshTranslations' => [],
+            'InstanceRefreshNames'        => [],
             'InstanceRefreshReport'       => []
         ];
         $finished = empty($job['pending']);
@@ -164,6 +268,17 @@ trait BridgeInstanceRefreshHelper
                     'variable'   => $variable['name'],
                     'ident'      => $variable['ident'],
                     'variableID' => (string) ($variable['id'] ?? '')
+                ];
+            }
+            foreach (empty($job['interrupted']) ? ($result['names'] ?? []) : [] as $name) {
+                $lists['InstanceRefreshNames'][] = [
+                    'device'     => $device,
+                    'variableID' => (string) $name['id'],
+                    'ident'      => $name['ident'],
+                    'source'     => $name['source'],
+                    'target'     => $name['target'],
+                    'token'      => $name['token'],
+                    'review'     => $this->Translate('Review name')
                 ];
             }
             foreach ($result['translations'] ?? [] as $translation) {
