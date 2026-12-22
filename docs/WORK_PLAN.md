@@ -1,15 +1,15 @@
 # Arbeitsplan für die Arbeitspakete 18 und 19
 
-**Plan vom 22.12.2026 · Upstream-Abgleich vom 21.12.2026, 23:50 Uhr MEZ · `Symcon-9.1_MQTT5` · Modul 7.0 Build 2794 · Extension 6.19 für Zigbee2MQTT 2.x**
+**Stand 22.12.2026 · `Symcon-9.1_MQTT5` · Modul 7.0 Build 2794 · Extension 6.19 für Zigbee2MQTT 2.x**
 
-**18.5 prüft die Auswirkungen auf das universelle Modul.** Seit dem 21.12. um 22:16 Uhr MEZ bindet Zigbee2MQTT `dev` den Converter 26.145.0 ein. Für die endgültige Abnahme bleibt der nächste stabile Tag maßgeblich. Die ausstehende Praxisprüfung der FP400-Sicherungen kann unabhängig davon erfolgen.
+**18.5 ist für den Entwicklungsstand `207afb2e` abgeschlossen.** Der [Vergleich mit Converter 26.145.0](VERIFICATION.md#185--ergebnis-des-entwicklungsvergleichs) ergab keine belegte Lücke, die eine neue Modellspezialisierung erfordert. 18.6 konzentriert sich auf gekoppelte Schreibwerte und bestehende Automationen. Die endgültige Abnahme folgt mit der nächsten stabilen Version. Die Praxisprüfung der FP400-Sicherungen ist davon unabhängig.
 
 ## Nächste Schritte
 
 | Schritt | Auftrag | Wann ist der Schritt erledigt? |
 |---|---|---|
-| 18.5 · Auswirkungen | Im [Versionsvergleich](#berichte-und-versionsstand) Änderungen nach Datenformat und Verhalten bündeln. Prüfen, ob die bisherige Verarbeitung das gemeldete Expose und den MQTT-Wert korrekt abbildet. | Standardfälle sind zusammengefasst. Für jede verbleibende [Ausnahme](#prüffälle-für-den-entwicklungsvergleich) ist die konkrete Auswirkung oder die noch offene Frage benannt. |
-| 18.6 · Gezielte Prüfung | Bestehende Tests für die betroffenen Verarbeitungswege nutzen. Nur nachgewiesene Lücken ergänzen. | Bei korrektem Verhalten entfällt die Änderung. Bei einem Fehler belegt ein Regressionstest das Problem und die Korrektur. |
+| 18.5 · Auswirkungen | [Entwicklungsvergleich](#berichte-und-versionsstand) abgeschlossen. Allgemeine Datenformate, Gruppen und Ereignisse mit den bisherigen Tests abgeglichen. | [Ergebnisse und Grenzen](VERIFICATION.md#185--ergebnis-des-entwicklungsvergleichs) sind dokumentiert. Zur nächsten stabilen Version erneut abgleichen. |
+| 18.6 · Gezielte Prüfung | Zusammengehörige Schreibwerte mit fehlendem oder veraltetem Zustand untersuchen. Bei geänderten Eigenschaften die bisherigen Referenzen und Ereignisse prüfen. | Nur eine reproduzierbare Lücke im Modul führt zu Korrektur und dauerhaftem Test. |
 | 18.7 · Gesamtprüfung | MQTT, Gruppen, Ereignisse und Versionswechsel für den Entwicklungsstand prüfen. Am stabilen Tag den endgültigen Umfang bestätigen. | Bestehende Automationen bleiben auch beim Rückwechsel geschützt. |
 | 18.8 · Praxis | Nach dem Update beide Bridges und repräsentative Fälle für die verbleibenden Risiken prüfen. | Auswirkungen und Prüfgrenzen sind dokumentiert. Eine Abnahme jedes neu unterstützten Modells ist nicht erforderlich. |
 
@@ -34,9 +34,9 @@
 
 ## Berichte und Versionsstand
 
-Die Tagesberichte vom 20. und 21.12. erfassten noch `62eabeff`. Der jüngste Bericht berücksichtigt neun Repositories bis zum 21.12. um 08:03 Uhr MEZ und bezieht sich auf Build 2766. Sein Hinweis zum Endpunkt-Cache ist mit [der Korrektur](https://github.com/Burki24/Zigbee2MQTT/commit/87c3bad6ff6ac6ef2659dc7fd57e3f9e4c9c1d27) und der Praxisprüfung auf [Build 2778](https://github.com/Burki24/Zigbee2MQTT/commit/2b4dc83375656853af184529e417a79d9a403e31) bearbeitet.
+Die Tagesberichte vom 20. und 21.12. erfassten noch `62eabeff`. Der jüngste dieser beiden Berichte berücksichtigt neun Repositories bis zum 21.12. um 08:03 Uhr MEZ und bezieht sich auf Build 2766. Sein Hinweis zum Endpunkt-Cache ist mit [der Korrektur](https://github.com/Burki24/Zigbee2MQTT/commit/87c3bad6ff6ac6ef2659dc7fd57e3f9e4c9c1d27) und der Praxisprüfung auf [Build 2778](https://github.com/Burki24/Zigbee2MQTT/commit/2b4dc83375656853af184529e417a79d9a403e31) bearbeitet.
 
-Der ergänzende [Abgleich seit dem Morgenbericht](https://github.com/Koenkk/zigbee2mqtt/compare/62eabeff0240671ca6f56c4b0786bc71dad178d4...207afb2e78730bb7b12a9c126b76974f9f80bcb2) ergibt drei Änderungen. Auf die Gruppenänderungen [#34064](https://github.com/Koenkk/zigbee2mqtt/pull/34064) und [#34073](https://github.com/Koenkk/zigbee2mqtt/pull/34073) folgte die Einbindung von [Converter 26.145.0](https://github.com/Koenkk/zigbee-herdsman-converters/releases/tag/v26.145.0) durch [#34085](https://github.com/Koenkk/zigbee2mqtt/pull/34085). Damit ist das erste Startkriterium erfüllt. Die Versionsbezeichnung `2.14.4-dev` allein unterscheidet die beiden Stände nicht.
+Der ergänzende [Abgleich seit dem Morgenbericht vom 21.12.](https://github.com/Koenkk/zigbee2mqtt/compare/62eabeff0240671ca6f56c4b0786bc71dad178d4...207afb2e78730bb7b12a9c126b76974f9f80bcb2) ergibt drei Änderungen. Auf die Gruppenänderungen [#34064](https://github.com/Koenkk/zigbee2mqtt/pull/34064) und [#34073](https://github.com/Koenkk/zigbee2mqtt/pull/34073) folgte die Einbindung von [Converter 26.145.0](https://github.com/Koenkk/zigbee-herdsman-converters/releases/tag/v26.145.0) durch [#34085](https://github.com/Koenkk/zigbee2mqtt/pull/34085). Damit ist das erste Startkriterium erfüllt. Die Versionsbezeichnung `2.14.4-dev` allein unterscheidet die beiden Stände nicht.
 
 | Zigbee2MQTT | Paketdatei und aufgelöste Versionen | Herdsman | Converter |
 |---|---|---|---|
@@ -44,7 +44,7 @@ Der ergänzende [Abgleich seit dem Morgenbericht](https://github.com/Koenkk/zigb
 | Bisheriges `dev` · `62eabeff` | [Paket](https://github.com/Koenkk/zigbee2mqtt/blob/62eabeff0240671ca6f56c4b0786bc71dad178d4/package.json) · [Lockdatei](https://github.com/Koenkk/zigbee2mqtt/blob/62eabeff0240671ca6f56c4b0786bc71dad178d4/pnpm-lock.yaml) | 11.4.2 | 26.144.0 |
 | Neues `dev` · `207afb2e` | [Paket](https://github.com/Koenkk/zigbee2mqtt/blob/207afb2e78730bb7b12a9c126b76974f9f80bcb2/package.json) · [Lockdatei](https://github.com/Koenkk/zigbee2mqtt/blob/207afb2e78730bb7b12a9c126b76974f9f80bcb2/pnpm-lock.yaml) | 11.4.2 | 26.145.0 |
 
-**Stabile Abnahme noch offen.** [2.15.0](https://github.com/Koenkk/zigbee2mqtt/pull/33886) ist ein Release-Vorschlag. Beim nächsten stabilen Tag die endgültigen Paket- und Lockdateien erneut prüfen. Der Upstream-Stand belegt keine Installation auf einer produktiven Bridge.
+**Stabile Abnahme noch offen.** [2.15.0](https://github.com/Koenkk/zigbee2mqtt/pull/33886) ist ein Release-Vorschlag. Bei Veröffentlichung der nächsten stabilen Version die endgültigen Paket- und Lockdateien erneut prüfen. Der Upstream-Stand belegt keine Installation auf einer produktiven Bridge.
 
 ### Prüffälle für den Entwicklungsvergleich
 
@@ -52,7 +52,7 @@ Der ergänzende [Abgleich seit dem Morgenbericht](https://github.com/Koenkk/zigb
 
 | Befund | Konsequenz für 18.5 und 18.6 |
 |---|---|
-| Das Expose beschreibt Eigenschaft, Typ, Einheit, Wertebereich, Schrittweite, Auswahl, Endpunkt und Zugriff ausreichend. | Über die gemeinsame Verarbeitung abdecken. Beispiele sind [Ausfallzähler](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14213), [LED-Schalter](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14050) und [Zusatzlaufzeit in halben Sekunden](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14185). Die Gerätebeschreibung bestimmt, welche Funktionen eine Firmware anbietet. |
+| Das Expose beschreibt Eigenschaft, Typ, Einheit, Wertebereich, Schrittweite, Auswahl, Endpunkt und Zugriff ausreichend. | Über die gemeinsame Verarbeitung abdecken. Beispiele sind [Ausfallzähler](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14213), [LED-Schalter](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14050) und [Zusatzlaufzeit in halben Sekunden](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14185). Die Schrittweite lässt sich direkt übernehmen. Die Kopplung der Zusatzlaufzeit an die Freigabe wird in 18.6 getrennt geprüft. |
 | Nur der Converter ändert sein internes Verhalten. | Änderungen an Geräteerkennung, Funkabfragen oder Wiederholungsfiltern nicht in Symcon nachbauen. Bei [TO-Q-SA1](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14221) und [Green Power](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14226) genügt der Abgleich der tatsächlich gelieferten Messungen bzw. Ereignisse. |
 | Bestehende Automationen könnten ihre Bedeutung oder ihr Ziel ändern. | Dieselbe ID vor und nach dem Wechsel prüfen. Beispiele sind ein neuer Ventilbefehl anstelle bisheriger Heizoptionen bei [AVATTO](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14223), entfallene [Legrand-Aktionen](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14208) oder mehrdeutige Kanalnamen. Bestehende Schutzregeln prüfen. Fehlende Ereignisse weder erfinden noch auf andere Befehle umleiten. |
 | Die Beschreibung reicht für die Verarbeitung nicht aus. | Beispielsweise bei TRV-Wochenplänen prüfen, ob einzelne Tage, Listen oder zusammenhängende Textblöcke gelesen und verlustfrei zurückgeschrieben werden können. Auch abweichende Einheiten, `null` als Löschsignal oder mehrteilige Befehle können eine besondere Behandlung erfordern. |
@@ -114,16 +114,16 @@ Der Bericht nennt einen möglichen Rückfall auf alte Endpunkte nach [Herdsman #
 
 | Schritt | Auslöser und Ergebnis |
 |---|---|
-| 18.5 · Versionsvergleich | Die [Änderungen des Converters](https://github.com/Koenkk/zigbee-herdsman-converters/compare/v26.144.0...v26.145.0) und von Zigbee2MQTT auf Änderungen am MQTT-Verhalten und an den bisherigen Variablen und Aktionen eingrenzen. Am stabilen Tag erneut abgleichen. |
+| 18.5 · Versionsvergleich | Die [Änderungen des Converters](https://github.com/Koenkk/zigbee-herdsman-converters/compare/v26.144.0...v26.145.0) und von Zigbee2MQTT auf Änderungen am MQTT-Verhalten und an den bisherigen Variablen und Aktionen eingrenzen. Zur nächsten stabilen Version erneut abgleichen. |
 | 18.6 · Geräte und Gruppen | Nur offene Auswirkungen aus 18.5 vertiefen. Bestehende IDs, Archivdaten, Benutzeraktionen und die getrennten Ereignisse „Aktualisiert“ und „Geändert“ erhalten. |
 | 18.7 · Gesamtprüfung | [MQTT und Wiederverbindung](VERIFICATION.md#wiederverbindung-und-versionswechsel) für 2.14.4, den geprüften Entwicklungsstand und den neuen Tag vergleichen. Namenskollisionen, Empfänger nach Umbenennung, Transaktionen, Teilfehler, Zeitüberschreitungen, verspätete Antworten, Retain, Watchdog, RAW-Scan und [Export](VERIFICATION.md#raw-export) prüfen. PHP- und JavaScript-Gesamtlauf, Stil, Syntax, JSON und beide Sprachfassungen abschließen. |
 | 18.8 · Praxis und Abschluss | Nach dem Update zuerst Modulversion, beide Bridges, Extension und Gerätebestand lesen. Vorher und nachher Endpunkte, Reporting, Variablen und Aktionen vergleichen. Fehlende Hardware als Prüfgrenze festhalten. Produktive Schreibtests nur mit festgelegtem Ziel, Umfang, Freigabe und Rückstellung. |
 
-**Wiedervorlagen für 18.6**
+**Verbleibende Fragen für 18.6**
 
-- [Mehrkanalbefehle](../tests/ChannelCompatibilityTest.php) nur bei unklarer Zuordnung vertiefen. Die bestehenden [Tests](../tests/DeviceUpdateCases.php) decken bereits getrennte logische Kanäle auf demselben Endpunkt ab.
-- Die [Spannungs- und Ereignistests](../tests/ConverterCompatibilityCases.php) sowie [Befehlsprüfungen](../tests/ConverterCommandCases.php) für Altstände wiederverwenden. Bei eindeutiger Einheit und korrekter Umrechnung genügt je ein repräsentativer Test für Volt und Millivolt.
-- Frühere Wiedervorlagen zu einzelnen Geräten bleiben Vergleichsbeispiele. Aus einer [zusätzlichen Gerätezuordnung](https://github.com/Koenkk/zigbee-herdsman-converters/pull/13916) allein folgt kein Arbeitsauftrag.
+- **Gekoppelte Befehle.** Welche Werte schreibt der [Converter](https://github.com/Koenkk/zigbee-herdsman-converters/blob/v26.145.0/src/devices/sonoff.ts#L5855-L5905) bei einem Einzelbefehl für Freigabe oder Zusatzlaufzeit? Leeren, veralteten und vollständigen Cache, explizite 0, halbe Sekunden und beide Feldreihenfolgen mit einem gemeinsamen Auftrag vergleichen. Prüfen, ob ein ungewollter zweiter Wert entsteht und wo er verursacht wird.
+- **Bestandsverweise.** Die bestehende Variablenwartung beim Wechsel des Eigenschaftsnamens mit einer alten Referenz und einer bereits vorhandenen Zielvariable prüfen. Bei entfallenen Aktionen und neuen Schreibrechten die [vorhandenen Ereignis- und Schutztests](../tests/ConverterCompatibilityCases.php) heranziehen. Keine IDs oder Auslöser automatisch umleiten.
+- **Abgrenzung.** Für Standardfelder, eindeutige Endpunkte, Messintervalle und reine [Gerätezuordnungen](https://github.com/Koenkk/zigbee-herdsman-converters/pull/13916) ist aus diesem Vergleich keine weitere Einzelprüfung erforderlich. Die nachfolgenden Beobachtungen bleiben unabhängig davon vorgemerkt.
 
 **Beobachtung ohne aktuellen Änderungsauftrag.** Beim [MINI-ZB2GS-L](https://github.com/Koenkk/zigbee2mqtt/issues/33361#issuecomment-7908188079) gibt es einen Firmwarehinweis zu häufigen Meldungen. Bei [SNZB-02D](https://github.com/Koenkk/zigbee2mqtt/issues/33885) und [ZBMINIL2](https://github.com/Koenkk/zigbee-OTA/issues/1397) betreffen die Meldungen Anlernen bzw. OTA. Der [Develco-Fall](https://github.com/Koenkk/zigbee2mqtt/issues/33255#issuecomment-7890352239) wurde nach erfolgreicher Prüfung auf 2.14.4 geschlossen. Daraus folgen derzeit weder automatische Firmwareupdates noch neue Filter im Modul. Der separate Zemismart-Schreibtest aus Paket 9 bleibt zurückgestellt.
 
