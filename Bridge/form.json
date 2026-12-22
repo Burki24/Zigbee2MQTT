@@ -1213,8 +1213,84 @@
                         },
                         {
                             "type": "List",
+                            "name": "InstanceRefreshAdditions",
+                            "caption": "New variables",
+                            "visible": false,
+                            "add": false,
+                            "delete": false,
+                            "rowCount": 8,
+                            "loadValuesFromConfiguration": false,
+                            "columns": [
+                                {
+                                    "caption": "Instance",
+                                    "name": "device",
+                                    "width": "auto",
+                                    "quickFilter": true
+                                },
+                                {
+                                    "caption": "Variable",
+                                    "name": "variable",
+                                    "width": "auto",
+                                    "quickFilter": true
+                                },
+                                {
+                                    "caption": "Ident",
+                                    "name": "ident",
+                                    "width": "auto",
+                                    "quickFilter": true
+                                },
+                                {
+                                    "caption": "Variable ID",
+                                    "name": "variableID",
+                                    "width": "125px",
+                                    "quickFilter": true
+                                }
+                            ],
+                            "values": []
+                        },
+                        {
+                            "type": "List",
+                            "name": "InstanceRefreshTranslations",
+                            "caption": "Missing translations",
+                            "visible": false,
+                            "add": false,
+                            "delete": false,
+                            "rowCount": 8,
+                            "loadValuesFromConfiguration": false,
+                            "columns": [
+                                {
+                                    "caption": "Instance",
+                                    "name": "device",
+                                    "width": "auto",
+                                    "quickFilter": true
+                                },
+                                {
+                                    "caption": "Type",
+                                    "name": "kind",
+                                    "width": "165px",
+                                    "quickFilter": true
+                                },
+                                {
+                                    "caption": "Translation key",
+                                    "name": "key",
+                                    "width": "auto",
+                                    "quickFilter": true
+                                }
+                            ],
+                            "values": []
+                        },
+                        {
+                            "type": "Button",
+                            "name": "ExportInstanceTranslations",
+                            "caption": "Download translation template (JSON)",
+                            "visible": false,
+                            "download": "locale_z2m_missing.json",
+                            "onClick": "echo Z2M_UIExportInstanceTranslations($id);"
+                        },
+                        {
+                            "type": "List",
                             "name": "InstanceRefreshReport",
-                            "caption": "Instance update report",
+                            "caption": "Errors and skipped instances",
                             "visible": false,
                             "add": false,
                             "delete": false,
@@ -1230,13 +1306,7 @@
                                 {
                                     "caption": "Result",
                                     "name": "result",
-                                    "width": "180px",
-                                    "quickFilter": true
-                                },
-                                {
-                                    "caption": "Ident or translation key",
-                                    "name": "key",
-                                    "width": "auto",
+                                    "width": "145px",
                                     "quickFilter": true
                                 },
                                 {

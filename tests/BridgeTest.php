@@ -917,13 +917,33 @@ class BridgeTest extends TestCase
         $form = json_decode($bridge->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
         $report = $this->findFormField($form, 'InstanceRefreshReport')['values'];
         $this->assertTrue($this->findFormField($form, 'UpdateDeviceInstances')['enabled']);
-        $this->assertContains('new_radar_probe', array_column($report, 'key'));
-        $this->assertContains('New Radar Probe', array_column($report, 'key'));
-        $this->assertContains('New Radar Mode', array_column($report, 'key'));
+        $additions = $this->findFormField($form, 'InstanceRefreshAdditions');
+        $this->assertNotNull($additions);
+        $this->assertTrue($additions['visible']);
+        $this->assertFalse($additions['add']);
+        $this->assertFalse($additions['delete']);
+        $this->assertCount(1, $additions['values']);
+        $newID = IPS_GetObjectIDByIdent('new_radar_probe', $owned);
+        $this->assertSame([
+            'device'     => IPS_GetLocation($owned) . ' (' . $owned . ')',
+            'variable'   => IPS_GetName($newID),
+            'ident'      => 'new_radar_probe',
+            'variableID' => (string) $newID
+        ], $additions['values'][0]);
+        $this->assertTrue($bridge->updatedFields['InstanceRefreshAdditions']['visible']);
+        $this->assertSame($additions['values'], json_decode($bridge->updatedFields['InstanceRefreshAdditions']['values'], true, flags: JSON_THROW_ON_ERROR));
+        $translations = $this->findFormField($form, 'InstanceRefreshTranslations')['values'];
+        $this->assertSame($translations, json_decode($bridge->updatedFields['InstanceRefreshTranslations']['values'], true, flags: JSON_THROW_ON_ERROR));
+        $this->assertContains('New Radar Probe', array_column($translations, 'key'));
+        $this->assertContains('New Radar Mode', array_column($translations, 'key'));
+        $this->assertSame([$additions['values'][0]['device']], array_unique(array_column($translations, 'device')));
+        $this->assertTrue($bridge->updatedFields['ExportInstanceTranslations']['visible']);
+        $export = base64_decode(explode(',', $bridge->UIExportInstanceTranslations(), 2)[1], true);
+        $this->assertSame(['New Radar Mode' => '', 'New Radar Probe' => ''], json_decode($export, true, flags: JSON_THROW_ON_ERROR)['translations']['de']);
+        $this->assertCount(1, $report);
         $skippedRows = array_values(array_filter($report, static fn (array $row): bool => str_ends_with($row['device'], '(' . $skipped . ')')));
         $this->assertCount(1, $skippedRows);
-        $this->assertSame('', $skippedRows[0]['key']);
-        $this->assertNotContains('Temperature', array_column($report, 'key'));
+        $this->assertNotContains('Temperature', array_column($translations, 'key'));
         $this->assertIsInt(IPS_GetObjectIDByIdent('new_radar_probe', $owned));
         $this->assertFalse(@IPS_GetObjectIDByIdent('disabled_probe', $owned));
         $this->assertSame($existing, IPS_GetObjectIDByIdent('temperature', $owned));
@@ -934,13 +954,91 @@ class BridgeTest extends TestCase
             $this->assertStringNotContainsString('(' . $foreign . ')', json_encode($report));
         }
 
+        IPS_SetName($newID, 'Changed after refresh');
+        $reopened = json_decode($bridge->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame($additions['values'], $this->findFormField($reopened, 'InstanceRefreshAdditions')['values']);
+
         $bridge->RequestAction('UpdateDeviceInstances', true);
+        $this->assertFalse($bridge->updatedFields['InstanceRefreshAdditions']['visible']);
+        $this->assertSame('[]', $bridge->updatedFields['InstanceRefreshAdditions']['values']);
+        $this->assertFalse($bridge->updatedFields['ExportInstanceTranslations']['visible']);
+        $this->assertSame('', $bridge->UIExportInstanceTranslations());
         $bridge->RequestAction('ProcessInstanceRefresh', true);
         $bridge->RequestAction('ProcessInstanceRefresh', true);
         $form = json_decode($bridge->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
-        $report = $this->findFormField($form, 'InstanceRefreshReport')['values'];
-        $this->assertNotContains('new_radar_probe', array_column($report, 'key'));
-        $this->assertContains('New Radar Mode', array_column($report, 'key'));
+        $this->assertFalse($this->findFormField($form, 'InstanceRefreshAdditions')['visible']);
+        $this->assertSame([], $this->findFormField($form, 'InstanceRefreshAdditions')['values']);
+        $translations = $this->findFormField($form, 'InstanceRefreshTranslations')['values'];
+        $this->assertContains('New Radar Mode', array_column($translations, 'key'));
+    }
+
+    public function testInstanceRefreshSeparatesAllNewVariablesFromErrorsAndReadsLegacyResults(): void
+    {
+        $bridge = $this->createBridgeTestDouble(true);
+        $results = [
+            ['device' => 'First (10001)', 'status' => 'ok', 'variables' => [
+                ['name' => 'Legacy', 'ident' => 'mode'],
+                ['name' => 'Temperature', 'ident' => 'temperature', 'id' => 10002]
+            ]],
+            ['device' => 'Second (10003)', 'status' => 'error', 'variables' => [
+                ['name' => 'Temperature', 'ident' => 'temperature', 'id' => 10004]
+            ]]
+        ];
+        $bridge->writeDiagnosticAttribute('InstanceRefresh', [
+            'total' => 4, 'results' => $results, 'interrupted' => true, 'pending' => []
+        ]);
+        $form = json_decode($bridge->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
+        $rows = $this->findFormField($form, 'InstanceRefreshAdditions')['values'];
+        $this->assertSame(['First (10001)', 'First (10001)', 'Second (10003)'], array_column($rows, 'device'));
+        $this->assertSame(['Legacy', 'Temperature', 'Temperature'], array_column($rows, 'variable'));
+        $this->assertSame(['mode', 'temperature', 'temperature'], array_column($rows, 'ident'));
+        $this->assertSame(['', '10002', '10004'], array_column($rows, 'variableID'));
+        $this->assertCount(1, $this->findFormField($form, 'InstanceRefreshReport')['values']);
+
+        $bridge->writeDiagnosticAttribute('InstanceRefresh', ['total' => 1, 'results' => [$results[0]], 'pending' => []]);
+        $form = json_decode($bridge->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertTrue($this->findFormField($form, 'InstanceRefreshAdditions')['visible']);
+        $this->assertFalse($this->findFormField($form, 'InstanceRefreshReport')['visible']);
+    }
+
+    public function testInstanceRefreshTranslationDownloadIsAUniqueLocaleTemplateWithoutDeviceData(): void
+    {
+        $bridge = $this->createBridgeTestDouble(true);
+        $this->assertSame('', $bridge->UIExportInstanceTranslations());
+        $report = ['total' => 2, 'pending' => [], 'results' => [
+            ['device' => 'First (10001)', 'status' => 'ok', 'translations' => [
+                ['type' => 'label', 'value' => 'Z / "Éco"'],
+                ['type' => 'value', 'value' => 'Alpha']
+            ]],
+            ['device' => 'Second (10002)', 'status' => 'ok', 'translations' => [
+                ['type' => 'label', 'value' => 'Alpha']
+            ]]
+        ]];
+        $bridge->writeDiagnosticAttribute('InstanceRefresh', $report);
+        $form = json_decode($bridge->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
+        $list = $this->findFormField($form, 'InstanceRefreshTranslations');
+        $this->assertTrue($list['visible']);
+        $this->assertSame(['First (10001)', 'First (10001)', 'Second (10002)'], array_column($list['values'], 'device'));
+        $this->assertSame(['Z / "Éco"', 'Alpha', 'Alpha'], array_column($list['values'], 'key'));
+        $this->assertNotSame($list['values'][1]['kind'], $list['values'][2]['kind']);
+        $download = $this->findFormField($form, 'ExportInstanceTranslations');
+        $this->assertTrue($download['visible']);
+        $this->assertStringEndsWith('.json', $download['download']);
+        $this->assertStringContainsString('Z2M_UIExportInstanceTranslations($id)', $download['onClick']);
+        $data = $bridge->UIExportInstanceTranslations();
+        $this->assertStringStartsWith('data:application/json;base64,', $data);
+        $json = base64_decode(explode(',', $data, 2)[1], true);
+        $this->assertSame(['translations' => ['de' => ['Alpha' => '', 'Z / "Éco"' => '']]], json_decode($json, true, flags: JSON_THROW_ON_ERROR));
+        $this->assertSame($data, $bridge->UIExportInstanceTranslations());
+        $report['language'] = 'fr';
+        $bridge->writeDiagnosticAttribute('InstanceRefresh', $report);
+        $json = base64_decode(explode(',', $bridge->UIExportInstanceTranslations(), 2)[1], true);
+        $this->assertSame(['fr'], array_keys(json_decode($json, true, flags: JSON_THROW_ON_ERROR)['translations']));
+        $bridge->writeDiagnosticAttribute('InstanceRefresh', ['total' => 0, 'pending' => [], 'results' => []]);
+        $form = json_decode($bridge->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertFalse($this->findFormField($form, 'ExportInstanceTranslations')['visible']);
+        $this->assertFalse($this->findFormField($form, 'InstanceRefreshTranslations')['visible']);
+        $this->assertSame('', $bridge->UIExportInstanceTranslations());
     }
 
     public function testConfigurationFormOffersCoordinatorAndKnownRoutersAsPairingTargets(): void

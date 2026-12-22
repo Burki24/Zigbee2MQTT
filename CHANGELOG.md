@@ -71,6 +71,8 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## Neu
 
+- **Bridge.** Nach **Instanzen aktualisieren** zeigt die Bridge die neu angelegten Variablen mit Name, Ident und ID je Gerät. Fehlende Übersetzungen und Fehler erscheinen in getrennten Listen. Die fehlenden Schlüssel lassen sich als JSON-Übersetzungsvorlage herunterladen.
+
 - **Netzwerkkarte.** Vollständige RAW-Daten lassen sich auch oberhalb des Skriptausgabelimits als private JSON-Datei speichern oder blockweise abrufen.
 
 - Mindestversion Symcon 9.1; alle sechs Module verwenden `IPSModuleStrict`. Vor einem Update von 5.x oder früherem Testing ist ein vollständiges Backup erforderlich; ein Downgrade erfolgt nur durch dessen Wiederherstellung.

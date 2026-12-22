@@ -1265,11 +1265,9 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
     private function BuildBridgeConfigurationForm(array $form): array
     {
         $refresh = $this->ReadAttributeArray(self::ATTRIBUTE_INSTANCE_REFRESH);
-        $refreshRows = $this->BuildInstanceRefreshRows($refresh);
-        $this->SetBridgeFormField($form, 'UpdateDeviceInstances', 'enabled', empty($refresh['pending']));
-        $this->SetBridgeFormField($form, 'InstanceRefreshStatus', 'caption', $this->BuildInstanceRefreshStatus($refresh));
-        $this->SetBridgeFormField($form, 'InstanceRefreshReport', 'values', $refreshRows);
-        $this->SetBridgeFormField($form, 'InstanceRefreshReport', 'visible', $refreshRows !== []);
+        foreach ($this->BuildInstanceRefreshFields($refresh) as [$name, $field, $value]) {
+            $this->SetBridgeFormField($form, $name, $field, $value);
+        }
         foreach ($this->BuildMqtt5GatewayFormFields() as [$name, $field, $value]) {
             $this->SetBridgeFormField($form, $name, $field, $value);
         }

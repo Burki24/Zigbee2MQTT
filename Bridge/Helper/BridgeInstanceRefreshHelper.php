@@ -8,6 +8,31 @@ trait BridgeInstanceRefreshHelper
     private const TIMER_INSTANCE_REFRESH = 'ProcessInstanceRefresh';
     private const INSTANCE_REFRESH_DELAY = 250;
 
+    /** Nur Übersetzungsschlüssel aus dem gespeicherten Lauf, ohne Gerätepfade und Objekt-IDs. */
+    public function UIExportInstanceTranslations(): string
+    {
+        $job = $this->ReadAttributeArray(self::ATTRIBUTE_INSTANCE_REFRESH);
+        if (!empty($job['pending'])) {
+            return '';
+        }
+        $keys = [];
+        foreach ($job['results'] ?? [] as $result) {
+            foreach ($result['translations'] ?? [] as $translation) {
+                $keys[$translation['value']] = '';
+            }
+        }
+        if ($keys === []) {
+            return '';
+        }
+        ksort($keys, SORT_STRING);
+        $language = $job['language'] ?? $this->InstanceRefreshLanguage();
+        $json = json_encode(
+            ['translations' => [$language => (object) $keys]],
+            JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR
+        );
+        return 'data:application/json;base64,' . base64_encode($json . "\n");
+    }
+
     private function RegisterInstanceRefreshTimer(): void
     {
         try {
@@ -33,7 +58,7 @@ trait BridgeInstanceRefreshHelper
                 return;
             }
             $pending = $this->GetStaleVariableMaintenanceInstanceIDs([self::GUID_MODULE_DEVICE]);
-            $job = ['scope' => $scope, 'total' => \count($pending), 'pending' => $pending, 'results' => []];
+            $job = ['scope' => $scope, 'language' => $this->InstanceRefreshLanguage(), 'total' => \count($pending), 'pending' => $pending, 'results' => []];
             $this->WriteAttributeArray(self::ATTRIBUTE_INSTANCE_REFRESH, $job);
             $this->SetTimerInterval(self::TIMER_INSTANCE_REFRESH, $pending === [] ? 0 : self::INSTANCE_REFRESH_DELAY);
             $this->UpdateInstanceRefreshForm($job);
@@ -117,17 +142,36 @@ trait BridgeInstanceRefreshHelper
         return sprintf($this->Translate('Checked %d device instances. Added %d variables, found %d missing translations. %d instances with errors or skipped.'), $checked, $variables, $translations, $problems);
     }
 
-    private function BuildInstanceRefreshRows(array $job): array
+    private function InstanceRefreshLanguage(): string
     {
-        $rows = [];
-        foreach ($job['results'] ?? [] as $result) {
+        return strtolower(explode('_', IPS_GetSystemLanguage())[0]);
+    }
+
+    /** Derselbe Stand beim Öffnen und bei der letzten Timer-Aktualisierung. */
+    private function BuildInstanceRefreshFields(array $job): array
+    {
+        $lists = [
+            'InstanceRefreshAdditions'    => [],
+            'InstanceRefreshTranslations' => [],
+            'InstanceRefreshReport'       => []
+        ];
+        $finished = empty($job['pending']);
+        foreach ($finished ? ($job['results'] ?? []) : [] as $result) {
             $device = $result['device'];
             foreach ($result['variables'] ?? [] as $variable) {
-                $rows[] = ['device' => $device, 'result' => $this->Translate('Variable added'), 'key' => $variable['ident'], 'detail' => $variable['name']];
+                $lists['InstanceRefreshAdditions'][] = [
+                    'device'     => $device,
+                    'variable'   => $variable['name'],
+                    'ident'      => $variable['ident'],
+                    'variableID' => (string) ($variable['id'] ?? '')
+                ];
             }
             foreach ($result['translations'] ?? [] as $translation) {
-                $detail = $this->Translate($translation['type'] === 'label' ? 'Variable label' : 'Selection value');
-                $rows[] = ['device' => $device, 'result' => $this->Translate('Missing translation'), 'key' => $translation['value'], 'detail' => $detail];
+                $lists['InstanceRefreshTranslations'][] = [
+                    'device' => $device,
+                    'kind'   => $this->Translate($translation['type'] === 'label' ? 'Variable label' : 'Selection value'),
+                    'key'    => $translation['value']
+                ];
             }
             if ($result['status'] !== 'ok') {
                 $detail = match ($result['status']) {
@@ -137,18 +181,25 @@ trait BridgeInstanceRefreshHelper
                     default            => 'Device instance could not be updated.'
                 };
                 $status = $result['status'] === 'skipped' ? 'Skipped' : 'Error';
-                $rows[] = ['device' => $device, 'result' => $this->Translate($status), 'key' => '', 'detail' => $this->Translate($detail) . (isset($result['detail']) ? ' ' . $result['detail'] : '')];
+                $lists['InstanceRefreshReport'][] = ['device' => $device, 'result' => $this->Translate($status), 'detail' => $this->Translate($detail) . (isset($result['detail']) ? ' ' . $result['detail'] : '')];
             }
         }
-        return $rows;
+        $fields = [
+            ['UpdateDeviceInstances', 'enabled', $finished],
+            ['InstanceRefreshStatus', 'caption', $this->BuildInstanceRefreshStatus($job)]
+        ];
+        foreach ($lists as $name => $rows) {
+            $fields[] = [$name, 'values', $rows];
+            $fields[] = [$name, 'visible', $rows !== []];
+        }
+        $fields[] = ['ExportInstanceTranslations', 'visible', $lists['InstanceRefreshTranslations'] !== []];
+        return $fields;
     }
 
     private function UpdateInstanceRefreshForm(array $job): void
     {
-        $this->TryUpdateFormField('UpdateDeviceInstances', 'enabled', empty($job['pending']));
-        $this->TryUpdateFormField('InstanceRefreshStatus', 'caption', $this->BuildInstanceRefreshStatus($job));
-        $rows = $this->BuildInstanceRefreshRows($job);
-        $this->TryUpdateFormField('InstanceRefreshReport', 'values', json_encode($rows, JSON_INVALID_UTF8_SUBSTITUTE));
-        $this->TryUpdateFormField('InstanceRefreshReport', 'visible', $rows !== []);
+        foreach ($this->BuildInstanceRefreshFields($job) as [$name, $field, $value]) {
+            $this->TryUpdateFormField($name, $field, \is_array($value) ? json_encode($value, JSON_INVALID_UTF8_SUBSTITUTE) : $value);
+        }
     }
 }

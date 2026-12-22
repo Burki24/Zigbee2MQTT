@@ -141,7 +141,8 @@ trait TranslationHelper
     private function addValueToTranslationsBuffer(string $value, string $type): void
     {
         if ($this->refreshMissingTranslations !== null && $this->Translate($value) === $value) {
-            $this->refreshMissingTranslations[$type . ':' . $value] = ['type' => $type, 'value' => $value];
+            [$key] = $this->GetNumberedTranslationKey($value);
+            $this->refreshMissingTranslations[$type . ':' . $key] = ['type' => $type, 'value' => $key];
         }
         $translations = $this->missingTranslations;
         $missingKVP = [$type => $value];

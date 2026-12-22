@@ -175,7 +175,17 @@ The Bridge never deletes another instance's variables. Deletion is local, requir
 
 Status, version, diagnostics, restart and data backup use the existing MQTT connection. **Check for a newer stable release** compares the last reported version with the latest stable Zigbee2MQTT release. Perform updates, channel switches and restores in the installation environment. [Zigbee2MQTT installation and update guides](https://www.zigbee2mqtt.io/guide/installation/)
 
-After updating Zigbee2MQTT, use **Update instances** to fetch current device features through the Symcon extension. The check runs in the background for all device instances with the same MQTT gateway and base topic. The report lists new variables, missing translation keys, and any failed or skipped instances. Existing variables and variable creation settings are preserved. Bulk updates keep existing presentations. To apply changed limits and choices, use **Refresh device information** on the [individual device](../Device/README.en.md). A type conflict suspends updates for the affected variable. Loss of write access suspends the previous module action.
+After updating Zigbee2MQTT, use **Update instances** to fetch current device features through the Symcon extension. The check runs in the background for all device instances with the same MQTT gateway and base topic. Reopen this section to view the result until the next run starts. Only lists with entries appear. If the run stops early, the report covers the instances already checked.
+
+- **New variables** lists each new variable with its device instance, name, ident and variable ID. Use the search to distinguish identical names across devices. Older reports leave the ID column blank if they did not store an ID.
+- **Missing translations** lists each key per instance and distinguishes variable labels from selection values.
+- **Errors and skipped instances** lists the affected instances and reasons.
+
+Use **Download translation template (JSON)** to save `locale_z2m_missing.json`. Each key appears once in alphabetical order. The file omits device paths and IDs. For German, fill in the values under `translations.de` and merge only the completed entries into [libs/locale_z2m.json](../libs/locale_z2m.json). Keep the existing translations in that file. Downloading the template does not modify any devices or translations.
+
+**For scripts.** `Z2M_UIExportInstanceTranslations($InstanceID)` returns the same JSON template as a Base64 data URL. It returns an empty string while a run is in progress or when no keys are missing.
+
+Existing variables and variable creation settings are preserved. Bulk updates keep existing presentations. To apply changed limits and choices, use **Refresh device information** on the [individual device](../Device/README.en.md). A type conflict suspends updates for the affected variable. Loss of write access suspends the previous module action.
 
 If an earlier test build installed a separate maintenance service, that service remains on the Zigbee2MQTT host. Applying the Bridge configuration clears the old pairing data from the instance. Existing ZIP backups remain in the private Symcon data directory.
 

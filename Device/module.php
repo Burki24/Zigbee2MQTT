@@ -437,7 +437,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
         foreach (array_diff(IPS_GetChildrenIDs($this->InstanceID), $before) as $childID) {
             if (IPS_VariableExists($childID)) {
                 $object = IPS_GetObject($childID);
-                $result['variables'][] = ['ident' => $object['ObjectIdent'], 'name' => $object['ObjectName']];
+                $result['variables'][] = ['ident' => $object['ObjectIdent'], 'name' => $object['ObjectName'], 'id' => $childID];
             }
         }
         return $result;

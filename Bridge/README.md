@@ -272,7 +272,17 @@ Der unter **Erweiterte Administration** einsortierte Bereich **Zigbee2MQTT-Wartu
 
 Status, Version, Diagnose, Neustart und Datensicherung stehen über die vorhandene MQTT-Verbindung zur Verfügung. Unter **Auf neue Stable-Version prüfen** vergleicht Symcon die zuletzt gemeldete Version mit dem aktuellen Stable-Release von Zigbee2MQTT. Updates, Kanalwechsel und Wiederherstellungen erfolgen in der jeweiligen Installationsumgebung. [Zigbee2MQTT-Installations- und Updateanleitungen](https://www.zigbee2mqtt.io/guide/installation/)
 
-Nach einem Zigbee2MQTT-Update ruft **Instanzen aktualisieren** über die Symcon-Erweiterung die aktuellen Gerätemerkmale ab. Die Prüfung läuft im Hintergrund für alle Geräteinstanzen mit demselben MQTT-Gateway und Basistopic. Der Bericht listet angelegte Variablen, fehlende Übersetzungsschlüssel und fehlgeschlagene oder übersprungene Instanzen auf. Vorhandene Variablen und die Einstellungen zur Variablenanlage bleiben erhalten. Die bisherigen Darstellungen bleiben beim Sammelabruf bestehen. Geänderte Grenzen und Auswahllisten übernehmen Sie über **Geräteinformationen aktualisieren** am [einzelnen Gerät](../Device/README.md#41-praxisablauf-nach-dem-anlegen). Bei einem Typkonflikt pausiert das Modul die Aktualisierung der betroffenen Variable. Entfällt das Schreibrecht, wird die bisherige Modulaktion ausgesetzt.
+Nach einem Zigbee2MQTT-Update ruft **Instanzen aktualisieren** über die Symcon-Erweiterung die aktuellen Gerätemerkmale ab. Die Prüfung läuft im Hintergrund für alle Geräteinstanzen mit demselben MQTT-Gateway und Basistopic. Bis zum Start des nächsten Laufs können Sie das Ergebnis hier erneut öffnen. Die Bridge zeigt nur Listen mit Einträgen an. Bei einer Unterbrechung sehen Sie die bis dahin geprüften Geräte.
+
+- **Neu angelegte Variablen** zeigt jede neue Variable mit Geräteinstanz, Name, Ident und Variablen-ID. Nutzen Sie die Suche auch für gleichnamige Variablen verschiedener Geräte. Bei älteren Berichten ohne gespeicherte ID bleibt diese Spalte leer.
+- **Fehlende Übersetzungen** nennt pro Instanz den Schlüssel und unterscheidet Variablennamen von Auswahlwerten.
+- **Fehler und übersprungene Instanzen** nennt die betroffene Instanz und den Grund.
+
+Über **Übersetzungsvorlage herunterladen (JSON)** erhalten Sie `locale_z2m_missing.json`. Die Datei enthält jeden Schlüssel einmal, alphabetisch sortiert und ohne Gerätepfade oder IDs. Tragen Sie für Deutsch die Übersetzungen unter `translations.de` ein. Übernehmen Sie anschließend nur die ausgefüllten Einträge in [libs/locale_z2m.json](../libs/locale_z2m.json). Die Vorlage enthält keine vorhandenen Übersetzungen und ersetzt daher die Sprachdatei nicht. Der Download ändert weder Geräte noch Sprachdateien.
+
+**Für Skripte.** `Z2M_UIExportInstanceTranslations($InstanzID)` liefert dieselbe JSON-Vorlage als Base64-kodierte Daten-URL. Während des Laufs oder ohne fehlende Schlüssel ist die Rückgabe eine leere Zeichenkette.
+
+Vorhandene Variablen und die Einstellungen zur Variablenanlage bleiben erhalten. Die bisherigen Darstellungen bleiben beim Sammelabruf bestehen. Geänderte Grenzen und Auswahllisten übernehmen Sie über **Geräteinformationen aktualisieren** am [einzelnen Gerät](../Device/README.md#41-praxisablauf-nach-dem-anlegen). Bei einem Typkonflikt pausiert das Modul die Aktualisierung der betroffenen Variable. Entfällt das Schreibrecht, wird die bisherige Modulaktion ausgesetzt.
 
 Falls ein älterer Teststand einen separaten Wartungsdienst eingerichtet hat, bleibt dieser auf dem Zigbee2MQTT-Host bestehen. Die Bridge entfernt beim Übernehmen der Konfiguration die alten Kopplungsdaten aus der Instanz. Vorhandene ZIP-Sicherungen bleiben im privaten Symcon-Datenverzeichnis erhalten.
 
