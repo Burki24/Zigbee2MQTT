@@ -12,21 +12,21 @@ trait CompatibilityDecisions
         if (empty($policy['revision']) || empty($policy['scope']['ieee'])) {
             return [];
         }
-        $yale = $policy['model'] === 'ZYA-C4-MOD-S';
-        $ident = $yale ? 'state' : 'child_lock';
+        $lock = !empty($policy['fields']['state']['lock']);
+        $ident = $lock ? 'state' : 'child_lock';
         $entry = $policy['original'][$ident] ?? [];
         if (empty($entry['id']) || empty($entry['existing']) || !IPS_VariableExists($entry['id'])
             || IPS_GetVariable($entry['id'])['VariableType'] !== VARIABLETYPE_BOOLEAN
             || !(($policy['fields'][$ident]['access'] ?? 0) & 2)) {
             return [];
         }
-        if ($yale && empty($entry['approved'])) {
-            return ['ConfirmYaleActions' => 'Enable lock and unlock actions'];
+        if ($lock && empty($entry['approved'])) {
+            return ['ConfirmLockActions' => 'Enable lock and unlock actions'];
         }
-        if (str_starts_with($policy['model'], 'SR-') && empty($entry['tokens'])) {
+        if (!$lock && empty($entry['tokens'])) {
             return [
-                'ConfirmSunricherInverted' => 'Keep true = UNLOCK',
-                'ConfirmSunricherRegular'  => 'Keep true = LOCK'
+                'ConfirmChildLockInverted' => 'Keep true = UNLOCK',
+                'ConfirmChildLockRegular'  => 'Keep true = LOCK'
             ];
         }
         return [];
@@ -35,20 +35,21 @@ trait CompatibilityDecisions
     private function AddCompatibilityDecisions(array &$form): void
     {
         $policy = $this->DevicePolicy();
-        if (!$policy || !\in_array($policy['model'], ['ZYA-C4-MOD-S', 'SR-ZG9092A', 'SR-ZG9095B'], true)) {
+        if (empty($policy['fields']['state']['lock']) && !isset($policy['original']['child_lock'], $policy['fields']['child_lock']['tokens'])) {
             return;
         }
-        $yale = $policy['model'] === 'ZYA-C4-MOD-S';
-        $entry = $policy['original'][$yale ? 'state' : 'child_lock'] ?? [];
+        $lock = !empty($policy['fields']['state']['lock']);
+        $entry = $policy['original'][$lock ? 'state' : 'child_lock'] ?? [];
         $choices = $this->CompatibilityChoices($policy);
         if ($choices) {
-            $message = $yale
+            $message = $lock
                 ? 'Check existing scripts and events first. After activation, false can unlock this door. Confirmation sends no command.'
                 : 'Check the previous meaning of true in your scripts. The stored value remains unchanged until the next report.';
-        } elseif ($yale && !empty($policy['fields']['state']['verified']) && ($entry['id'] ?? false)
+        } elseif ($lock && !empty($policy['fields']['state']['verified']) && ($entry['id'] ?? false)
+            && ($entry['tokens'][0] ?? null) === 'LOCK' && ($entry['tokens'][1] ?? null) === 'UNLOCK'
             && (!$entry['existing'] || !empty($entry['approved']))) {
             $message = 'Lock actions enabled. True locks and false unlocks.';
-        } elseif (!$yale && !empty($entry['tokens'])) {
+        } elseif (!$lock && !empty($entry['tokens'])) {
             $message = $entry['tokens'][0] === 'UNLOCK' ? 'Child lock active when false (true = UNLOCK).' : 'Child lock active when true (true = LOCK).';
         } else {
             $message = 'Boolean actions unavailable. Check the device address and refresh the device information.';
@@ -67,7 +68,7 @@ trait CompatibilityDecisions
         }
         array_unshift($form['actions'], [
             'type'    => 'ExpansionPanel', 'name' => 'CompatibilityDecisions', 'expanded' => !empty($choices),
-            'caption' => $this->Translate($yale ? 'Lock actions' : 'Child lock mapping'), 'items' => $items
+            'caption' => $this->Translate($lock ? 'Lock actions' : 'Child lock mapping'), 'items' => $items
         ]);
     }
 
@@ -86,10 +87,10 @@ trait CompatibilityDecisions
             }
             // Vollständigen Datensatz lesen. DevicePolicy kann ersetzte Variablen ausblenden.
             $record = $this->ReadCompatibilityRecord();
-            if ($action === 'ConfirmYaleActions') {
+            if ($action === 'ConfirmLockActions') {
                 $record['original']['state']['approved'] = true;
             } else {
-                $record['original']['child_lock']['tokens'] = $action === 'ConfirmSunricherInverted'
+                $record['original']['child_lock']['tokens'] = $action === 'ConfirmChildLockInverted'
                     ? ['UNLOCK', 'LOCK'] : ['LOCK', 'UNLOCK'];
             }
             unset($record['revision']);

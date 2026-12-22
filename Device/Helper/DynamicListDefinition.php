@@ -4,123 +4,73 @@ declare(strict_types=1);
 
 namespace Zigbee2MQTT;
 
-/**
- * Empfangene Listen ohne direkte Bestätigung. Modell und Expose müssen zusammenpassen.
- * native_zones behält den eigenen transaktionsgebundenen FP400-Vertrag.
- */
+/** Optionale Auswertung gemeldeter Listen. native_zones bleibt dem FP400-Editor vorbehalten. */
 final class DynamicListDefinition
 {
-    // Modelle mit gradient: true in zigbee-herdsman-converters 26.143.0.
-    private const HUE_GRADIENT = [
-        '046677590161', '4080248U9', '8719514434479', '8719514434530', '8719514434592', '915005986901',
-        '915005987001', '915005987101', '915005987301', '915005987401', '915005987501', '915005987601',
-        '915005987701', '915005987801', '915005987901', '915005988001', '915005988101', '915005988201',
-        '915005988401', '915005988501', '915005988502', '915005988602', '929002422702', '929002422801',
-        '929002422901', '929002994901', '929003116301', '929003116501', '929003479901', '929003498601',
-        '929003516101', '929003674601', '929003693901', '929003711201', '929003858301', '929004276802',
-        '929004277102', '929004284702', '929004320801', '929004320901', '929004321001', '929004440102',
-        '929004456604', '929004581801', '929004581901', '929004582001', '929004608001', '929004610401',
-        '929004611102'
+    // Elementtyp, Identität innerhalb einer Meldung und gegebenenfalls das vollständige Feldschema.
+    private const FORMATS = [
+        'faults'                  => ['enum', 'code'],
+        'alarms'                  => ['enum', 'code'],
+        'weather_alerts_interest' => ['enum', 'code'],
+        'mmwave_targets'          => ['composite', 'target', ['id', 'x', 'y', 'z', 'dop']],
+        'targets'                 => ['composite', 'target', ['id', 'x', 'y', 'zone']],
+        'schedule'                => ['composite', 'position', ['days', 'hour', 'minute', 'size']],
+        'gradient'                => ['text', 'position']
     ];
-
-    private const NEGATIVE_POWER = ['SPM01', 'SPM02', 'SPM01V2.5'];
 
     private function __construct(
         public readonly string $path,
         public readonly string $identity,
         private readonly array $fields,
-        private readonly array $codes
+        private readonly array $codes,
+        private readonly int $minLength,
+        private readonly int $maxLength,
+        public readonly array $alarmValues
     ) {
     }
 
-    /** Nur diese MQTT-Felder können den Zustand einer unterstützten Liste ändern. */
     public static function IsRelevant(array $payload): bool
     {
-        foreach (['faults', 'alarms', 'alarm_active', 'targets', 'mmwave_targets', 'schedule', 'gradient', 'weather_alerts_interest'] as $key) {
-            if (array_key_exists($key, $payload)) {
-                return true;
-            }
-        }
-        return false;
+        return array_key_exists('alarm_active', $payload) || array_intersect_key($payload, self::FORMATS) !== [];
     }
 
-    public static function Resolve(string $model, array $exposes): ?self
+    /** Das Modell gehört zum Gerätekontext. Das Listenformat ergibt sich allein aus den Exposes. */
+    public static function Resolve(array $exposes): ?self
     {
-        $spec = match ($model) {
-            'TS0601_din_1', 'TS0601_din_4', 'RMDZB-1PNL63', 'STB3L-125-ZJ', 'ZXB3-125',
-            'SMKG-2KNL-SD', 'SPM01', 'SPM02', 'SPM01V2.5' => ['faults', 1, 'enum', 'code'],
-            'amina S'                                     => ['alarms', 5, 'enum', 'code'],
-            'HALO+'                                       => ['weather_alerts_interest', 3, 'enum', 'code'],
-            'VZM32-SN'                                    => ['mmwave_targets', 1, 'composite', 'target', ['id', 'x', 'y', 'z', 'dop']],
-            'FP400'                                       => ['targets', 1, 'composite', 'target', ['id', 'x', 'y', 'zone']],
-            'ZNCWWSQ01LM'                                 => ['schedule', 3, 'composite', 'position', ['days', 'hour', 'minute', 'size']],
-            default                                       => \in_array($model, self::HUE_GRADIENT, true) ? ['gradient', 7, 'text', 'position'] : null
-        };
-        if ($spec === null) {
-            return null;
-        }
-        [$path, $access, $type, $identity] = $spec;
-        $list = null;
+        $definition = null;
+        $seen = [];
         foreach ($exposes as $feature) {
-            if (($feature['property'] ?? null) !== $path) {
+            $path = $feature['property'] ?? null;
+            if (!\is_string($path) || !isset(self::FORMATS[$path])) {
                 continue;
             }
-            if ($list !== null || ($feature['type'] ?? null) !== 'list' || ($feature['access'] ?? null) !== $access) {
+            if (isset($seen[$path])) {
                 return null;
             }
-            $list = $feature;
-        }
-        $item = $list['item_type'] ?? null;
-        if (($item['type'] ?? null) !== $type || ($item['access'] ?? null) !== $access) {
-            return null;
-        }
-        $fields = $spec[4] ?? [];
-        if ($fields !== []) {
-            if (!\is_array($item['features'] ?? null)) {
-                return null;
-            }
-            $seen = [];
-            foreach ($item['features'] as $feature) {
-                $field = $feature['property'] ?? null;
-                if (!\in_array($field, $fields, true) || isset($seen[$field])
-                    || ($feature['access'] ?? null) !== $access
-                    || ($feature['type'] ?? null) !== ($field === 'days' ? 'enum' : 'numeric')) {
+            $seen[$path] = true;
+            $candidate = self::FromExpose($path, $feature, $exposes);
+            if ($candidate !== null) {
+                // Der Meldepuffer kann genau eine Liste eindeutig zuordnen.
+                if ($definition !== null) {
                     return null;
                 }
-                $seen[$field] = true;
-            }
-            if (\count($seen) !== \count($fields)) {
-                return null;
+                $definition = $candidate;
             }
         }
-
-        $codes = [];
-        if ($type === 'enum') {
-            $codes = $item['values'] ?? [];
-            if (!\is_array($codes) || !array_is_list($codes) || $codes === [] || array_filter($codes, 'is_string') !== $codes) {
-                return null;
-            }
-            // Diese Converter verwenden denselben Expose, melden aber einen anderen Fehlercode.
-            if (\in_array($model, self::NEGATIVE_POWER, true)) {
-                $codes[] = 'negative_power';
-            }
-        }
-        return new self($path, $identity, $fields, $codes);
+        return $definition;
     }
 
     /** Die Position beschreibt die MQTT-Variable, eine Ziel-ID nur das jeweilige Telegramm. */
     public function Inspect(mixed $entries, mixed $active): array
     {
         if (!\is_array($entries) || !array_is_list($entries)
-            || ($this->path === 'gradient' && ($entries === [] || \count($entries) > 9))
-            || ($this->path === 'mmwave_targets' && \count($entries) > 4)) {
+            || \count($entries) < $this->minLength || \count($entries) > $this->maxLength) {
             return ['status' => 'invalid'];
         }
 
         $slots = [];
         $seen = [];
-        // HALO+ kombiniert bis zu drei unabhängig eintreffende Bitfelder.
-        $status = $this->path === 'weather_alerts_interest' ? 'incomplete' : 'reported';
+        $status = 'reported';
         foreach ($entries as $position => $entry) {
             $fields = [];
             $id = $position;
@@ -137,12 +87,12 @@ final class DynamicListDefinition
                 if (!$entry instanceof \stdClass) {
                     return ['status' => 'invalid'];
                 }
-                foreach ($this->fields as $field) {
+                foreach ($this->fields as $field => $feature) {
                     if (!isset($entry->$field)) {
                         $status = 'incomplete';
                         continue;
                     }
-                    if (!$this->AcceptField($field, $entry->$field)) {
+                    if (!self::AcceptField($feature, $entry->$field)) {
                         return ['status' => 'invalid'];
                     }
                     $fields[] = $field;
@@ -160,32 +110,75 @@ final class DynamicListDefinition
             $slots[] = ['id' => $id, 'fields' => $fields];
         }
 
-        if ($this->path === 'alarms') {
+        if ($this->alarmValues !== []) {
             if ($active === null) {
                 $status = 'incomplete';
-            } elseif (!\is_bool($active)) {
+            } elseif (!\in_array($active, $this->alarmValues, true)) {
                 return ['status' => 'invalid'];
-            } elseif ($active !== ($entries !== [])) {
+            } elseif ($active !== $this->alarmValues[$entries === [] ? 'off' : 'on']) {
                 return ['status' => 'conflicting'];
             }
         }
         return ['status' => $status, 'mqttSlots' => $slots];
     }
 
-    private function AcceptField(string $field, mixed $value): bool
+    private static function FromExpose(string $path, array $list, array $exposes): ?self
     {
-        if ($field === 'days') {
-            return \in_array($value, [
-                'everyday', 'workdays', 'weekend', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun',
-                'mon-wed-fri-sun', 'tue-thu-sat'
-            ], true);
+        $format = self::FORMATS[$path];
+        [$type, $identity] = $format;
+        $item = $list['item_type'] ?? [];
+        $min = $list['length_min'] ?? 0;
+        $max = $list['length_max'] ?? PHP_INT_MAX;
+        if (!self::Matches($list, 'list') || !self::Matches($item, $type)
+            || !\is_int($min) || !\is_int($max) || $min < 0 || $max < $min
+            || ($path === 'gradient' && ($item['name'] ?? null) !== 'hex')) {
+            return null;
         }
-        return \is_int($value) && match ($field) {
-            'hour'   => $value >= 0 && $value < 24,
-            'minute' => $value >= 0 && $value < 60,
-            'size'   => $value >= 0,
-            'zone'   => $value >= 0 && $value <= 8,
-            default  => true
-        };
+        $fields = [];
+        if ($type === 'composite') {
+            $features = $item['features'] ?? null;
+            if (!\is_array($features) || \count($features) !== \count($format[2])) {
+                return null;
+            }
+            foreach ($features as $feature) {
+                $field = $feature['property'] ?? null;
+                if (!\in_array($field, $format[2], true) || isset($fields[$field])
+                    || !self::Matches($feature, $field === 'days' ? 'enum' : 'numeric')) {
+                    return null;
+                }
+                $fields[$field] = $feature;
+            }
+        }
+        $alarmValues = [];
+        if ($path === 'alarms') {
+            foreach ($exposes as $feature) {
+                if (($feature['property'] ?? null) === 'alarm_active' && self::Matches($feature, 'binary')
+                    && isset($feature['value_off'], $feature['value_on']) && $feature['value_off'] !== $feature['value_on']) {
+                    $alarmValues = ['off' => $feature['value_off'], 'on' => $feature['value_on']];
+                    break;
+                }
+            }
+        }
+        return new self($path, $identity, $fields, $type === 'enum' ? $item['values'] : [], $min, $max, $alarmValues);
+    }
+
+    private static function Matches(mixed $feature, string $type): bool
+    {
+        $access = $feature['access'] ?? null;
+        if (($feature['type'] ?? null) !== $type || !\is_int($access) || $access < 1 || $access > 7 || ($access & 1) === 0) {
+            return false;
+        }
+        $values = $feature['values'] ?? [];
+        return $type !== 'enum' || (\is_array($values) && array_is_list($values) && $values !== [] && array_filter($values, 'is_string') === $values);
+    }
+
+    private static function AcceptField(array $feature, mixed $value): bool
+    {
+        if ($feature['type'] === 'enum') {
+            return \in_array($value, $feature['values'], true);
+        }
+        return (\is_int($value) || ($feature['property'] !== 'id' && \is_float($value) && is_finite($value)))
+            && (!isset($feature['value_min']) || $value >= $feature['value_min'])
+            && (!isset($feature['value_max']) || $value <= $feature['value_max']);
     }
 }

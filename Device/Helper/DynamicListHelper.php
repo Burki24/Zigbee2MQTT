@@ -18,7 +18,7 @@ trait DynamicListHelper
     {
         $exposes = \is_array($payload['exposes'] ?? null) ? $payload['exposes'] : null;
         $context = $this->DynamicListContext($exposes);
-        if (!isset($context[1]) || !$this->ContainsListReport($context[0]->path, $payload)) {
+        if (!isset($context[1]) || !$this->ContainsListReport($context[0], $payload)) {
             $process($payload);
             return;
         }
@@ -43,7 +43,7 @@ trait DynamicListHelper
         $this->ResetListStatus();
         $path = $context[0]->path;
         unset($payload[$path]);
-        if ($path === 'alarms') {
+        if ($context[0]->alarmValues !== []) {
             unset($payload['alarm_active']);
         }
         if ($payload !== []) {
@@ -164,7 +164,7 @@ trait DynamicListHelper
     private function DynamicListContext(?array $exposes = null): ?array
     {
         $model = $this->ReadAttributeString('Model');
-        $definition = DynamicListDefinition::Resolve($model, $exposes ?? $this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES));
+        $definition = DynamicListDefinition::Resolve($exposes ?? $this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES));
         if ($definition === null) {
             return null;
         }
@@ -204,9 +204,9 @@ trait DynamicListHelper
         }
     }
 
-    private function ContainsListReport(string $path, array $payload): bool
+    private function ContainsListReport(DynamicListDefinition $definition, array $payload): bool
     {
-        return array_key_exists($path, $payload) || ($path === 'alarms' && array_key_exists('alarm_active', $payload));
+        return array_key_exists($definition->path, $payload) || ($definition->alarmValues !== [] && array_key_exists('alarm_active', $payload));
     }
 
     private function StoreDynamicListReport(array $payload, string $rawPayload, bool $retained): ?array
@@ -217,7 +217,7 @@ trait DynamicListHelper
         }
         [$definition, $scope] = $context;
         $path = $definition->path;
-        if (!$this->ContainsListReport($path, $payload)) {
+        if (!$this->ContainsListReport($definition, $payload)) {
             return null;
         }
         // Ein alter Timer darf den neuen Stand nicht mitten in der Payload-Verarbeitung veröffentlichen.
@@ -225,7 +225,7 @@ trait DynamicListHelper
         if ($retained) {
             $report = ['status' => 'unknown'];
         } elseif (!array_key_exists($path, $payload)) {
-            // amina S meldet das Alarmende ohne Liste. Keine alten Details aus LastPayload ergänzen.
+            // Bei einem Alarmstatus ohne Liste keine alten Details aus LastPayload ergänzen.
             $report = ['status' => 'incomplete'];
         } else {
             // Bei assoziativer Dekodierung wären {} und {"0": ...} nicht von Listen unterscheidbar.

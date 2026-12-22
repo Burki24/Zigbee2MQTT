@@ -21,6 +21,19 @@ trait DeviceActionHelper
     }
 
     /**
+     * Sendet ein Set-Payload und merkt Werte ohne Zigbee2MQTT-Rueckmeldung lokal.
+     */
+    protected function SendSetCommandAndUpdateLocalIfNoFeedback(string $ident, mixed $localValue, array $payload, string $context): bool
+    {
+        if (!$this->SendSetCommand($payload)) {
+            return false;
+        }
+
+        $this->UpdateLocalValueAfterSetIfNoFeedback($ident, $localValue, $context);
+        return true;
+    }
+
+    /**
      * Leitet eine Aktion an den passenden internen Handler weiter.
      */
     private function handleRequestAction(string $ident, mixed $value): bool
@@ -139,7 +152,7 @@ trait DeviceActionHelper
         return $this->handleStandardVariable($ident, $value);
     }
 
-    /** Tuya kodiert einen Kanal nur bei gemeinsam übermittelter Aktivierung und Dauer. */
+    /** Aktivierung und Dauer des einzelnen Kanals gemeinsam übermitteln. */
     private function HandleSingleChannelInching(string $ident, mixed $value): ?bool
     {
         $parent = $this->findExposeFeatureByProperty('inching_control_set');
@@ -159,7 +172,7 @@ trait DeviceActionHelper
         }
 
         $other = $ident === self::INCHING_CONTROL ? self::INCHING_TIME : self::INCHING_CONTROL;
-        if (!$this->IsValidInchingValue($ident, $value)) {
+        if (!$this->IsValidInchingValue($ident, $value, $time)) {
             return false;
         }
         if (!$this->lock('Inching')) {
@@ -177,7 +190,7 @@ trait DeviceActionHelper
             $updated = IPS_GetVariable($otherID)['VariableUpdated'];
             $usePending = ($pending['scope'] ?? null) === $scope && $pending['id'] === $otherID;
             $companion = $usePending ? $pending['value'] : ($updated > 0 ? \GetValue($otherID) : null);
-            if (!$this->IsValidInchingValue($other, $companion)) {
+            if (!$this->IsValidInchingValue($other, $companion, $time)) {
                 $this->SetBuffer('PendingInching', json_encode([
                     'scope' => $scope,
                     'id'    => $id,
@@ -205,9 +218,10 @@ trait DeviceActionHelper
         }
     }
 
-    private function IsValidInchingValue(string $ident, mixed $value): bool
+    private function IsValidInchingValue(string $ident, mixed $value, array $time): bool
     {
-        return $ident === self::INCHING_CONTROL ? \is_bool($value) : \is_int($value) && $value >= 1 && $value <= 65535;
+        return $ident === self::INCHING_CONTROL ? \is_bool($value) : \is_int($value) && $value >= ($time['value_min'] ?? -INF) && $value <= ($time['value_max'] ?? INF)
+            && (empty($time['value_step']) || fmod($value - ($time['value_min'] ?? 0), $time['value_step']) === 0.0);
     }
 
     /** Executes only the new enum command; retained legacy variables have no function. */
@@ -378,19 +392,6 @@ trait DeviceActionHelper
 
         $this->SendDebug($context, 'Set-Befehl ohne erwartete Rueckmeldung; lokaler Wert wird lokal gemerkt.', 0);
         $this->SetValueDirect($ident, $value);
-    }
-
-    /**
-     * Sendet ein Set-Payload und merkt Werte ohne Zigbee2MQTT-Rueckmeldung lokal.
-     */
-    private function SendSetCommandAndUpdateLocalIfNoFeedback(string $ident, mixed $localValue, array $payload, string $context): bool
-    {
-        if (!$this->SendSetCommand($payload)) {
-            return false;
-        }
-
-        $this->UpdateLocalValueAfterSetIfNoFeedback($ident, $localValue, $context);
-        return true;
     }
 
     /**

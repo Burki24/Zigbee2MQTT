@@ -278,6 +278,7 @@ Extension-Dateien und Pfade innerhalb Z2M:
 2. Symcon auf 9.1 aktualisieren und prüfen, ob die bestehenden Instanzen geladen sind.
 3. In der vorhandenen Modulbibliothek den Zweig von `dev_V6` auf `Symcon-9.1_MQTT5` umstellen und die Bibliothek aktualisieren.
 4. In der Bridge den Extension-Stand prüfen. Die Aktualisierung auf 6.19 für Zigbee2MQTT 2.x oder 6.12 für 1.x bei Bedarf manuell bestätigen. Danach die Bridge sowie bestehende Geräte und Gruppen kontrollieren.
+5. Nach einem Converter-Wechsel am betroffenen Gerät die Geräteinformationen aktualisieren und [Schaltwerte, Aktionen und Verweise prüfen](Device/README.md#nach-einem-geräte--oder-converter-update).
 
 Die [Versionshinweise für 7.0](docs/BETA_RELEASE_NOTES.md) fassen die Änderungen zusammen. Für einen Rückwechsel zu Symcon 9.0 das vor dem Upgrade erstellte Backup wiederherstellen.
 

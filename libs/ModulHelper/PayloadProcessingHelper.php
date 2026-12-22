@@ -9,8 +9,11 @@ namespace Zigbee2MQTT;
  */
 trait PayloadProcessingHelper
 {
-    private const TIMER_TARGET = 'timer_mode_target_temp';
+    protected const TIMER_TARGET = 'timer_mode_target_temp';
     private const TIMER_TARGET_VALID = 'timer_mode_target_temp_valid';
+
+    /** Bereits geprüfte Zuordnung für alle Werte derselben Meldung. */
+    private array $reportPolicy = [];
 
     /** Nur fehlgeschlagene Schreibversuche des aktuellen Reports, keine bewusst ausgelassenen Variablen. */
     private array $failedListWrites = [];
@@ -305,16 +308,26 @@ trait PayloadProcessingHelper
             });
             return;
         }
-        if ($this instanceof \Zigbee2MQTTDevice && $this->DevicePolicy()) {
+        if ($this instanceof \Zigbee2MQTTDevice && $this->HasDevicePolicy()) {
             $this->WithCompatibilityLock(function () use ($payload, $rawPayload, $retained): void
             {
                 $policy = $this->DevicePolicy();
                 $values = $this->CompatibleReport($payload, $retained, $policy);
-                if (($policy['model'] ?? '') === 'ZYA-C4-MOD-S') {
-                    $this->ObserveYaleReport($payload, $values, $retained, $policy);
+                if (!empty($policy['fields']['state']['lock'])) {
+                    $this->ObserveLockReport($payload, $values, $retained, $policy);
                 }
-                unset($values['exposes']);
-                $this->processDeviceLists($values, $rawPayload, $retained);
+                // Aktuelle Einheiten übernehmen, aber niemals Zugriffsrechte aus einem Statusbericht ändern.
+                if (isset($values['exposes']) && ($retained || !\is_array($values['exposes'])
+                    || DeviceCompatibility::Features($values['exposes']) !== $policy['fields'])) {
+                    unset($values['exposes']);
+                }
+                $outer = $this->reportPolicy;
+                $this->reportPolicy = $policy;
+                try {
+                    $this->processDeviceLists($values, $rawPayload, $retained);
+                } finally {
+                    $this->reportPolicy = $outer;
+                }
             });
             return;
         }
@@ -354,7 +367,7 @@ trait PayloadProcessingHelper
                 {
                     $this->processPayloadBatch($payload, $rawPayload, $retained);
                     // Auch reine Alarme und verworfene Teilmeldungen können die Anzeige ändern.
-                    if ($this instanceof \Zigbee2MQTTDevice && $this->GetBuffer('YaleReport') !== '') {
+                    if ($this instanceof \Zigbee2MQTTDevice && $this->GetBuffer('LockReport') !== '') {
                         $this->pendingTileUpdates['security'] = $this->UpdateSecurityTileValue(...);
                     }
                     if ($this->pendingTileUpdates !== []) {
@@ -414,7 +427,7 @@ trait PayloadProcessingHelper
         try {
             $this->processPayloadValues($payload);
             if ($this instanceof \Zigbee2MQTTDevice) {
-                $this->CompleteImouReport($payload, $retained);
+                $this->CompleteSecurityReport($payload, $retained, $this->reportPolicy);
             }
         } catch (\Throwable $error) {
             if ($report !== null) {
@@ -540,7 +553,7 @@ trait PayloadProcessingHelper
     /** Das Modell kann ohne lokal gespeichertes Gerätebild noch leer sein. */
     private function GetTimerTargetFeature(): ?array
     {
-        if (!$this instanceof \Zigbee2MQTTDevice || !\in_array($this->ReadAttributeString('Model'), ['', 'TRVZB'], true)) {
+        if (!$this instanceof \Zigbee2MQTTDevice) {
             return null;
         }
         $feature = $this->findExposeFeatureByProperty(self::TIMER_TARGET);
@@ -555,7 +568,7 @@ trait PayloadProcessingHelper
     {
         $valid = false;
         if (\is_numeric($value) && \is_finite((float) $value)
-            && $value >= ($feature['value_min'] ?? 4) && $value <= ($feature['value_max'] ?? 35)
+            && $value >= ($feature['value_min'] ?? -INF) && $value <= ($feature['value_max'] ?? INF)
         ) {
             $id = $this->getOrRegisterVariable(self::TIMER_TARGET, $feature);
             $valid = $id !== null && $this->WritePayloadVariable(self::TIMER_TARGET, $id, $value);

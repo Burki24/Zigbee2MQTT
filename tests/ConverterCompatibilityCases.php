@@ -477,7 +477,7 @@ trait ConverterCompatibilityCases
         $this->receive(['exposes' => [$volt, $volt], 'voltage' => 415]);
         $this->assertSame(415.0, GetValue($id));
         $this->receive(['exposes' => [], 'voltage' => 3000]);
-        $this->assertSame(3.0, GetValue($id));
+        $this->assertSame(3000.0, GetValue($id));
         $this->assertSame(['voltage', 'voltage', 'voltage'], $this->device->directWrites);
         $this->assertSilent();
     }
@@ -606,7 +606,8 @@ trait ConverterCompatibilityCases
 
     public function testReadOnlyConverterFieldsCannotBeWrittenByScripts(): void
     {
-        $this->install('micro-duo', [self::measurement('overheat_threshold', '°C'), self::choices('last_alarm', ['power_overload', 'overheat'])]);
+        $this->install('micro-duo', [self::measurement('overheat_threshold', '°C'), self::choices('last_alarm', ['power_overload', 'overheat']),
+            self::measurement('power_overload_threshold', 'W', 1), self::measurement('device_temperature', '°C', 1)]);
         $this->device->WriteValueInteger('overheat_threshold', 42);
         $this->assertSilent();
         $this->assertFalse($this->device->SendSetCommand(['last_alarm' => 'overheat']));

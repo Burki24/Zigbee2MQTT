@@ -161,18 +161,18 @@ Targets are restricted to the same MQTT splitter and base topic, including devic
 
 Repeated reports with the same value still update the corresponding status variable. Use an update trigger for each report and a change trigger for value transitions. The last update time and the last change time remain independent.
 
-**Tuya TS0001 inching**
+**Single-channel inching**
 
-On variants with a single-channel `inching_control_set`, Zigbee2MQTT requires both the enable setting and the duration. Enter a duration of 1 to 65535 whole seconds. You can start with either setting. If the other value is unknown, the module holds the first input and leaves the display unchanged until it sends the command. A device report for the same field replaces the pending input without triggering a command.
+On variants with a single-channel `inching_control_set`, Zigbee2MQTT requires both the enable setting and the duration. Enter whole seconds within the reported limits and step size. You can start with either setting. If the other value is unknown, the module holds the first input and leaves the display unchanged until it sends the command. A device report for the same field replaces the pending input without triggering a command.
 
-When you enter the second value, the module sends both settings together. Subsequent changes reuse the last reported or successfully sent value of the other setting. A duration of 0 counts as unknown.
+When you enter the second value, the module sends both settings together. Subsequent changes reuse the last reported or successfully sent value of the other setting.
 
 **Status changes in converter 26.143.0**
 
 - On the **Moes AM43-0.45/40-ES-EB**, the read-only `moving` variable indicates direction (`UP`, `DOWN`) or a stopped motor (`STOP`). Position remains available separately.
 - On the **Tuya TS0601_thermostat_4**, `system_mode` stays at `heat`. Use `running_state` with `heat` (heating) and `idle` (currently idle) in automations that track heating activity.
 
-**SONOFF TRVZB timer target**
+**Timer target temperature**
 
 For devices with the numeric `timer_mode_target_temp` expose, the first reported target or explicit `null` creates the read-only boolean `timer_mode_target_temp_valid`. It indicates whether the stored target is valid. It does not indicate whether the timer is running.
 
@@ -188,9 +188,9 @@ The original temperature variable keeps its ID and controls. Older converters th
 
 **Dynamic lists in automations**
 
-Under **Advanced device settings → Variables**, you can create two optional read-only variables independently for each supported MQTT list. Selection uses available reports without querying the device. Existing positional variables keep their IDs, values and update order.
+If a device exposes exactly one supported MQTT list, you can add its report status and count as separate read-only variables under **Advanced device settings → Variables**. If several lists match, these optional status and count variables stay disabled. Selection uses available reports without querying the device. Existing positional variables keep their IDs, values and update order.
 
-| Device and list | Report status (String) | Count (Integer) |
+| List (example device) | Report status (String) | Count (Integer) |
 | --- | --- | --- |
 | Tuya faults | `faults_report_status` | `faults_count` |
 | amina S alarms | `alarms_report_status` | `alarms_count` |
@@ -204,7 +204,7 @@ Under **Advanced device settings → Variables**, you can create two optional re
 
 | Script value | Meaning |
 | --- | --- |
-| `reported` | The received list is complete and consistent. The count gives the number of reported positions. |
+| `reported` | The list matches the expose. The count gives the number of reported positions. |
 | `incomplete` | Some information is missing. For a usable partial list, the count covers only the positions received. |
 | `conflicting` | The alarm state and alarm list disagree. |
 | `invalid` | The list structure or a value is invalid. |
@@ -212,7 +212,7 @@ Under **Advanced device settings → Variables**, you can create two optional re
 
 For example, on a Tuya meter read `faults__1` only when `faults_report_status` is `reported` and `faults_count` is at least 2. A count of 0 with `reported` means an empty list was received. Previous fault values remain stored. A different fault may occupy the same position after reordering.
 
-The count keeps its previous value when no usable length is available. The initial 0 alone cannot establish that all faults have cleared. On the amina S, use `alarm_active` when alarm details are missing. HALO+ combines partial weather alert reports, so even an empty partial list remains `incomplete`. Report status describes MQTT data. Direct confirmation of native FP400 zones still uses `native_zones_valid`.
+The count keeps its previous value when no usable length is available. The initial 0 alone cannot establish that all faults have cleared. If the definition includes a matching binary `alarm_active`, the module checks whether the alarm state and list agree. `reported` confirms the list as received. For partial reports, such as `weather_alerts_interest`, the list may cover only a subset. Direct confirmation of native FP400 zones still uses `native_zones_valid`.
 
 **Aqara FP400 radar targets.** Zigbee2MQTT publishes new `targets` only when the [`tracking` device option](https://www.zigbee2mqtt.io/devices/FP400.html#options) is enabled. It defaults to off. Creating the two status variables leaves this setting unchanged. Previously published positions may remain cached after tracking is turned off.
 
@@ -220,7 +220,7 @@ A status of `unknown` with the initial count of `0` means that no reliable list 
 
 The module processes overlapping list reports one at a time for each device. If processing stays blocked for more than five seconds, the module discards the waiting list data and sets the status to `unknown`. It still processes unrelated readings from the same message. A device or MQTT topic change invalidates the previous report. A script that starts later may already see values from the next report.
 
-If a positional write or an `alarm_active` write on the amina S fails, the module sets the report status to `unknown` and waits for a new report. The previous count stays in place. If an optional status write is blocked or fails, the module retries locally after two seconds without rewriting the positions. If the timer cannot start, the module checks the status the next time it synchronizes the device settings. The previous status may remain visible while Symcon cannot write the variable.
+If a positional write or an `alarm_active` write fails, the module sets the report status to `unknown` and waits for a new report. The previous count stays in place. If an optional status write is blocked or fails, the module retries locally after two seconds without rewriting the positions. If the timer cannot start, the module checks the status the next time it synchronizes the device settings. The previous status may remain visible while Symcon cannot write the variable.
 
 **Aqara FP400 native zone status**
 
@@ -265,11 +265,11 @@ Maintenance uses existing data without querying the sensor. When the directly ve
 - **Field missing at this list position** means the position still exists but a previously reported property is missing or was reported as `null`.
 - **List position unconfirmed** means confirmation is missing or the MQTT report cannot reliably map the position to the verified list.
 
-Maintenance also protects positions in **other dynamic lists** when the device model and expose match a supported definition. These include Tuya faults (`faults`), amina S alarms (`alarms`), Aqara FP400 and Inovelli radar targets (`targets`, `mmwave_targets`), Aqara feeding schedules (`schedule`), Hue gradients (`gradient`) and HALO+ weather alert interests (`weather_alerts_interest`).
+Maintenance also protects positions in **other dynamic lists**. The device definition must unambiguously identify one of the lists above. The module checks readable elements, data types and list fields. The expose defines the limits for values and list lengths.
 
 For example, when a meter reports only one fault, `faults__1` keeps its last value. **Position missing from last list report** refers to that report. A fault may have moved to another position. If a target is still present and only its zone is missing, only the zone field appears under **Field missing at this list position**.
 
-Maintenance flags incomplete, conflicting or invalid reports separately. Positions remain unconfirmed until a usable report arrives, including after a restart or a retained MQTT message. On the amina S, check `alarm_active` for the alarm state even when earlier alarm details are still visible.
+Maintenance flags incomplete, conflicting or invalid reports separately. Positions remain unconfirmed until a usable report arrives, including after a restart or a retained MQTT message. Check `alarm_active` for the alarm state even when earlier alarm details are still visible.
 
 Maintenance blocks deletion of protected variables even through older scan results. Variable IDs, last values and custom settings are preserved. Run the scan again after a new report or direct read to refresh the results.
 
@@ -286,44 +286,36 @@ Maintenance blocks deletion of protected variables even through older scan resul
 
 ## PHP functions
 
-**Compatibility after device updates**
+### After a device or converter update
 
-For supported Sunricher thermostats, Moes BHT-002, Yale ZYA-C4-MOD-S, SONOFF S60ZBTPF/S60ZBTPG, TS0601 multi-channel switches, ZMS-206EU-3 and IMOU door contacts, the module checks selected properties. Refresh device information after a firmware or converter change. A failed or interrupted refresh grants no new write permission. Verify the device assignment and repeat the refresh.
+Select **Refresh device information** on the individual device and review the variables and scripts you use. Zigbee2MQTT's exposes define the endpoints, access rights, supported values and limits. The module makes no adjustments based on the model or firmware version. The [Aqara FP400 zone editor](../FP400ZoneEditor/README.en.md) is the device-specific exception.
 
-- Retired variables keep their IDs and last values. Variable selection marks affected entries as “Historical or unverified”. An old value cannot confirm the current device state.
-- “Check write access” indicates a possible restriction on typed actions. The original Sunricher child lock Boolean mapping is preserved when established. Unclear mappings and existing Yale lock actions stay blocked until resolved. Review existing scripts before changing their behavior.
-- Conflicting multi-channel commands are rejected in full. Send one channel at a time for older TS0601 switches. For ZMS-206EU-3, send the global command separately from individual channels. Commands are never split automatically.
-- The checks also cover free MQTT commands addressed to mapped devices. For confirmed requests the module checks the definition before probing and again at publication. The debug log gives the reason for a rejection. Direct publications made outside the module are independent.
+- **Write access.** A state report cannot grant write access. Refresh the individual device to enable a first module action on an existing variable. A field that loses write access can still receive reports. A retired field keeps its last value. In both cases the module disables the affected default action. IDs, references and custom actions remain intact. Commands do not follow renamed fields.
+- **Switch values.** Check `value_on` and `value_off` in the expose. If the converter swaps these values and the earlier mapping is known, `true` and `false` keep their meaning on the same variable ID. Scripts that send literal MQTT values still send those exact values. Use `TOGGLE` only when the channel offers it.
+- **Locks and child locks.** Check all scripts and events first. If prompted under **Child lock mapping** on the instance form, choose the original meaning of `true` (`LOCK` or `UNLOCK`). Review legacy **Lock actions** before enabling them. A previously ineffective `false` may unlock the door. Confirmation itself sends no command. Operating the lock requires an unambiguous lock endpoint.
+- **Choices.** For `motion_sensitivity`, `very_high` and `max` are available only when Zigbee2MQTT offers them. This also applies to scripts.
 
-**Migrating existing automations**
+> [!WARNING]
+> **IMOU ZD1-EN and other contacts.** If the definition changes from `alarm` to `contact`, the module no longer generates an alarm from contact reports. The old alarm ID may show a stale value. Move events, scripts and logging to the new variable. Check on the device whether `contact = false` means open.
 
-Before updating, record the previous mappings, variable IDs and affected scripts. Check hard-coded IDs as well. After refreshing device information, reopen the instance form. The following decisions are bound to the device and variable. Confirmation sends no device command and changes no reported value.
+**Automation examples**
 
-- **Yale ZYA-C4-MOD-S.** Review scripts, events and custom actions before the one-time confirmation under “Lock actions”. A previously ineffective `false` can now unlock the door. `true` locks it. The confirmation applies to typed actions on `state`. Explicit valid MQTT commands remain independent. The lock cluster must be confirmed on endpoint 1. Endpoint 196 and former `state_1` or `lock_state_1` variables are excluded from lock commands. The security tile shows “Reported locked” only for `LOCK` and `locked` in the same regular message. Alarm and tamper take precedence. A single `UNLOCK` does not prove complete unlocking. The tile is read-only.
-- **Sunricher SR-ZG9092A and SR-ZG9095B.** If the previous meaning is unknown, select the original direction once under “Child lock mapping”. With `true = UNLOCK`, the child lock is active when `false`. With `true = LOCK`, it is active when `true`. The old value remains unchanged until resolved. Explicit MQTT tokens retain their literal meaning.
-- **Moes BHT-002.** The floor sensor variant reports `floor_temperature` separately. `AL` controls floor temperature. `IN` and `OU` control air temperature. Retired `program` schedule fields and `max_temperature_limit` remain historical. The `program` preset and available sensor actions remain usable.
-- **SONOFF S60ZBTPF and S60ZBTPG.** Extension 6.18 for Zigbee2MQTT 2.x and 6.12 for 1.x include firmware information when available. Child lock requires a matching expose and firmware 2.1.4 or newer. When version information is missing, the current device definition applies. A conflict blocks only the affected write action.
-- **TS0601 and ZMS-206EU-3.** Use `ON` or `OFF` for affected channels. A generic `TOGGLE` declaration is unreliable for these converters. Existing diagnostic variables for extra keys such as `state_l2_l1` stay separate from regular channels. Use one channel per command on `TS0601_switch`, `TS0601_switch_2_gang` and `TS0601_switch_3_gang`.
-- **Zemismart ZMS-206EU-3.** The switch tile provides explicit On and Off buttons under Global. It sends the selected command for `state` (data point 13) even if the stored value already matches. Both buttons are disabled if a custom action is set or write access is unavailable. Individual channels still toggle. For “all on” or “any on”, evaluate `state_l1`, `state_l2` and `state_l3` in your automation. The independent `state` variable can contain an old or cached value. Channel reports alone do not update it. With the global switch and all three channels selected, the 192 × 192 tile initially shows the global buttons and L1. Scroll down for L2 and L3.
-- **IMOU ZD1-EN and ZD2-EN.** Only a confirmed transition from `alarm` to `contact` on an existing ZD1-EN keeps the original alarm ID updated. An open door reports `contact = false` followed by `alarm = true`. New contact instances receive no additional alarm variable. On rollback to the old definition, `contact` becomes historical. Check events using this ID.
-- **Heiman S1-TL.** The security tile distinguishes prealarm, alarm and critical alarm. An unknown alarm level displays a warning. A normal `alarm_state` cannot clear an active `smoke` report. Evaluate both variables in automations.
-- **Heatzy Micro Duo.** `last_alarm` records the last reported overload or overheat. A lower temperature does not reset this history. Relay temperature and protection thresholds are read-only. The relay remains independently controllable.
-- **Third Reality 3RSP02028BZ.** Refresh device information after updating the converter. When GET access is present, the module can request AC frequency, power, power factor, energy, current and voltage. The updated definition excludes `reset_total_energy` from GET.
-- **Oz Smart Things MG-AU01–06ZLPV01-NoMeter.** Select the individual `state_l1` through `state_l6` channels offered by the device. LED settings such as `l1_on_color` and `l1_off_brightness` address the indicator of that channel.
+- **Switch tile.** A shared `state` with `ON`/`OFF` alongside individual channels such as `state_l1` and `state_l2` provides separate On and Off buttons under Global. Check the individual channel reports for the actual state of each channel.
+- **Security tile.** Check `alarm_state` and `smoke` separately. A detector can report smoke even when the alarm level is normal. A missing report does not mean all clear.
 - **Aqara KD-R01D and Lutron Z3-1BRL.** Use an update event to handle consecutive identical `action` reports. The converter detects gestures. The Lutron `onoff_read_response` option controls the coordinator's reply to the remote.
 - **EnOcean Green Power.** Use an update event on `action` to handle each reported press. Two presses can produce the same value. A change event only fires when the value changes. The converter may discard copies of a radio frame before publishing to MQTT. If two identical reports reach Symcon, the module processes both.
 - **IKEA E1525/E1745.** If the converter supports `action=motion`, use an update event on `action` and check for `motion` to handle each reported movement. Use a change event on `occupancy` for transitions between occupied and clear. One report can update both variables. Choose a single trigger for the same operation. If `action` comes first in the message, `occupancy` may still hold its previous value when the action is evaluated. A clear report leaves the last action intact.
 - **Aqara E1 and FP300.** A missing `occupancy` value on the E1 does not indicate that the area is clear. Check the last update time as well. On the FP300, `pir_detection` and `presence` can differ. Evaluate each signal separately according to the purpose of your automation.
 - **Moes ZM9LT1.** With a matching converter, `countdown` specifies seconds. Use `state` for the switch position. A zero countdown alone says nothing about the relay.
-- **AVATTO TS0601_thermostat_14.** When Zigbee2MQTT exposes `state` as writable, you can use it to switch the valve. **Caution:** `OFF` stops heating in any mode. `ON` resumes the previous mode. Use `system_mode` to select the heating mode. If `state` was previously read-only, select **Refresh device information** on the device. Bulk updates do not grant an existing variable its first module action.
+- **AVATTO TS0601_thermostat_14.** When Zigbee2MQTT exposes `state` as writable, you can use it to switch the valve. **Caution!** `OFF` stops heating in any mode. `ON` resumes the previous mode. Use `system_mode` to select the heating mode. If `state` was previously read-only, select **Refresh device information** on the device. Bulk updates do not grant an existing variable its first module action.
   If `boost_heating` or `scale_protection` disappears, existing variables keep their IDs, last values and custom actions. The module disables the retired module actions and never redirects their commands to `state`. Check scripts and events that use these variables.
 - **Tuya TO-Q-SA1.** Check the update times of voltage, current and power separately. A new energy reading does not confirm that all three measurements are current. MQTT may repeat cached values.
 - **Voltage readings.** For `voltage`, the module uses the unit in the current device definition. It stores 400 mV as 0.4 V and leaves 415 V at 415 V. If the definition does not clearly specify mV or V, raw values above 400 are still treated as millivolts. `battery_voltage` and channel readings such as `voltage_1` keep their own units. Refresh the device information after a converter change. The reading updates on the next report. Variable IDs, custom presentations and recorded history are preserved. Check any conversions in your scripts and thresholds in your automations.
-- **Script commands after a converter change.** Refresh the device information. Regular and retained MQTT reports cannot grant new write access to protected properties. A rejected value prevents the entire command from being sent. If rejected before the probe, `RequestSet` and `RequestGet` return status `invalid`. `SendSetCommand`, `Command` and `CommandExt` return `false` on this rejection. The existing `true` result of `WriteValue*` only confirms that action handling was invoked. Custom actions remain assigned. Review their scripts, especially if they publish directly outside the module.
-- **Tongou and Philips.** Once the Tongou `TS011F_with_threshold` (`_TZ3000_cayepv1a`) exposes a separate `backlight_mode` diagnostic, you can query it. Use `indicator_mode` to change the LED. If the diagnostic disappears, the old write path stays blocked. For the Philips SML002, the menu follows the advertised list. Scripts can still send `very_high` and `max` to `motion_sensitivity` with the original three options. Actual support depends on the device.
-- **Atlantic, SONOFF and Moes.** On the Atlantic GW003-AS-IN-TE-FC you can query `quiet_fan` once the device definition allows GET. The SONOFF MINI-ZBDIM accepts zero seconds for `delayed_power_on_time` when the minimum is zero. On the Moes GM25TEQ-TYZ-2/25, `fault` is report-only. Receiving a report or refreshing device information never starts calibration in the module. An explicit write to `calibration` requires a matching writable definition.
+### Script commands and responses
 
-Yale updates `lock_state` before `state` and processes `action` last. IMOU updates the contact before the derived alarm. Separate identical reports still trigger updates. Retained reports do not replay actions or derived alarms. The sequence is not atomic for parallel scripts. The MQTT cache can also add fields to regular messages. Never rely on these values alone to authorize a safety-critical action. Refresh device information after a converter rollback. Before downgrading the module, back up affected automations and review the older safeguards before reactivation.
+For known properties the module checks the required GET or SET access. An invalid value blocks the whole command. If rejected before the probe, `RequestSet` and `RequestGet` return status `invalid`. `SendSetCommand`, `Command` and `CommandExt` return `false` on this rejection. A `true` result from `WriteValue*` only confirms that action handling was invoked.
+
+Free-form MQTT commands can still send unknown keys unrelated to known variables. Blocked or retired properties and undeclared switch channels remain protected. Review these commands and custom actions separately. The MQTT cache can add older values to regular reports. Never rely on these values alone to authorize a safety-critical action.
 
 `InstanceID` is the device instance ID; `VariableID` identifies an actual child variable. Functions that send MQTT commands normally indicate sending success, not confirmed physical device state. Regular read requests are asynchronous. Values arrive later through MQTT.
 
@@ -334,7 +326,7 @@ Yale updates `lock_state` before `state` and processes `action` last. IMOU updat
 | `bool Z2M_WriteValueInteger(int $InstanceID, string $Ident, int $Value)` | Calls the module action for an integer ident. |
 | `bool Z2M_WriteValueFloat(int $InstanceID, string $Ident, float $Value)` | Calls the module action for a float ident. |
 | `bool Z2M_WriteValueString(int $InstanceID, string $Ident, string $Value)` | Calls the module action for a string ident, e.g. `identify`. |
-| `mixed Z2M_ReadValue(int $InstanceID, string $Property)` | Sends the named property with an empty string to `/get`. Properties covered by compatibility checks require GET access. This call does not check the filter list. |
+| `mixed Z2M_ReadValue(int $InstanceID, string $Property)` | Sends the named property with an empty string to `/get`. Known properties require GET access. This call does not check the filter list. |
 | `bool Z2M_SendGetCommand(int $InstanceID)` | Requests only properties marked readable in exposes and not filtered; returns false when none exist. |
 | `bool Z2M_SendSetCommand(int $InstanceID, array $Payload)` | Sends a generic JSON `/set` payload. |
 | `array Z2M_RequestSet(int $InstanceID, array $Payload, int $Timeout = 10000)` | Sends a device write and waits for a correlated Zigbee2MQTT response when supported. |

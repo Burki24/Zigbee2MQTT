@@ -26,7 +26,7 @@ All module directories and `actions/` include German and English READMEs coverin
 - [Skriptbefehle / Script commands](VERIFICATION.md#skriptbefehle-und-geänderte-exposes) – Schreibschutz, unterstützte Empfindlichkeitsstufen und Rückwechsel der Gerätebeschreibung.
 - [Spannungswerte / Voltage readings](VERIFICATION.md#spannungswerte-und-einheiten) – Umrechnung, Einheiten der Kanäle, Archiv und Grenzen des Bestandsvergleichs.
 - [Große RAW-Netzwerkkarten / Large RAW network maps](VERIFICATION.md#raw-export) – abgeschlossene Größen-, Datei- und Blockprüfung einschließlich beider gespeicherten Karten im Produktivsystem.
-- [Gerätekompatibilität / Device compatibility](../tests/DeviceCompatibility.md) – Fehlernachweise, Migrations- und Ereignistests für Arbeitspakete 9, 11 und 14.
+- [Exposes und Bestandsvariablen / Exposes and existing variables](../tests/DeviceCompatibility.md) – maßgebliche Regeln für Geräteaktionen, Migration und Regressionstests.
 - [Simulator Deutsch](../tests/DeviceSimulator/README.md) / [English simulator guide](../tests/DeviceSimulator/README.en.md): isolierte MQTT-Simulation ohne Funkhardware.
 - [Übersetzungssuche](SymconScripts/FindMissingTranslations.php): bewusst auszuführendes Symcon-Skript, das standardmäßig einen Bericht als Stringvariable unterhalb des Skripts erzeugt. `refreshInstancesBeforeScan` ist standardmäßig aus; die Aktivierung kann Instanzen neu übernehmen und MQTT-Kommunikation auslösen. Nur nach Prüfung der Optionen verwenden.
 
@@ -82,9 +82,9 @@ The translation scanner is a manually executed Symcon script. By default it crea
 
   Complete the investigation transferred from 6.10g and distinguish full lists, partial reports and events for variant E+.
 
-- [x] **7.2–7.3** – [Regressionstests](../tests/DynamicListTest.php) für verkürzte, leere und umsortierte Listen sowie fehlende Felder ergänzen. Sieben Listen anhand von Gerätemodell und Expose erkennen und gemeinsam auswerten.
+- [x] **7.2–7.3** – [Regressionstests](../tests/DynamicListTest.php) für verkürzte, leere und umsortierte Listen sowie fehlende Felder ergänzen. Sieben Listen anhand der Exposes erkennen und gemeinsam auswerten.
 
-  Add regression tests for shorter, empty and reordered lists and missing fields. Identify seven supported lists by device model and expose and process them through shared logic.
+  Add regression tests for shorter, empty and reordered lists and missing fields. Identify seven supported lists by their exposes and process them through shared logic.
 
 - [x] **7.4** – Entfallene und unbestätigte Listenfelder in der lokalen und zentralen Variablenwartung schützen. IDs, letzte Werte, Archive und Referenzen erhalten.
 

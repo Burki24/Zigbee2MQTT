@@ -11,6 +11,9 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## 7.0 compared with dev_V6
 
+- **Device commands.** Zigbee2MQTT exposes determine switch values, choices, limits and access for each property. Model and firmware no longer override those definitions. Refresh the individual device and check existing [automations](Device/README.en.md#after-a-device-or-converter-update), especially `TOGGLE`, `motion_sensitivity` and lock actions. Existing IDs and custom actions remain intact. The module disables retired default actions.
+- **Caution!** When `contact` replaces `alarm` (for example on the IMOU ZD1-EN), the derived alarm is gone. Move scripts, events and logging to `contact` and check the polarity. The old alarm ID may show a stale value.
+
 - Both FP400 overviews adjust the position and size of zone numbers to the available space. Numbers stay inside their zones even when the floor plan is rotated or masks are hidden. If space is too limited, the number appears only in the legend.
 
 - The FP400 **Views** menu offers **Configuration view**, **Zones + areas** and **Software zones + areas**. The last view hides all device zones. Both overviews use orange hatching for overlaps with interference sources and red hatching for overlaps with the excluded boundary. The lines cross where both masks overlap a zone.
@@ -27,7 +30,7 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 - MQTT requests that wait for a reply accept the first valid response received before the deadline on the expected topic and connection. Device transactions require a matching ID. Legacy Bridge and Extension replies without an ID follow [specific matching rules](Bridge/README.en.md#mqtt-confirmations-and-timeouts). Retained replies cannot confirm these requests. Partial failures preserve individual property errors. The module never resends a device command after a response timeout.
 - After a reconnect or version change, the module checks transaction support again when needed. Reconnecting never replays device commands. Retained online and version reports cannot enable classic commands for names ending in `/request`. Device lists, endpoints and groups remain tied to their MQTT connection and base topic.
 - Devices and groups process overlapping MQTT state reports in order per instance. Identical values can still trigger update events. Earlier FP400 zone reports cannot confirm later commands. Delayed calls no longer overwrite newer Bridge diagnostic results.
-- Seven dynamic MQTT lists now offer optional read-only report status and count variables. Automations can use **On update** on the report status to handle repeated reports after all list values have been processed.
+- Seven dynamic MQTT lists identified by their exposes now offer optional read-only report status and count variables. Automations can use **On update** on the report status to handle repeated reports after all list values have been processed.
 - Variable maintenance now protects positions in supported fault, alarm, radar target, feeding schedule, gradient and weather alert lists. It shows why positions or individual fields need review and blocks deletion even through older scan results.
 - The FP400 retries blocked context checks and failed status updates locally. Returning to a previous topic no longer revives an old zone confirmation when a check was temporarily blocked.
 - The Aqara FP400 offers ten optional read-only variables in the variable catalog. Automations can check zone list validity, the number of zones and whether each native zone exists by its stable zone ID.
@@ -40,9 +43,9 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 - With Symcon Extension 6.14 or later, the FP400 zone editor can read device zones directly from the sensor, let you review them and save separate JSON backups in Symcon with names and a comment.
 - The FP400 zone editor rejects malformed zone lists in full. Saving or removing a zone is confirmed only when all other device zones also match the expected state.
 - With Symcon Extension 6.14 for Zigbee2MQTT 2.x, scripts can read native FP400 zones directly from the sensor. The device instance matches the result to the corresponding read request. Confirm the extension update manually in the Bridge.
-- Single-channel Tuya TS0001 inching now displays `ENABLE` and `DISABLE` correctly. The module sends the enable setting and duration together and waits for missing input.
+- Single-channel inching (`inching_control_set`) now displays `ENABLE` and `DISABLE` correctly. The module sends the enable setting and duration together and waits for missing input.
 - Added German labels for inching, button actions, regulator mode, occupancy timeout and Efekta air freshener settings.
-- The new read-only SONOFF TRVZB variable `timer_mode_target_temp_valid` indicates whether the stored timer target is valid. A `null` report preserves the last numeric value. Automations should use it only while the status is true.
+- For numeric `timer_mode_target_temp`, the new read-only variable `timer_mode_target_temp_valid` indicates whether the stored timer target is valid. A `null` report preserves the last numeric value. Automations should use it only while the status is true.
 - Clearing all bindings of a device uses the target payload key expected by Zigbee2MQTT.
 - Discovery reads earlier status reports from the local MQTT 5 snapshot. An empty result clears stale matches. Older clients continue to work without configuration changes.
 - Discovery uses local message observation on newer MQTT5Klient versions and remains compatible with older clients. New or reassigned devices can reuse the last availability received by their Bridge when the gateway, base topic, device topic and IEEE address match. Existing installations require no reconfiguration.
@@ -114,21 +117,15 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 - **MQTT reconnects.** Late replies from a previous session no longer confirm pending Bridge, Extension or watchdog requests. Availability reports received during an outage no longer refill the Bridge cache. An interrupted RAW scan preserves the last topology and requires a manual restart.
 
-- **Device compatibility.** The Heiman S1-TL tile distinguishes alarm levels. Scripts can no longer write the protected measurements and alarms of the S1-TL, Heatzy Micro Duo and Third Reality 3RSP02028BZ. AVATTO TS0601_thermostat_14 now allows writes to `state` when the device definition permits them. **Caution:** `OFF` stops heating in any mode. For a previously read-only `state`, select **Refresh device information** on the device. Retired variables keep their IDs, values and custom actions. Retired module actions are disabled without redirecting commands.
+- The security tile distinguishes alarm levels and shows active alarms even when the contact is closed. Retired alarm and contact variables no longer provide status information.
 - **Voltage.** With an explicit unit, the module now handles `voltage` readings at or below 400 mV and above 400 V correctly. The switch tile and its history chart label channel readings in mV correctly. Existing archive values are unchanged.
-- **Device commands.** Scripts can no longer write to the separate Tongou `backlight_mode` diagnostic or the Moes `fault` report. The module also checks Moes calibration access, GET support for Atlantic `quiet_fan` and sensitivity levels for Philips SML002. Scripts can still use `very_high` and `max`.
-
 - **Light groups and scenes.** After a complete refresh with extension 6.16 (2.x) or 6.12 (1.x), unsupported lighting values no longer persist in the group cache. Existing variables are preserved. The group option `transition` accepts fractional seconds and rejects negative values before sending.
 
-- The Zemismart ZMS-206EU-3 tile now sends explicit global On and Off commands independently of the stored state. Switch tiles open correctly before a history metric is selected. Long channel lists and the history view scroll on small tiles. The smallest tile now shows the entire L1 button below the global controls when opened.
+- For a shared `state` with `ON`/`OFF` and individual channels, the switch tile provides separate global On and Off buttons. The tile opens correctly before a history metric is selected. Long channel lists and the history view scroll on small tiles.
 
-- Existing Yale ZYA-C4-MOD-S locks support one-time activation of typed actions after reviewing automations. The security tile warns about conflicting reports. Users can select the previous Sunricher child lock mapping when its direction is unknown.
-- Extensions 6.15 for Zigbee2MQTT 2.x and 6.11 for 1.x include available firmware information for SONOFF checks. Retired Moes schedules stay protected. Affected TS0601 and ZMS channels reject unreliable TOGGLE commands.
-- The IMOU security tile distinguishes unreported states, tampering and active contact sources. Confirmed ZD1-EN migrations keep the original alarm ID updated. Long warnings and the detail list remain readable on small tiles.
-- Device instances preserve known Boolean mappings and protect historical variables after device updates. For selected devices, retired write actions and conflicting multi-channel commands are blocked. Existing Yale lock actions and unresolved Sunricher mappings require review.
-- On the Yale ZYA-C4-MOD-S, retained actions no longer update `action` again. Two identical actions received in separate regular messages still trigger two updates.
+- If switch values are reversed, an existing variable keeps its previous Boolean mapping when known. Review unresolved mappings and previously blocked lock actions before enabling them.
 - Overlapping MQTT list reports no longer mix positional values. A device or topic change keeps the previous report invalid.
-- A failed `alarm_active` write on the amina S no longer signals a false all-clear. The module also recovers missed status updates when retry setup fails.
+- A failed `alarm_active` write no longer signals a false all-clear. The module also recovers missed status updates when retry setup fails.
 - Devices and groups reuse translations and metadata within a single call. State tiles display the final state of each MQTT report. Variable writes and individual button presses are preserved.
 - The configurator requests missing lists in the background. Classic discovery limits the time spent waiting for messages. The network map retains the current view during scan status updates.
 - Extensions 6.12 for Zigbee2MQTT 2.x and 6.10 for 1.x build device lists faster. The 2.x extension preserves group features for circular device objects.

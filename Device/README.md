@@ -360,18 +360,18 @@ Die Endpoint-Liste wird aus den von Zigbee2MQTT gelieferten Geräteinformationen
 
 ### 4.9 Variablenverwaltung
 
-**Tuya TS0001 – Impulssteuerung**
+**Einkanalige Impulssteuerung**
 
-Bei Varianten mit einkanaligem `inching_control_set` benötigt Zigbee2MQTT immer die Aktivierung und die Impulsdauer zusammen. Gib die Dauer in ganzen Sekunden von 1 bis 65535 ein. Du kannst mit jeder der beiden Einstellungen beginnen. Fehlt der andere Wert, merkt das Modul die erste Eingabe vor. Die Anzeige bleibt bis zum Versand unverändert. Eine Gerätemeldung zum selben Feld ersetzt die vorgemerkte Eingabe und löst selbst keinen Befehl aus.
+Bei Varianten mit einkanaligem `inching_control_set` benötigt Zigbee2MQTT immer die Aktivierung und die Impulsdauer zusammen. Gib ganze Sekunden innerhalb der gemeldeten Grenzen und Schrittweite ein. Du kannst mit jeder der beiden Einstellungen beginnen. Fehlt der andere Wert, merkt das Modul die erste Eingabe vor. Die Anzeige bleibt bis zum Versand unverändert. Eine Gerätemeldung zum selben Feld ersetzt die vorgemerkte Eingabe und löst selbst keinen Befehl aus.
 
-Sobald du den zweiten Wert eingibst, sendet das Modul beide Werte gemeinsam. Bei späteren Änderungen verwendet es den zuletzt gemeldeten oder erfolgreich gesendeten Partnerwert. Eine Dauer von 0 gilt als unbekannt.
+Sobald du den zweiten Wert eingibst, sendet das Modul beide Werte gemeinsam. Bei späteren Änderungen verwendet es den zuletzt gemeldeten oder erfolgreich gesendeten Partnerwert.
 
 **Geänderte Statusmeldungen ab Converter 26.143.0**
 
 - Beim **Moes AM43-0.45/40-ES-EB** zeigt die schreibgeschützte Variable `moving` die Fahrtrichtung (`UP`, `DOWN`) oder den Stillstand (`STOP`) an. Die Position bleibt separat verfügbar.
 - Beim **Tuya TS0601_thermostat_4** bleibt `system_mode` auf `heat`. Verwende für Automationen zum tatsächlichen Heizbetrieb `running_state` mit `heat` (heizt) und `idle` (heizt momentan nicht).
 
-**SONOFF TRVZB – Timer-Solltemperatur**
+**Timer-Solltemperatur**
 
 Sobald das Gerät mit dem numerischen Expose `timer_mode_target_temp` erstmals einen Timer-Sollwert oder `null` meldet, legt das Modul die schreibgeschützte Ja/Nein-Variable `timer_mode_target_temp_valid` an. Sie zeigt an, ob ein gültiger Sollwert vorliegt. Ob der Timer gerade läuft, lässt sich daraus allein nicht ableiten.
 
@@ -387,9 +387,9 @@ Die bisherige Temperaturvariable behält ihre ID und Bedienung. Ältere Converte
 
 **Dynamische Listen in Automationen**
 
-Unter **Erweiterte Geräteeinstellungen → Variablen** kannst du für jede unterstützte MQTT-Liste zwei schreibgeschützte Variablen einzeln anlegen. Die Auswahl verwendet die bereits vorliegenden Meldungen und löst keine Geräteabfrage aus. Bestehende Positionsvariablen behalten ihre IDs, Werte und bisherige Aktualisierungsreihenfolge.
+Bietet ein Gerät genau eine der unterstützten MQTT-Listen an, kannst du unter **Erweiterte Geräteeinstellungen → Variablen** den Meldungsstatus und die Anzahl einzeln als schreibgeschützte Variablen anlegen. Bei mehreren passenden Listen bleibt diese Zusatzauswertung deaktiviert. Die Auswahl verwendet die bereits vorliegenden Meldungen und löst keine Geräteabfrage aus. Bestehende Positionsvariablen behalten ihre IDs, Werte und bisherige Aktualisierungsreihenfolge.
 
-| Gerät und Liste | Meldungsstatus (String) | Anzahl (Integer) |
+| Liste (Beispielgerät) | Meldungsstatus (String) | Anzahl (Integer) |
 | --- | --- | --- |
 | Tuya – Fehler | `faults_report_status` | `faults_count` |
 | amina S – Alarme | `alarms_report_status` | `alarms_count` |
@@ -403,7 +403,7 @@ Unter **Erweiterte Geräteeinstellungen → Variablen** kannst du für jede unte
 
 | Wert im Skript | Bedeutung |
 | --- | --- |
-| `reported` | Die empfangene Liste ist vollständig und widerspruchsfrei. Die Anzahl gibt die gemeldeten Positionen an. |
+| `reported` | Die Liste entspricht dem Expose. Die Anzahl gibt die gemeldeten Positionen an. |
 | `incomplete` | Angaben fehlen. Bei einer auswertbaren Teilliste zählt die Anzahl nur die empfangenen Positionen. |
 | `conflicting` | Alarmstatus und Alarmliste widersprechen sich. |
 | `invalid` | Die Struktur oder ein Wert der Liste ist ungültig. |
@@ -411,7 +411,7 @@ Unter **Erweiterte Geräteeinstellungen → Variablen** kannst du für jede unte
 
 Beispiel für einen Tuya-Zähler. Werte `faults__1` nur aus, wenn `faults_report_status` den Wert `reported` hat und `faults_count` mindestens 2 beträgt. Bei `reported` und Anzahl 0 wurde eine leere Liste gemeldet. Die bisherigen Fehlerwerte bleiben gespeichert. Nach einer Umsortierung kann an derselben Position ein anderer Fehler stehen.
 
-Ohne auswertbare Länge bleibt die letzte Anzahl erhalten. Auch der Anfangswert 0 allein ist keine Entwarnung. Bei der amina S bleibt `alarm_active` maßgeblich, wenn die Alarmdetails fehlen. HALO+ setzt die Wetterwarnliste aus Teilmeldungen zusammen. Ihr Status bleibt deshalb auch bei einer leeren Teilliste `incomplete`. Der Meldungsstatus beschreibt die MQTT-Daten. Für die direkte Bestätigung nativer FP400-Zonen gilt weiterhin `native_zones_valid`.
+Ohne auswertbare Länge bleibt die letzte Anzahl erhalten. Auch der Anfangswert 0 allein ist keine Entwarnung. Wenn ein passendes binäres `alarm_active` vorliegt, prüft das Modul auch, ob Alarmzustand und Alarmliste zusammenpassen. `reported` bestätigt die empfangene Liste. Bei Teilmeldungen, etwa für `weather_alerts_interest`, kann sie nur einen Ausschnitt enthalten. Für die direkte Bestätigung nativer FP400-Zonen gilt weiterhin `native_zones_valid`.
 
 **Aqara FP400 – Radarziele.** Zigbee2MQTT veröffentlicht neue `targets` nur bei aktivierter [Geräteoption `tracking`](https://www.zigbee2mqtt.io/devices/FP400.html#options). Sie ist standardmäßig ausgeschaltet. Beim Anlegen der beiden Statusvariablen bleibt diese Einstellung unverändert. Bereits veröffentlichte Positionsdaten können nach dem Ausschalten im Cache verbleiben.
 
@@ -419,7 +419,7 @@ Bei `unknown` mit dem Anfangswert `0` liegt noch keine verlässliche Liste vor. 
 
 Das Modul verarbeitet überlappende Listenmeldungen je Gerät nacheinander. Bleibt die Verarbeitung länger als fünf Sekunden blockiert, verwirft das Modul die wartenden Listendaten und setzt den Status auf `unknown`. Unabhängige Messwerte derselben Meldung werden weiter verarbeitet. Wechselt das Gerät oder das MQTT-Topic, verliert die bisherige Meldung ihre Gültigkeit. Ein später gestartetes Skript kann bereits die Werte der nächsten Meldung lesen.
 
-Scheitert das Schreiben einer Listenposition oder von `alarm_active` bei der amina S, setzt das Modul den Meldungsstatus auf `unknown` und wartet auf eine neue Meldung. Die letzte Anzahl bleibt erhalten. Bei einem blockierten oder fehlgeschlagenen Schreibzugriff auf die optionalen Statusvariablen versucht das Modul die Aktualisierung nach zwei Sekunden lokal erneut. Dabei schreibt es die Positionswerte nicht erneut. Lässt sich der Timer nicht starten, prüft das Modul den Status beim nächsten Abgleich der Geräteeinstellungen. Solange Symcon den Status nicht schreiben kann, kann der vorherige Wert sichtbar bleiben.
+Scheitert das Schreiben einer Listenposition oder von `alarm_active`, setzt das Modul den Meldungsstatus auf `unknown` und wartet auf eine neue Meldung. Die letzte Anzahl bleibt erhalten. Bei einem blockierten oder fehlgeschlagenen Schreibzugriff auf die optionalen Statusvariablen versucht das Modul die Aktualisierung nach zwei Sekunden lokal erneut. Dabei schreibt es die Positionswerte nicht erneut. Lässt sich der Timer nicht starten, prüft das Modul den Status beim nächsten Abgleich der Geräteeinstellungen. Solange Symcon den Status nicht schreiben kann, kann der vorherige Wert sichtbar bleiben.
 
 **Aqara FP400 – Status der nativen Sensorzonen**
 
@@ -483,11 +483,11 @@ Die Wartung verwendet die bereits vorliegenden Daten und löst keine Sensorabfra
 - **Fehlendes Feld an dieser Listenposition** bedeutet, dass die Position noch belegt ist, aber eine frühere Eigenschaft fehlt oder als `null` gemeldet wurde.
 - **Unbestätigte Listenposition** bedeutet, dass die Bestätigung fehlt oder die MQTT-Meldung keine verlässliche Zuordnung zur bestätigten Liste erlaubt.
 
-Die Wartung schützt auch die Positionen **weiterer dynamischer Listen**, wenn Gerätemodell und Expose zur unterstützten Liste passen. Dazu gehören Tuya-Fehler (`faults`), Alarme der amina S (`alarms`), Radarziele von Aqara FP400 und Inovelli (`targets`, `mmwave_targets`), Aqara-Fütterungspläne (`schedule`), Hue-Farbverläufe (`gradient`) und HALO+-Wetterwarnungen (`weather_alerts_interest`).
+Die Wartung schützt auch die Positionen **weiterer dynamischer Listen**. Die Gerätebeschreibung muss eine der oben aufgeführten Listen eindeutig ausweisen. Entscheidend sind lesbare Elemente, passende Datentypen und die Felder der Liste. Für Werte und Listenlängen gelten die Grenzen des Exposes.
 
 Meldet ein Zähler beispielsweise nur noch einen Fehler, bleibt `faults__1` mit seinem letzten Wert erhalten. **Position zuletzt nicht gemeldet** bezieht sich auf die letzte Listenmeldung. Der Fehler kann nach einer Umsortierung an einer anderen Position stehen. Fehlt bei einem weiterhin gemeldeten Ziel nur die Zone, erscheint allein das betroffene Feld unter **Fehlendes Feld an dieser Listenposition**.
 
-Bei unvollständigen, widersprüchlichen oder ungültigen Meldungen zeigt die Wartung den jeweiligen Prüfgrund an. Ohne verlässliche Meldung bleibt die Zuordnung unbestätigt. Das gilt auch nach einem Neustart oder bei einer vom Broker gespeicherten Meldung. Bei der amina S gibt `alarm_active` Auskunft über den Alarmzustand, auch wenn alte Alarmdetails weiterhin angezeigt werden.
+Bei unvollständigen, widersprüchlichen oder ungültigen Meldungen zeigt die Wartung den jeweiligen Prüfgrund an. Ohne verlässliche Meldung bleibt die Zuordnung unbestätigt. Das gilt auch nach einem Neustart oder bei einer vom Broker gespeicherten Meldung. `alarm_active` gibt Auskunft über den Alarmzustand, auch wenn alte Alarmdetails weiterhin angezeigt werden.
 
 Die geschützten Variablen lassen sich in der Wartung auch über ältere Suchergebnisse nicht löschen. Ihre IDs, letzten Werte und benutzerdefinierten Einstellungen bleiben erhalten. Starte nach einer neuen Meldung oder einem Direktabruf den Suchlauf erneut, um die Einstufung zu aktualisieren.
 
@@ -527,44 +527,36 @@ Auch wenn ein Gerät denselben Wert erneut meldet, aktualisiert das Modul die zu
 
 ## 6. PHP-Funktionsreferenz
 
-**Kompatibilität nach Geräteupdates**
+### Nach einem Geräte- oder Converter-Update
 
-Bei den unterstützten Sunricher-Thermostaten, Moes BHT-002, Yale ZYA-C4-MOD-S, SONOFF S60ZBTPF/S60ZBTPG, TS0601-Mehrkanalschaltern, ZMS-206EU-3 und IMOU-Türkontakten prüft das Modul ausgewählte Eigenschaften zusätzlich. Aktualisieren Sie nach einem Converter- oder Firmwarewechsel die Geräteinformationen. Eine fehlgeschlagene oder unterbrochene Aktualisierung erteilt keine neue Schreibberechtigung. Wiederholen Sie den Abruf mit der richtigen Gerätezuordnung.
+Wählen Sie am Gerät **Geräteinformationen aktualisieren** und prüfen Sie die verwendeten Variablen und Skripte. Maßgeblich sind die von Zigbee2MQTT gemeldeten Eigenschaften (Exposes) mit ihren Endpunkten, Zugriffsrechten, Werten und Grenzen. Das Modul korrigiert diese Angaben weder nach Modell noch nach Firmwareversion. Die gerätespezifische Ausnahme ist der [Zoneneditor für den Aqara FP400](../FP400ZoneEditor/README.md).
 
-- Entfallene Variablen behalten ihre ID und ihren letzten Wert. Die Variablenauswahl kennzeichnet betroffene Einträge als „Historisch oder ungeprüft“. Ein alter Wert belegt keinen aktuellen Gerätezustand.
-- Bei „Schreibzugriff prüfen“ ist der typisierte Schreibweg möglicherweise gesperrt. Die bisherige Boolean-Richtung einer Sunricher-Kindersicherung bleibt bei belegter Zuordnung erhalten. Unklare Schaltzuordnungen und bestehende Yale-Schlossaktionen bleiben bis zur Klärung gesperrt. Prüfen Sie vorhandene Skripte vor jeder Umstellung.
-- Fehlerhafte Mehrkanalaufträge werden insgesamt abgelehnt. Senden Sie bei älteren TS0601-Schaltern die Kanäle einzeln und beim ZMS-206EU-3 den Gesamtschalter getrennt von Einzelkanälen. Das Modul teilt Befehle nicht automatisch auf.
-- Die Prüfung erfasst auch freie MQTT-Befehle für zugeordnete Geräte. Bei Anfragen mit Rückmeldung wird die Definition vor der Probe und beim Versand geprüft. Das Debugprotokoll nennt den Grund einer Sperre. Direkte Veröffentlichungen externer Skripte außerhalb des Moduls sind davon unabhängig.
+- **Schreibrechte.** Eine Zustandsmeldung erteilt kein Schreibrecht. Für eine bestehende Variable ohne bisherige Modulaktion nutzen Sie die Einzelaktualisierung. Entfällt nur das Schreibrecht, aktualisieren neue Meldungen den Wert weiter. Entfällt die Eigenschaft ganz, bleibt der letzte Wert gespeichert. In beiden Fällen deaktiviert das Modul die betroffene Standardaktion. IDs, Verweise und eigene Aktionen bleiben erhalten. Befehle werden bei einer Umbenennung nicht umgeleitet.
+- **Schaltwerte.** Prüfen Sie `value_on` und `value_off` im Expose. Tauscht der Converter die beiden Werte, erhält das Modul bei bekannter bisheriger Zuordnung die Bedeutung von `true` und `false` an derselben Variablen-ID. Skripte mit wörtlichen MQTT-Werten senden weiterhin genau diese Werte. Verwenden Sie `TOGGLE` nur, wenn der Kanal es anbietet.
+- **Schlösser und Kindersicherungen.** Prüfen Sie zuerst alle Skripte und Ereignisse. Wählen Sie bei ungeklärter **Zuordnung der Kindersicherung** im Instanzformular die bisherige Bedeutung von `true` (`LOCK` oder `UNLOCK`). Geben Sie alte **Schlossaktionen** erst nach Prüfung frei. Ein zuvor wirkungsloses `false` kann die Tür entriegeln. Die Bestätigung selbst sendet keinen Befehl. Ohne eindeutigen Schlossendpunkt bleibt die Bedienung gesperrt.
+- **Auswahlwerte.** Für `motion_sensitivity` sind `very_high` und `max` nur verfügbar, wenn Zigbee2MQTT sie anbietet. Das gilt auch für Skripte.
 
-**Umstellung bestehender Automationen**
+> [!WARNING]
+> **IMOU ZD1-EN und andere Kontakte.** Wechselt die Gerätebeschreibung von `alarm` zu `contact`, erzeugt das Modul aus dem Kontakt keinen Alarm mehr. Die alte Alarm-ID kann einen veralteten Wert anzeigen. Stellen Sie Ereignisse, Skripte und die Archivierung auf die neue Variable um. Prüfen Sie am Gerät, ob `contact = false` einen offenen Kontakt bedeutet.
 
-Sichern Sie vor dem Update die bisherige Belegung, Variablen-IDs und betroffenen Skripte. Prüfen Sie auch fest eingetragene IDs. Öffnen Sie nach dem Aktualisieren der Geräteinformationen das Instanzformular erneut. Die folgenden Entscheidungen sind an das Gerät und die Variable gebunden. Die Bestätigung sendet keinen Gerätebefehl und ändert keinen Messwert.
+**Beispiele für Automationen**
 
-- **Yale ZYA-C4-MOD-S.** Prüfen Sie vor der einmaligen Freigabe unter „Schlossaktionen“ sämtliche Skripte, Ereignisse und eigenen Aktionen. Ein bisher wirkungsloses `false` kann anschließend die Tür entriegeln. `true` verriegelt. Die Freigabe gilt für den typisierten Weg über `state`. Explizite gültige MQTT-Aufträge bleiben davon unabhängig. Der Schlosscluster muss am Endpunkt 1 bestätigt sein. Endpunkt 196 und alte `state_1`- oder `lock_state_1`-Variablen werden nicht zum Schalten verwendet. Die Sicherheitskachel zeigt „Verriegelt gemeldet“ nur bei `LOCK` und `locked` in derselben regulären Meldung. Alarm und Sabotage haben Vorrang. Ein einzelnes `UNLOCK` belegt keine vollständige Entriegelung. Die Kachel ist eine Anzeige ohne Schaltfunktion.
-- **Sunricher SR-ZG9092A und SR-ZG9095B.** Ist die frühere Bedeutung unbekannt, wählen Sie unter „Zuordnung der Kindersicherung“ einmalig die bisherige Richtung. Bei `true = UNLOCK` ist die Kindersicherung mit `false` aktiv, bei `true = LOCK` mit `true`. Bis zur Klärung bleibt der Altwert stehen. Eindeutige MQTT-Tokens bleiben wörtlich erhalten.
-- **Moes BHT-002.** Bei der Bodenfühlervariante ist `floor_temperature` ein eigener Messwert. `AL` regelt nach Boden, `IN` und `OU` nach Luft. Entfallene `program`-Zeitplanfelder und `max_temperature_limit` bleiben historisch. Das Preset `program` und weiterhin angebotene Sensoraktionen bleiben nutzbar.
-- **SONOFF S60ZBTPF und S60ZBTPG.** Die Extension 6.18 für Zigbee2MQTT 2.x und 6.12 für 1.x übermittelt die Firmware, sofern vorhanden. Ab 2.1.4 ist die Kindersicherung bei passendem Expose verfügbar. Ohne Versionsangabe zählt die aktuelle Gerätebeschreibung. Bei einem Widerspruch bleibt nur die betroffene Schreibaktion gesperrt.
-- **TS0601 und ZMS-206EU-3.** Verwenden Sie für die betroffenen Kanäle `ON` oder `OFF`. Ein generisch angebotenes `TOGGLE` ist bei diesen Convertern nicht verlässlich. Melden sich zusätzliche Schlüssel wie `state_l2_l1`, bleiben bereits angelegte Diagnosevariablen getrennt von den regulären Kanälen. Bei `TS0601_switch`, `TS0601_switch_2_gang` und `TS0601_switch_3_gang` pro Befehl nur einen Kanal verwenden.
-- **Zemismart ZMS-206EU-3.** Die Schalterkachel bietet unter „Gesamt“ getrennte Tasten zum Ein- und Ausschalten. Sie sendet den gewählten Befehl für `state` (Datenpunkt 13) auch dann, wenn der gespeicherte Wert bereits gleich ist. Bei einer eigenen Aktion oder fehlender Schreibberechtigung sind beide Tasten gesperrt. Die Einzelkanäle lassen sich weiterhin umschalten. Für „alle ein“ oder „mindestens einer ein“ werten Sie `state_l1`, `state_l2` und `state_l3` in Ihrer Automation aus. Die Variable `state` bleibt unabhängig und kann einen alten oder zwischengespeicherten Wert enthalten. Kanalmeldungen allein aktualisieren sie nicht. Bei ausgewähltem Gesamtschalter und allen drei Kanälen sehen Sie in der Kachel mit 192 × 192 Pixeln zunächst die Gesamttasten und L1. Scrollen Sie für L2 und L3 nach unten.
-- **IMOU ZD1-EN und ZD2-EN.** Erst eine bestätigte Umstellung von `alarm` auf `contact` führt beim bisherigen ZD1-EN die ursprüngliche Alarm-ID weiter. Bei geöffnetem Kontakt gilt `contact = false` und anschließend `alarm = true`. Neue Kontaktinstanzen erhalten keine zusätzliche Alarmvariable. Bei Rückkehr zur alten Definition ist `contact` historisch. Prüfen Sie Ereignisse an dieser ID.
-- **Heiman S1-TL.** Die Sicherheitskachel unterscheidet Voralarm, Alarm und kritischen Alarm. Eine unbekannte Alarmstufe erscheint als Warnung. Auch bei normalem `alarm_state` bleibt ein aktives `smoke` sichtbar. Werten Sie in Automationen beide Variablen aus.
-- **Heatzy Micro Duo.** `last_alarm` speichert die zuletzt gemeldete Überlast oder Überhitzung. Eine niedrigere Temperatur setzt diesen Eintrag nicht zurück. Relaistemperatur und Schutzschwellen sind schreibgeschützt. Das Relais bleibt separat schaltbar.
-- **Third Reality 3RSP02028BZ.** Aktualisieren Sie nach dem Converter-Update die Geräteinformationen. Bei vorhandenem GET-Recht fragt das Modul Netzfrequenz, Leistung, Leistungsfaktor, Energie, Strom und Spannung ab. Die neue Definition schließt `reset_total_energy` von der Abfrage aus.
-- **Oz Smart Things MG-AU01–06ZLPV01-NoMeter.** Verwenden Sie die angebotenen Einzelkanäle `state_l1` bis `state_l6`. LED-Einstellungen wie `l1_on_color` und `l1_off_brightness` betreffen die Anzeige des jeweiligen Kanals.
+- **Schalterkachel.** Bei einem gemeinsamen `state` mit `ON`/`OFF` und getrennten Kanälen wie `state_l1` und `state_l2` stehen unter „Gesamt“ eigene Tasten für Ein und Aus bereit. Werten Sie für den tatsächlichen Zustand der einzelnen Kanäle deren Meldungen aus.
+- **Sicherheitskachel.** Prüfen Sie `alarm_state` und `smoke` getrennt. Auch bei normaler Alarmstufe kann `smoke` aktiv sein. Eine fehlende Meldung ist keine Entwarnung.
 - **Aqara KD-R01D und Lutron Z3-1BRL.** Verwenden Sie ein Ereignis „Bei Aktualisierung“, um direkt aufeinanderfolgende identische `action`-Meldungen auszuwerten. Die Gestenerkennung übernimmt der Converter. Die Lutron-Option `onoff_read_response` steuert die Antwort des Koordinators an die Fernbedienung.
 - **EnOcean Green Power.** Verwenden Sie für jede empfangene Betätigung ein Ereignis „Bei Aktualisierung“ auf `action`. Zwei Tastendrücke können denselben Wert liefern. „Bei Änderung“ reagiert nur auf einen Wertwechsel. Der Converter kann Kopien eines Funktelegramms vor dem MQTT-Versand verwerfen. Erreichen zwei identische Meldungen Symcon, verarbeitet das Modul beide.
 - **IKEA E1525/E1745.** Wenn der Converter `action=motion` unterstützt, wählen Sie für jeden Bewegungsimpuls die Aktualisierung von `action` und prüfen den Wert `motion`. Für den Wechsel zwischen belegt und frei verwenden Sie die Änderung von `occupancy`. Eine Meldung kann beide Variablen aktualisieren. Lösen Sie dieselbe Schaltung nur über eine davon aus. Steht `action` zuerst in der Nachricht, kann `occupancy` beim Auswerten noch den vorherigen Wert haben. Eine Freimeldung setzt die letzte Aktion nicht zurück.
 - **Aqara E1 und FP300.** Ein fehlender Wert für `occupancy` beim E1 ist keine Freimeldung. Prüfen Sie auch den Zeitpunkt der letzten Aktualisierung. Beim FP300 können `pir_detection` und `presence` voneinander abweichen. Werten Sie beide Signale entsprechend dem Zweck der Automation getrennt aus.
 - **Moes ZM9LT1.** Mit passendem Converter gibt `countdown` die Zeit in Sekunden an. Werten Sie für die Schalterstellung `state` aus. Ein Countdown von null allein sagt nichts über das Relais aus.
-- **AVATTO TS0601_thermostat_14.** Wenn Zigbee2MQTT `state` als schreibbar meldet, können Sie das Ventil über diese Variable schalten. **Achtung:** `OFF` stoppt das Heizen unabhängig vom Heizmodus. `ON` setzt den vorherigen Modus fort. Den Heizmodus wählen Sie weiterhin über `system_mode`. War `state` bisher schreibgeschützt, wählen Sie am Gerät **Geräteinformationen aktualisieren**. Die Sammelaktualisierung vergibt für eine bestehende Variable keine erstmalige Modulaktion.
+- **AVATTO TS0601_thermostat_14.** Wenn Zigbee2MQTT `state` als schreibbar meldet, können Sie das Ventil über diese Variable schalten. **Achtung!** `OFF` stoppt das Heizen unabhängig vom Heizmodus. `ON` setzt den vorherigen Modus fort. Den Heizmodus wählen Sie weiterhin über `system_mode`. War `state` bisher schreibgeschützt, wählen Sie am Gerät **Geräteinformationen aktualisieren**. Die Sammelaktualisierung vergibt für eine bestehende Variable keine erstmalige Modulaktion.
   Entfallen `boost_heating` oder `scale_protection`, bleiben IDs, letzte Werte und eigene Aktionen erhalten. Das Modul deaktiviert die entfallenen Modulaktionen und leitet keine Befehle auf `state` um. Prüfen Sie Skripte und Ereignisse, die diese Variablen verwenden.
 - **Tuya TO-Q-SA1.** Prüfen Sie die Aktualisierungszeiten von Spannung, Strom und Leistung einzeln. Ein neuer Energiezählerstand belegt keine aktuellen Messwerte dieser drei Größen. MQTT kann gespeicherte Werte erneut übertragen.
 - **Spannungswerte.** Für `voltage` verwendet das Modul die Einheit der aktuellen Gerätebeschreibung. Aus 400 mV werden 0,4 V, 415 V bleiben 415 V. Fehlt eine eindeutige Angabe in mV oder V, gilt wie bisher ein Rohwert über 400 als Millivolt. `battery_voltage` und Kanalwerte wie `voltage_1` behalten ihre jeweilige Einheit. Nach einem Converter-Wechsel aktualisieren Sie die Geräteinformationen. Erst die nächste Meldung aktualisiert den Messwert. Die Variablen-ID, eigene Darstellungen und bisherige Archivwerte bleiben erhalten. Prüfen Sie eigene Umrechnungen in Skripten und Grenzwerte in Automationen.
-- **Skriptbefehle nach einem Converter-Wechsel.** Aktualisieren Sie die Geräteinformationen. Eine normale oder gespeicherte MQTT-Meldung erteilt keine neue Schreibberechtigung für die geschützten Eigenschaften. Enthält ein Auftrag einen unzulässigen Wert, entfällt der gesamte Versand. Bei Ablehnung vor der Probe liefern `RequestSet` und `RequestGet` den Status `invalid`. `SendSetCommand`, `Command` und `CommandExt` liefern bei dieser Sperre `false`. Das bisherige `true` der `WriteValue*`-Funktionen bestätigt nur den Aufruf der Aktionsverarbeitung. Eigene Aktionen bleiben zugeordnet. Prüfen Sie deren Skripte, insbesondere bei direktem Versand außerhalb des Moduls.
-- **Tongou und Philips.** Sobald der Tongou `TS011F_with_threshold` (`_TZ3000_cayepv1a`) einen eigenen Diagnosewert `backlight_mode` meldet, können Sie ihn abfragen. Ändern Sie die LED über `indicator_mode`. Entfällt die Diagnose später, bleibt der alte Schreibweg gesperrt. Beim Philips SML002 folgt das Menü der gemeldeten Auswahl. Skripte können auch bei der bisherigen Dreierauswahl `very_high` und `max` an `motion_sensitivity` senden. Die tatsächliche Unterstützung hängt vom Gerät ab.
-- **Atlantic, SONOFF und Moes.** Beim Atlantic GW003-AS-IN-TE-FC können Sie `quiet_fan` abfragen, sobald die Gerätebeschreibung GET erlaubt. Der SONOFF MINI-ZBDIM übernimmt null Sekunden für `delayed_power_on_time`, wenn das Minimum null ist. Beim Moes GM25TEQ-TYZ-2/25 ist `fault` eine reine Meldung. Das Modul löst beim Empfang oder Aktualisieren der Geräteinformationen keine Kalibrierung aus. Ein expliziter Schreibauftrag für `calibration` setzt eine passende schreibbare Definition voraus.
+### Skriptbefehle und Rückmeldungen
 
-Bei Yale wird zuerst `lock_state`, dann `state` und zuletzt `action` aktualisiert. Bei IMOU kommt der Kontakt vor dem abgeleiteten Alarm. Getrennte gleiche Meldungen bleiben Aktualisierungen. Mit Retain zugestellte Aktionen und abgeleitete Alarme werden nicht erneut ausgelöst. Die Reihenfolge ist keine atomare Zusicherung für parallele Skripte. Der MQTT-Cache kann auch reguläre Meldungen ergänzen. Nutzen Sie diese Werte allein niemals als Freigabe für eine sicherheitskritische Aktion. Bei einem Converter-Rückwechsel erneut Geräteinformationen laden. Vor einem Modul-Downgrade betroffene Automationen sichern und erst nach Prüfung der älteren Schutzregeln wieder aktivieren.
+Für bekannte Eigenschaften prüft das Modul die benötigten GET- oder SET-Rechte. Ein unzulässiger Wert verhindert den gesamten Versand. Bei Ablehnung vor der Probe liefern `RequestSet` und `RequestGet` den Status `invalid`. `SendSetCommand`, `Command` und `CommandExt` liefern bei dieser Sperre `false`. Ein `true` von `WriteValue*` bestätigt nur den Aufruf der Aktionsverarbeitung.
+
+Freie MQTT-Befehle für unbekannte Schlüssel ohne Bezug zu einer bekannten Variablen bleiben möglich. Gesperrte oder entfallene Eigenschaften und nicht angebotene Schaltkanäle bleiben geschützt. Prüfen Sie solche Befehle und eigene Aktionen gesondert. Der MQTT-Cache kann reguläre Meldungen um ältere Werte ergänzen. Nutzen Sie diese Werte allein niemals als Freigabe für eine sicherheitskritische Aktion.
 
 `InstanzId` ist die Geräteinstanz. `RequestAction` erhält dagegen die ID der Variablen und führt deren hinterlegte Aktion aus.
 
@@ -753,7 +745,7 @@ Bei der [Wiederherstellung](../FP400ZoneEditor/README.md#ausgewählte-gerätezon
    mixed Z2M_ReadValue(int $InstanzId, string $Property);
    ```
 
-   Die Funktion sendet die angegebene Eigenschaft mit einer leeren Zeichenfolge an `/get`. Für Eigenschaften mit Kompatibilitätsprüfung muss das Expose den Lesezugriff erlauben. Die Filterliste wird dabei nicht ausgewertet.
+   Die Funktion sendet die angegebene Eigenschaft mit einer leeren Zeichenfolge an `/get`. Für bekannte Eigenschaften muss das Expose GET erlauben. Die Filterliste wird dabei nicht ausgewertet.
 
    **Beispiel:**
 

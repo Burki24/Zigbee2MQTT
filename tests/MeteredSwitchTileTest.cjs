@@ -76,6 +76,20 @@ test("explicit global commands never use a cached value, even with no individual
     ]);
 });
 
+test("a named endpoint keeps its own toggle when the global command disappears", () => {
+    const channel = { label: "Relay", value: false };
+    const { get, actions, update } = tile({ state, state_relay: channel });
+    get("switchList").children[1].children[0].click();
+    update({ type: "meteredSwitch", switches: { state_relay: channel } });
+    assert.equal(get(".power-wrap").classList.contains("hidden"), false);
+    assert.deepEqual(get("switchList").children, []);
+    get("powerButton").click();
+    assert.deepEqual(actions, [
+        ["MeteredSwitchTile.Toggle", '{"ident":"state_relay"}'],
+        ["MeteredSwitchTile.Toggle", '{"ident":"state_relay"}']
+    ]);
+});
+
 test("incoming reports preserve the current channel list position", () => {
     const switches = { state, state_l1: { value: false }, state_l2: { value: true } };
     const { get, update, actions } = tile(switches);

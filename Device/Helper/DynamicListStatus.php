@@ -87,10 +87,10 @@ trait DynamicListStatus
     protected function CompleteDynamicListReport(array $report, array $failures): void
     {
         if ($failures !== []) {
-            $path = $this->DynamicListContext()[0]->path ?? null;
+            $definition = $this->DynamicListContext()[0] ?? null;
             foreach ($failures as $ident) {
-                if (($path !== null && str_starts_with($ident, $path . '__'))
-                    || ($path === 'alarms' && $ident === 'alarm_active')) {
+                if ($definition !== null && (str_starts_with($ident, $definition->path . '__')
+                    || ($definition->alarmValues !== [] && $ident === 'alarm_active'))) {
                     $this->RejectDynamicListReport($report);
                     return;
                 }

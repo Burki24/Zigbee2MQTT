@@ -4,6 +4,8 @@
 
 **18.6a bis 18.6d sind abgeschlossen.** Der [Prüfnachweis](VERIFICATION.md#186--geräteaktualisierungen-und-automationen) beschreibt die allgemeinen Schutzregeln und die Grenzen der Bestandsprüfung. Als Nächstes folgt die Gesamtprüfung 18.7. Die endgültige Versionsabnahme setzt die nächste stabile Version voraus. Die Praxisprüfung der FP400-Sicherungen ist davon unabhängig.
 
+**Leitlinie für die weitere Abnahme.** Hersteller, Modell und Firmware begründen keine eigenen Zugriffsregeln. Neue Fälle mit unterschiedlichen Gerätekennungen und identischen Exposes gegentesten. Bei einem geänderten Expose die betroffene Eigenschaft, Zustandsmeldungen, Verweise und [bestehende Automationen](../tests/DeviceCompatibility.md) prüfen. Converterfehler in Zigbee2MQTT klären. Der Zoneneditor des Aqara FP400 bleibt die einzige gerätespezifische Erweiterung. Die folgenden Rückblicke dokumentieren den jeweiligen damaligen Prüfstand.
+
 ## Nächste Schritte
 
 | Schritt | Auftrag | Wann ist der Schritt erledigt? |

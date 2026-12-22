@@ -11,8 +11,7 @@ require_once __DIR__ . '/Helper/FP400ZoneStatus.php';
 require_once __DIR__ . '/Helper/FP400SoftwareZones.php';
 require_once __DIR__ . '/Helper/DeviceTransactions.php';
 require_once __DIR__ . '/Helper/DeviceCompatibilityState.php';
-require_once __DIR__ . '/Helper/ImouCompatibility.php';
-require_once __DIR__ . '/Helper/YaleCompatibility.php';
+require_once __DIR__ . '/Helper/SecurityState.php';
 require_once __DIR__ . '/Helper/CompatibilityDecisions.php';
 
 /**
@@ -28,8 +27,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
     use \Zigbee2MQTT\FP400SoftwareZones;
     use \Zigbee2MQTT\DeviceTransactions;
     use \Zigbee2MQTT\DeviceCompatibilityState;
-    use \Zigbee2MQTT\ImouCompatibility;
-    use \Zigbee2MQTT\YaleCompatibility;
+    use \Zigbee2MQTT\SecurityState;
     use \Zigbee2MQTT\CompatibilityDecisions;
 
     private const DEVICE_ROUTING_TABLE = 'DeviceRoutingTable';
@@ -185,9 +183,9 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
     public function RequestAction(string $ident, mixed $value): void
     {
         switch ($ident) {
-            case 'ConfirmYaleActions':
-            case 'ConfirmSunricherRegular':
-            case 'ConfirmSunricherInverted':
+            case 'ConfirmLockActions':
+            case 'ConfirmChildLockRegular':
+            case 'ConfirmChildLockInverted':
                 $this->ConfirmCompatibilityDecision($ident, $value);
                 return;
 
@@ -491,9 +489,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
 
         $currentIEEE = $this->ReadPropertyString('IEEE');
         $detectedIEEE = trim((string) $Result['ieeeAddr']);
-        if ($currentIEEE !== '' && strcasecmp(trim($currentIEEE), $detectedIEEE) !== 0
-            && ($this->ReadAttributeString(self::COMPATIBILITY_ATTRIBUTE) !== ''
-                || \Zigbee2MQTT\DeviceCompatibility::Supports((string) ($Result['model'] ?? '')))) {
+        if ($currentIEEE !== '' && strcasecmp(trim($currentIEEE), $detectedIEEE) !== 0) {
             $this->SendDebug(__FUNCTION__, 'Device address mismatch', 0);
             return false;
         }

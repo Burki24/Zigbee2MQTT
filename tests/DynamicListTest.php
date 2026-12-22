@@ -188,7 +188,7 @@ class DynamicListTest extends TestCase
     public function testStatusSelectionUsesOnlyObservedReportsAndInvalidatesAfterBufferLoss(): void
     {
         $this->configure('SPM01', self::FAULTS);
-        $this->report(['faults' => ['negative_power']]);
+        $this->report(['faults' => ['overload']]);
         $this->selectStatus('faults');
         $status = $this->variable('faults_report_status');
         $count = $this->variable('faults_count');
@@ -261,17 +261,18 @@ class DynamicListTest extends TestCase
         $this->assertSame(0, GetValue($this->variable('schedule_count')));
     }
 
-    public function testOptionalGradientAndWeatherStatusesDistinguishPartialAndInvalidLists(): void
+    public function testOptionalGradientAndWeatherStatusesDistinguishReportedAndInvalidLists(): void
     {
-        $this->configure('929004440102', [
-            'name'      => 'gradient', 'property' => 'gradient', 'type' => 'list', 'access' => 7,
-            'item_type' => ['type' => 'text', 'name' => 'hex', 'access' => 7]
+        $this->configure('Neutral', [
+            'name'       => 'gradient', 'property' => 'gradient', 'type' => 'list', 'access' => 7,
+            'length_min' => 2, 'length_max' => 3,
+            'item_type'  => ['type' => 'text', 'name' => 'hex', 'access' => 7]
         ]);
         $this->selectStatus('gradient');
         $this->report(['gradient' => ['#012345', '#012345']]);
         $this->assertSame('reported', GetValue($this->variable('gradient_report_status')));
         $this->assertSame(2, GetValue($this->variable('gradient_count')));
-        $this->report(['gradient' => []]);
+        $this->report(['gradient' => ['#012345']]);
         $this->assertSame('invalid', GetValue($this->variable('gradient_report_status')));
         $this->assertSame(2, GetValue($this->variable('gradient_count')));
         $this->configure('HALO+', [
@@ -280,7 +281,7 @@ class DynamicListTest extends TestCase
         ]);
         $this->selectStatus('weather_alerts_interest');
         $this->report(['weather_alerts_interest' => ['TOR']]);
-        $this->assertSame('incomplete', GetValue($this->variable('weather_alerts_interest_report_status')));
+        $this->assertSame('reported', GetValue($this->variable('weather_alerts_interest_report_status')));
         $this->assertSame(1, GetValue($this->variable('weather_alerts_interest_count')));
         $this->report(['current_weather_alert' => 'TOR']);
         $this->assertNotContains('weather_alerts_interest_report_status', $this->device->writes);
@@ -289,8 +290,8 @@ class DynamicListTest extends TestCase
     public function testOptionalStatusRespectsSelectionAndNeverClaimsForeignVariables(): void
     {
         $this->configure('UnrelatedModel', self::FAULTS);
-        $this->assertArrayNotHasKey('faults_count', $this->selection());
-        $this->assertArrayNotHasKey('faults_report_status', $this->selection());
+        $this->assertArrayHasKey('faults_count', $this->selection());
+        $this->assertArrayHasKey('faults_report_status', $this->selection());
         $this->configure('TS0601_din_1', self::FAULTS, ['type' => 'numeric', 'property' => 'faults_count', 'name' => 'faults_count', 'access' => 1]);
         $this->report(['faults_count' => 12]);
         $this->assertSame(12, GetValue($this->variable('faults_count')));
@@ -864,8 +865,9 @@ class DynamicListTest extends TestCase
     public function testHueGradientPreservesOrderDuplicatesAndRepeatedUpdates(): void
     {
         $this->configure('929004440102', [
-            'name'      => 'gradient', 'property' => 'gradient', 'type' => 'list', 'access' => 7,
-            'item_type' => ['type' => 'text', 'name' => 'hex', 'access' => 7]
+            'name'       => 'gradient', 'property' => 'gradient', 'type' => 'list', 'access' => 7,
+            'length_min' => 1, 'length_max' => 9,
+            'item_type'  => ['type' => 'text', 'name' => 'hex', 'access' => 7]
         ]);
         $this->report(['gradient' => ['#FF0000', '#00FF00', '#00FF00']]);
         $tail = $this->variable('gradient__2');
@@ -903,21 +905,20 @@ class DynamicListTest extends TestCase
     public function testIncompleteReportsNeverResetFaultVariables(array $payload, bool $retained): void
     {
         $this->configure('SPM01', self::FAULTS);
-        // Diese Modellvariante meldet für das Bit "magnetism" den Wert "negative_power".
-        $this->report(['faults' => ['negative_power']]);
+        $this->report(['faults' => ['overload']]);
         $this->assertSame('reported', $this->device->listState('faults')['status']);
         $slot = $this->variable('faults__0');
         $this->report($payload, $retained);
         $state = $this->device->listState('faults');
         $this->assertFalse($state['valid']);
         if (!array_key_exists('faults', $payload)) {
-            $this->assertSame(['negative_power'], $state['ids']);
+            $this->assertSame(['overload'], $state['ids']);
         } else {
             $this->assertSame($retained ? 'unknown' : 'invalid', $state['status']);
             $this->assertNull($state['count']);
         }
         $this->assertSame($slot, $this->variable('faults__0'));
-        $this->assertSame('negative_power', GetValue($slot));
+        $this->assertSame('overload', GetValue($slot));
         $this->assertNotContains('faults__0', $this->device->writes);
         $this->assertNotContains('faults', $this->device->writes);
         $this->assertSame(0, IPS_GetVariable($this->variable('faults'))['VariableUpdated']);
@@ -956,8 +957,8 @@ class DynamicListTest extends TestCase
         $this->assertSame(['weather_alerts_interest__0'], $this->device->writes);
         $this->assertSame('TOR', GetValue($slot));
         $this->assertSame('SVR', $this->inputs()['LastPayload']['current_weather_alert']);
-        $this->assertSame('incomplete', $this->device->listState('weather_alerts_interest')['status']);
-        $this->assertSame(['weather_alerts_interest__0' => 'incomplete', 'weather_alerts_interest__1' => 'incomplete'], $this->reviewStatuses());
+        $this->assertSame('reported', $this->device->listState('weather_alerts_interest')['status']);
+        $this->assertSame(['weather_alerts_interest__1' => 'not_reported'], $this->reviewStatuses());
     }
 
     public function testSberObjectWithListExposeKeepsNamedFields(): void
@@ -993,7 +994,7 @@ class DynamicListTest extends TestCase
 
     public function testUnrelatedListWithSameNameRetainsNormalMaintenanceRules(): void
     {
-        $this->configure('UnrelatedModel', self::FAULTS);
+        $this->configure('UnrelatedModel', array_replace(self::FAULTS, ['item_type' => ['type' => 'text', 'access' => 1]]));
         $this->report(['faults' => ['surge', 'overload']]);
         $id = $this->variable('faults__1');
         $this->report(['faults' => ['surge']]);
@@ -1104,6 +1105,63 @@ class DynamicListTest extends TestCase
         }
     }
 
+    public function testOnlyExposedAlarmIndicatorsAffectTheReport(): void
+    {
+        $alarms = array_replace(self::FAULTS, ['name' => 'alarms', 'property' => 'alarms']);
+        $this->configure('Neutral', $alarms);
+        $this->report(['alarms' => ['surge']]);
+        $this->assertSame('reported', $this->device->listState('alarms')['status']);
+        $this->report(['alarm_active' => false]);
+        $this->assertSame('reported', $this->device->listState('alarms')['status']);
+
+        $this->configure('Neutral', $alarms, [
+            'name'     => 'alarm_active', 'property' => 'alarm_active', 'type' => 'binary', 'access' => 1,
+            'value_on' => 'ON', 'value_off' => 'OFF'
+        ]);
+        $this->report(['alarms' => ['surge'], 'alarm_active' => 'ON']);
+        $this->assertSame('reported', $this->device->listState('alarms')['status']);
+        $this->report(['alarms' => ['surge'], 'alarm_active' => 'OFF']);
+        $this->assertSame('conflicting', $this->device->listState('alarms')['status']);
+    }
+
+    public function testFaultCodesFollowTheExposeAcrossModels(): void
+    {
+        foreach (['SPM01', 'Neutral'] as $model) {
+            $faults = self::FAULTS;
+            $this->configure($model, $faults);
+            $this->report(['faults' => ['negative_power']]);
+            $this->assertSame('invalid', $this->device->listState('faults')['status']);
+            $this->assertSame('negative_power', GetValue($this->variable('faults__0')));
+            $faults['access'] = 5;
+            $faults['item_type']['values'][] = 'negative_power';
+            $this->configure($model, $faults);
+            $this->report(['faults' => ['negative_power']]);
+            $this->assertSame('reported', $this->device->listState('faults')['status']);
+        }
+    }
+
+    public function testScheduleUsesExposedValuesAndLimitsOnlyForMatchingFields(): void
+    {
+        $this->configureComposite('ZNCWWSQ01LM', 'schedule', ['days', 'hour', 'minute', 'temperature']);
+        $this->assertNull($this->device->listState('schedule'));
+        $this->configure('Neutral', [
+            'name'      => 'schedule', 'property' => 'schedule', 'type' => 'list', 'access' => 1, 'length_max' => 1,
+            'item_type' => ['type' => 'composite', 'access' => 1, 'features' => [
+                ['name' => 'days', 'property' => 'days', 'type' => 'enum', 'access' => 1, 'values' => ['daily']],
+                ['name' => 'hour', 'property' => 'hour', 'type' => 'numeric', 'access' => 1],
+                ['name' => 'minute', 'property' => 'minute', 'type' => 'numeric', 'access' => 1],
+                ['name' => 'size', 'property' => 'size', 'type' => 'numeric', 'access' => 1, 'value_min' => 1, 'value_max' => 3]
+            ]]
+        ]);
+        $entry = ['days' => 'daily', 'hour' => 12, 'minute' => 30, 'size' => 1.5];
+        $this->report(['schedule' => [$entry]]);
+        $this->assertSame('reported', $this->device->listState('schedule')['status']);
+        foreach ([[$entry, $entry], [['days' => 'mon'] + $entry], [['size' => 0] + $entry], [['size' => 4] + $entry]] as $invalid) {
+            $this->report(['schedule' => $invalid]);
+            $this->assertSame('invalid', $this->device->listState('schedule')['status']);
+        }
+    }
+
     public function testUnsupportedAndAmbiguousExposesAreIgnored(): void
     {
         foreach ([
@@ -1111,6 +1169,7 @@ class DynamicListTest extends TestCase
             [array_replace(self::FAULTS, ['type' => 'text'])],
             [array_replace(self::FAULTS, ['item_type' => ['type' => 'numeric']])],
             [self::FAULTS, self::FAULTS],
+            [self::FAULTS, array_replace(self::FAULTS, ['property' => 'alarms', 'name' => 'alarms'])],
             []
         ] as $exposes) {
             $this->configure('TS0601_din_1', ...$exposes);
@@ -1309,6 +1368,9 @@ class DynamicListTest extends TestCase
         $this->assertSame([], array_column($scan['clearCandidates'], 'ident'));
         $this->assertSame(['unknown', 'unknown'], array_column($scan['reviewCandidates'], 'listStatus'));
         $this->configure('UnrelatedModel', self::FAULTS);
+        $scan = StaleVariableCleanupHelper::ScanInstance($this->id);
+        $this->assertSame([], $scan['clearCandidates']);
+        $this->configure('UnrelatedModel', array_replace(self::FAULTS, ['item_type' => ['type' => 'text', 'access' => 1]]));
         $scan = StaleVariableCleanupHelper::ScanInstance($this->id);
         $this->assertSame(['faults__1'], array_column($scan['clearCandidates'], 'ident'));
     }

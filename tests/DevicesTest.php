@@ -833,6 +833,20 @@ class DevicesTest extends DumpInclude
         $this->assertSame([], $device->missingTranslations);
     }
 
+    public function testInchingUsesTheExposedDurationRangeAndStep(): void
+    {
+        $device = $this->createInchingDevice(0, 70000, 5);
+        $device->RequestAction('inching_control_set__inching_control_1', true);
+        foreach ([-5, 6, 70005] as $duration) {
+            $device->RequestAction('inching_control_set__inching_time_1', $duration);
+            $this->assertSame([], $device->sentPayload);
+        }
+        foreach ([0, 70000] as $duration) {
+            $device->RequestAction('inching_control_set__inching_time_1', $duration);
+            $this->assertSame($duration, $device->sentPayload['inching_control_set']['inching_time_1']);
+        }
+    }
+
     public function testTuyaInchingWaitsForBothInputsAndRejectsInvalidDurations(): void
     {
         $control = 'inching_control_set__inching_control_1';
@@ -2228,7 +2242,7 @@ class DevicesTest extends DumpInclude
         $this->assertSame([], self::getExportDebugData($iid)['missingTranslations']);
     }
 
-    public function testTRVZBValidityRespectsTheDeviceAndNativeExposes(): void
+    public function testTimerValidityIsModelIndependentAndRespectsNativeExposes(): void
     {
         [$iid, $debug] = $this->createTestInstance('TRVZB.json');
         $device = IPS\InstanceManager::getInstanceInterface($iid);
@@ -2238,7 +2252,7 @@ class DevicesTest extends DumpInclude
         $feature = ['property' => $target, 'type' => 'numeric', 'unit' => '°C', 'access' => 7];
         $this->writeStubAttributeString($iid, 'Model', 'Other');
         $device->ReceiveData(self::buildMqttRequest($topic, ['exposes' => [$feature], $target => 19]));
-        $this->assertFalse(@IPS_GetObjectIDByIdent($valid, $iid));
+        $this->assertTrue(GetValue(IPS_GetObjectIDByIdent($valid, $iid)));
         $this->writeStubAttributeString($iid, 'Model', 'TRVZB');
         $native = ['property' => $valid, 'type' => 'binary', 'access' => 7];
         $device->ReceiveData(self::buildMqttRequest($topic, ['exposes' => [$feature, $native], $valid => true, $target => null]));
@@ -2619,7 +2633,7 @@ class DevicesTest extends DumpInclude
         $this->assertTrue(HasAction($brightnessID));
     }
 
-    public function testExplicitStateActionConfigurationOverridesFeatureWriteAccess(): void
+    public function testLocalStateConfigurationCanOnlyRestrictExposeAccess(): void
     {
         [$iid] = $this->createTestInstance('TunableWhiteLight.json');
         $brightnessID = IPS_GetObjectIDByIdent('brightness', $iid);
@@ -2635,6 +2649,8 @@ class DevicesTest extends DumpInclude
 
         $synchronizeStateAction->invoke($interface, ['ident' => 'brightness', 'enableAction' => true], $feature);
         $this->assertTrue(HasAction($brightnessID));
+        $synchronizeStateAction->invoke($interface, ['ident' => 'brightness', 'enableAction' => true], ['access' => 1]);
+        $this->assertFalse(HasAction($brightnessID));
     }
 
     public function testDeletedPresetVariableIsImmediatelyRestoredFromCatalog(): void
@@ -4536,7 +4552,7 @@ class DevicesTest extends DumpInclude
         $device->ReceiveData(self::buildMqttRequest('zigbee2mqtt/Wohnbereich/Beschattung/Terrassenfenster', $payload));
     }
 
-    private function createInchingDevice(): Zigbee2MQTTDevice
+    private function createInchingDevice(int $min = 1, int $max = 65535, int $step = 1): Zigbee2MQTTDevice
     {
         $device = $this->createDeviceActionTestDouble();
         $this->receiveActionTestPayload($device, [
@@ -4544,7 +4560,7 @@ class DevicesTest extends DumpInclude
                 'property' => 'inching_control_set', 'type' => 'composite', 'access' => 2,
                 'features' => [
                     ['name' => 'inching_control', 'property' => 'inching_control_1', 'type' => 'binary', 'access' => 2, 'value_on' => 'ENABLE', 'value_off' => 'DISABLE'],
-                    ['name' => 'inching_time', 'property' => 'inching_time_1', 'type' => 'numeric', 'access' => 2, 'unit' => 'seconds', 'value_min' => 1, 'value_max' => 65535, 'value_step' => 1]
+                    ['name' => 'inching_time', 'property' => 'inching_time_1', 'type' => 'numeric', 'access' => 2, 'unit' => 'seconds', 'value_min' => $min, 'value_max' => $max, 'value_step' => $step]
                 ]
             ]]
         ]);

@@ -112,47 +112,71 @@ trait ConverterCommandCases
     public function testUnknownConverterRetainsFreeScriptValues(): void
     {
         $this->install('External', [self::binary('backlight_mode', 'ON', 'OFF', 5)]);
-        $payload = ['backlight_mode' => 'ON', 'motion_sensitivity' => 'custom', 'fault' => false];
+        $this->assertFalse($this->device->SendSetCommand(['backlight_mode' => 'ON', 'motion_sensitivity' => 'custom']));
+        $this->assertSilent();
+        $payload = ['motion_sensitivity' => 'custom', 'fault' => false];
         $this->assertTrue($this->device->SendSetCommand($payload));
         $this->assertPublish($payload);
     }
 
-    public function testPhilipsHardwareLevelsSurviveListChangesWithoutExtendingTheMenu(): void
+    public function testTongouBacklightFollowsAccessAcrossRefreshAndRestart(): void
+    {
+        $this->installTongou();
+        $id = $this->variable('backlight_mode');
+        $fields = self::tongou();
+        $fields[1]['access'] = 7;
+        $this->refresh($fields);
+        $this->device->restartWithEmptyBuffers();
+        $this->assertTrue(HasAction($id));
+        $this->device->WriteValueBoolean('backlight_mode', true);
+        $this->assertPublish(['backlight_mode' => 'ON']);
+        $this->refresh(self::tongou(), true);
+        $this->assertSame($id, $this->variable('backlight_mode'));
+        $this->assertFalse(HasAction($id));
+        $this->assertFalse($this->device->SendSetCommand(['backlight_mode' => 'OFF']));
+        $this->assertSilent();
+    }
+
+    public function testPhilipsLevelsFollowTheCurrentMenu(): void
     {
         $key = 'motion_sensitivity';
         $three = ['low', 'medium', 'high'];
         $five = [...$three, 'very_high', 'max'];
         $this->install('9290019758', [self::choices($key, $three, 7)], ['modelID' => 'SML002']);
         $id = $this->variable($key);
-        $this->receive([$key => 'max']);
-        foreach ([$five, $three] as $values) {
+        foreach ([$three, $five, $three] as $values) {
             $this->refresh([self::choices($key, $values, 7)]);
             $this->device->restartWithEmptyBuffers();
             $this->assertSame($id, $this->variable($key));
-            $this->assertSame('max', GetValue($id));
             $options = json_decode(IPS_GetVariable($id)['VariablePresentation']['OPTIONS'], true);
             $this->assertSame($values, array_column($options, 'Value'));
-            foreach (['low', 'very_high', 'max', 'MAX'] as $level) {
+            $this->receive([$key => 'low']);
+            $this->receive([$key => 'max']);
+            $this->assertSame($values === $five ? 'max' : 'low', GetValue($id));
+            foreach ($values as $level) {
                 $this->device->WriteValueString($key, $level);
                 $this->assertPublish([$key => $level]);
             }
-            $this->assertSame('invalid', $this->device->RequestSet([$key => 'turbo'])['status']);
+            foreach (array_diff([...$five, 'MAX', 'turbo'], $values) as $invalid) {
+                $this->assertSame('invalid', $this->device->RequestSet([$key => $invalid])['status']);
+            }
             $this->assertFalse($this->device->CommandExt('Desk/set', '{"motion_sensitivity":4}'));
             $this->assertSilent();
         }
     }
 
-    public function testPhilipsHardwareUsesTheOccupancyEndpointOnly(): void
+    public function testPhilipsUsesOnlyTheDeclaredEndpoint(): void
     {
-        $this->install('9290019758', [self::choices('motion_sensitivity', ['low', 'medium', 'high'], 7)]);
-        $message = '{"motion_sensitivity":"max"}';
+        $field = self::choices('motion_sensitivity', ['low', 'medium', 'high'], 7);
+        $this->install('9290019758', [$field]);
+        $message = '{"motion_sensitivity":"high"}';
         foreach (['2', 'ep2', 'default'] as $endpoint) {
-            $this->assertTrue($this->device->Command($endpoint . '/set', $message));
-            $this->assertPublish(['motion_sensitivity' => 'max'], 'lab/Desk/' . $endpoint . '/set');
+            $this->assertFalse($this->device->Command($endpoint . '/set', $message));
         }
-        $this->assertFalse($this->device->Command('1/set', $message));
-        $this->assertFalse($this->device->CommandExt('Desk/ep1/set', $message));
         $this->assertSilent();
+        $this->refresh([$field + ['endpoint' => 'ep2']]);
+        $this->assertTrue($this->device->Command('ep2/set', $message));
+        $this->assertPublish(['motion_sensitivity' => 'high'], 'lab/Desk/ep2/set');
     }
 
     public function testAtlanticQuietFanGetFollowsAccessAndRemoteUpdatesStayBoolean(): void
@@ -196,23 +220,21 @@ trait ConverterCommandCases
         $this->assertPublish([$key => 0]);
     }
 
-    public function testMoesFaultAndCalibrationCannotAcquireInvalidPermissions(): void
+    public function testMotorFaultAndCalibrationUseDeclaredRightsAndTokens(): void
     {
         $this->install('GM25TEQ-TYZ-2/25', self::motor(false));
         $fields = self::motor(true);
         $fields[1]['value_on'] = 'OFF';
         $fields[1]['value_off'] = 'ON';
-        $this->device->definition['exposes'] = $fields;
-        $this->assertSame('error', $this->device->UpdateDeviceVariables($this->gateway, 'lab')['status']);
-        $this->assertFalse($this->device->SendSetCommand(['calibration' => 'ON']));
-        $this->assertSilent();
-        $fields = self::motor(true);
         $fields[2]['access'] = 7;
         $this->refresh($fields, true);
-        $this->assertFalse(HasAction($this->variable('fault')));
-        $this->assertFalse($this->device->ReadValue('fault'));
-        $this->assertFalse($this->device->SendSetCommand(['fault' => true]));
-        $this->assertSilent();
+        $this->device->WriteValueBoolean('calibration', true);
+        $this->assertPublish(['calibration' => 'OFF']);
+        $this->assertTrue(HasAction($this->variable('fault')));
+        $this->assertTrue($this->device->ReadValue('fault'));
+        $this->assertPublish(['fault' => ''], 'lab/Desk/get');
+        $this->assertTrue($this->device->SendSetCommand(['fault' => true]));
+        $this->assertPublish(['fault' => true]);
     }
 
     public function testMoesFaultRollbackDuringProbeStopsCalibrationBeforePublish(): void

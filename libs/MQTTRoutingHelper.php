@@ -167,7 +167,7 @@ trait MQTTRoutingHelper
         }
         $local = $this instanceof \Zigbee2MQTTDevice ? trim($this->ReadPropertyString(self::MQTT_TOPIC), '/') : '';
         if ($local === $target) {
-            $policy = $this->DeviceCommandPolicy();
+            $policy = $this->DevicePolicy();
             if ($policy && ($policy['scope']['ieee'] ?? '') !== '') {
                 $recipient = $this->ConfiguredMQTTRecipient($local, $this->ReadMQTTRoutes());
                 if (!$recipient || ($recipient['id'] !== '' && $recipient['id'] !== $policy['scope']['ieee'])) {
@@ -195,7 +195,7 @@ trait MQTTRoutingHelper
         $ieee = $recipient['id'] ?? (self::IsMQTTIEEEAddress($target) ? strtolower($target) : '');
         $name = $recipient['name'] ?? $target;
         if ($local !== '' && $ieee !== '') {
-            $own = $this->DeviceCommandPolicy();
+            $own = $this->DevicePolicy();
             if (($own['scope']['ieee'] ?? '') === $ieee) {
                 return $this->CheckDevicePolicy($own, $operation, $payload, $endpoint);
             }
@@ -213,7 +213,7 @@ trait MQTTRoutingHelper
                 }
             }
             try {
-                $policy = $owner === $this->InstanceID ? $this->DeviceCommandPolicy() : (Z2M_GetVariableMaintenanceInputs($owner)['DeviceCompatibility'] ?? []);
+                $policy = $owner === $this->InstanceID ? $this->DevicePolicy() : (Z2M_GetVariableMaintenanceInputs($owner)['DeviceCompatibility'] ?? []);
             } catch (\Throwable) {
                 return false;
             }

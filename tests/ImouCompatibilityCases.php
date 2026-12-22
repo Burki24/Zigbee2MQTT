@@ -49,7 +49,7 @@ trait ImouCompatibilityCases
         $this->assertTrue(GetValue($this->variable('alarm')));
         $this->receive(['contact' => true]);
         $this->assertSame('safe', $this->device->primary()['level']);
-        $this->assertFalse(GetValue($this->variable('alarm')));
+        $this->assertTrue(GetValue($this->variable('alarm')));
         $this->assertArrayNotHasKey('alarm', $this->device->GetVariableMaintenanceInputs()['LatestPayload']);
     }
 
@@ -69,8 +69,8 @@ trait ImouCompatibilityCases
         $this->assertTrue(GetValue($this->variable('alarm')));
         $this->assertNotSame('safe', $this->device->primary()['level']);
         $this->receive(['contact' => true]);
-        $this->assertSame(['contact', 'contact', 'alarm'], $this->device->writes);
-        $this->assertFalse(GetValue($this->variable('alarm')));
+        $this->assertSame(['contact', 'contact'], $this->device->writes);
+        $this->assertTrue(GetValue($this->variable('alarm')));
     }
 
     public function testImouRefreshCannotTransferLegacyAlarmToAnotherVariable(): void

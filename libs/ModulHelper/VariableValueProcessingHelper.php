@@ -342,18 +342,18 @@ trait VariableValueProcessingHelper
             return $value;
         }
 
-        if (\is_string($value)) {
-            if ($ident === 'child_lock' && $this instanceof \Zigbee2MQTTDevice) {
-                $tokens = $this->DevicePolicy()['original'][$ident]['tokens'] ?? [];
-                if (\in_array($value, $tokens, true)) {
-                    return $value === $tokens[0];
-                }
+        if (is_scalar($value)) {
+            $tokens = $this->reportPolicy['original'][$ident]['tokens'] ?? [];
+            if (\in_array($value, $tokens, true)) {
+                return $value === $tokens[0];
             }
             $exposeValue = $this->getBooleanValueFromExpose($ident, $value);
             if ($exposeValue !== null) {
                 return $exposeValue;
             }
+        }
 
+        if (\is_string($value)) {
             $knownValue = $this->getBooleanValueFromKnownString($value);
             if ($knownValue !== null) {
                 return $knownValue;
@@ -369,7 +369,7 @@ trait VariableValueProcessingHelper
     /**
      * Nutzt value_on/value_off aus dem Expose, wenn vorhanden.
      */
-    private function getBooleanValueFromExpose(string $ident, string $value): ?bool
+    private function getBooleanValueFromExpose(string $ident, string|int|float $value): ?bool
     {
         // Composite-Idents enthalten den Elternschlüssel nur in der aufgelösten Feature-Liste.
         $feature = $this->isCompositeKey($ident)

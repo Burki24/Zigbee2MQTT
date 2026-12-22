@@ -121,6 +121,7 @@ Failed legacy expose migration preserves its source files and restores the previ
 2. Upgrade Symcon to 9.1 and verify that the existing instances load.
 3. Change the branch of the existing module library from `dev_V6` to `Symcon-9.1_MQTT5` and update the library.
 4. Check the extension version in the bridge. If necessary, manually confirm the update to 6.19 for Zigbee2MQTT 2.x or 6.12 for 1.x. Then check the bridge, existing devices, and groups.
+5. After a converter change, refresh the affected device and [review switch values, actions and references](Device/README.en.md#after-a-device-or-converter-update).
 
 See the [7.0 release notes](docs/BETA_RELEASE_NOTES.md) for the changes. To return to Symcon 9.0, restore the backup taken before the upgrade.
 

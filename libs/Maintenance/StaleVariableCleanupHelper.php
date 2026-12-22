@@ -426,12 +426,9 @@ final class StaleVariableCleanupHelper
             return $data['DynamicLists'];
         }
         $model = $data['Model'] ?? '';
-        if (!\is_string($model) || $model === '') {
-            return [];
-        }
         require_once dirname(__DIR__, 2) . '/Device/Helper/DynamicListDefinition.php';
         $lists = $model === 'FP400' ? ['native_zones' => []] : [];
-        $definition = \Zigbee2MQTT\DynamicListDefinition::Resolve($model, (array) ($data['Exposes'] ?? []));
+        $definition = \Zigbee2MQTT\DynamicListDefinition::Resolve((array) ($data['Exposes'] ?? []));
         if ($definition !== null) {
             $lists[$definition->path] = [];
         }
@@ -457,7 +454,7 @@ final class StaleVariableCleanupHelper
             }
         } else {
             $status = $list['status'] ?? 'unknown';
-            // Bei Alarmen und Wetterwarnungen kann die gesamte Liste nur teilweise bekannt sein.
+            // Bei Alarmen kann die gesamte Liste nur teilweise bekannt sein.
             if ($status !== 'reported' && !($status === 'incomplete' && $field !== null)) {
                 return \in_array($status, ['incomplete', 'conflicting', 'invalid'], true) ? $status : 'unknown';
             }

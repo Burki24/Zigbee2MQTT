@@ -408,7 +408,7 @@ trait ExposeVariableRegistrationHelper
             foreach ($feature['features'] as $subFeature) {
                 if (\is_array($subFeature)) {
                     $this->CollectKnownVariableFeatures(
-                        $this->BuildCompositeSubFeature($subFeature, $parentIdent, $parentLabel),
+                        $this->BuildCompositeSubFeature($subFeature, $parentIdent, $parentLabel, $feature['access'] ?? 1),
                         $features
                     );
                 }
@@ -774,7 +774,7 @@ trait ExposeVariableRegistrationHelper
      */
     private function ShouldStateFeatureEnableAction(array $stateConfig, ?array $feature): bool
     {
-        if (isset($stateConfig['enableAction'])) {
+        if (isset($stateConfig['enableAction']) && (!$stateConfig['enableAction'] || !isset($feature['access']))) {
             return (bool) $stateConfig['enableAction'];
         }
 
@@ -784,14 +784,14 @@ trait ExposeVariableRegistrationHelper
     /**
      * Aktiviert Aktionen fuer State-Features entsprechend der State-Konfiguration.
      *
-     * Explizite `enableAction`-Angaben haben Vorrang vor den normalen Access-Rechten.
+     * Die lokale Konfiguration kann Rechte einschränken, aber kein fehlendes Schreibrecht ergänzen.
      *
      * @param array $stateConfig State-Konfiguration aus getStateConfiguration().
      * @param array|null $feature Optionale Expose-Daten.
      */
     private function synchronizeStateFeatureAction(array $stateConfig, ?array $feature): void
     {
-        if (isset($stateConfig['enableAction'])) {
+        if (isset($stateConfig['enableAction']) && (!$stateConfig['enableAction'] || !isset($feature['access']))) {
             if (isset($this->preservedVariableIdents[$stateConfig['ident']]) && !$stateConfig['enableAction']) {
                 return;
             }
@@ -981,7 +981,7 @@ trait ExposeVariableRegistrationHelper
                 continue;
             }
 
-            $subFeature = $this->BuildCompositeSubFeature($subFeature, $ident, $parentLabel);
+            $subFeature = $this->BuildCompositeSubFeature($subFeature, $ident, $parentLabel, $feature['access'] ?? 1);
             $this->registerSubFeaturePresetVariables($subFeature);
             $this->registerVariable($subFeature, $exposeType);
         }
@@ -1591,11 +1591,6 @@ trait ExposeVariableRegistrationHelper
     private function synchronizeVariableAction(string $ident, ?array $feature = null, bool $forceEnable = false): void
     {
         if ($this->PreserveDeviceAction($ident, $feature, $forceEnable)) {
-            return;
-        }
-        // Auch beim erneuten Anlegen über die Variablenauswahl gilt der Schreibschutz.
-        if ($this instanceof \Zigbee2MQTTDevice && DeviceCompatibility::IsReadOnly($this->ReadAttributeString('Model'), $ident)) {
-            $this->DisableAction($ident);
             return;
         }
         // Spezielle Variablen oder erzwungene Aktivierung

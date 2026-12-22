@@ -380,7 +380,6 @@ abstract class ModulBase extends \IPSModuleStrict
         ['group_type' => '', 'feature' => 'presence', 'variableType' => VARIABLETYPE_BOOLEAN],
         ['group_type' => '', 'feature' => 'illuminance', 'variableType' => VARIABLETYPE_INTEGER],
         ['group_type' => '', 'feature' => 'illuminance_lux', 'variableType' => VARIABLETYPE_INTEGER],
-        ['group_type' => '', 'feature' => 'child_lock', 'variableType' => VARIABLETYPE_BOOLEAN],
         ['group_type' => '', 'feature' => 'window_open', 'variableType' => VARIABLETYPE_BOOLEAN],
         ['group_type' => '', 'feature' => 'valve', 'variableType' => VARIABLETYPE_INTEGER],
         ['group_type' => '', 'feature' => 'window_detection', 'variableType' => VARIABLETYPE_BOOLEAN],
@@ -1137,7 +1136,7 @@ abstract class ModulBase extends \IPSModuleStrict
         if ($this instanceof \Zigbee2MQTTGroup && ($supported = $this->GroupLightCapabilities()) !== null) {
             $data['ProtectedGroupLight'] = GroupLightState::ProtectedIdents($supported);
         }
-        if ($this instanceof \Zigbee2MQTTDevice && ($policy = $this->DeviceCommandPolicy())) {
+        if ($this instanceof \Zigbee2MQTTDevice && ($policy = $this->DevicePolicy())) {
             $data['DeviceCompatibility'] = $policy;
         }
         $lists = $this->GetDynamicListMaintenanceData($data['LastPayload'], $data['Exposes']);

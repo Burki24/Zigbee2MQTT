@@ -205,9 +205,9 @@ trait VariableCatalogHelper
                 $row['state'] = $this->Translate('Historical or unverified');
                 $row['action'] = '';
             } elseif (!empty($policy['fields'][$ident]['conflict'])
-                || ($ident === 'state' && $policy && $policy['model'] === 'ZYA-C4-MOD-S' && ($policy['original']['state']['existing'] ?? true)
+                || ($ident === 'state' && !empty($policy['fields']['state']['lock']) && ($policy['original']['state']['existing'] ?? true)
                     && empty($policy['original']['state']['approved']))
-                || ($ident === 'child_lock' && $policy && empty($policy['original']['child_lock']['tokens']))) {
+                || ($ident === 'child_lock' && isset($policy['original']['child_lock']) && empty($policy['original']['child_lock']['tokens']))) {
                 $row['state'] = $this->Translate('Check write access');
             }
             $rows[] = $row;
@@ -285,7 +285,7 @@ trait VariableCatalogHelper
     /**
      * Baut ein Sub-Feature so um, wie es spaeter als Symcon-Variable angelegt wird.
      */
-    private function BuildCompositeSubFeature(array $subFeature, string $parentIdent, string $parentLabel): array
+    private function BuildCompositeSubFeature(array $subFeature, string $parentIdent, string $parentLabel, int $parentAccess): array
     {
         $subProperty = $this->NormalizeVariableIdent((string) ($subFeature['property'] ?? ''));
         $parentIdent = $this->NormalizeVariableIdent($parentIdent);
@@ -294,6 +294,7 @@ trait VariableCatalogHelper
         }
 
         $subFeature['property'] = $parentIdent . '__' . $subProperty;
+        $subFeature['access'] = ($subFeature['access'] ?? $parentAccess) & $parentAccess;
 
         if ($parentLabel !== '') {
             $subFeature['label'] = $parentLabel . ': ' . (string) ($subFeature['label'] ?? $this->FormatVariableCatalogLabel($subProperty));
@@ -928,7 +929,7 @@ trait VariableCatalogHelper
             foreach ($feature['features'] as $subFeature) {
                 if (\is_array($subFeature)) {
                     $this->RefreshExistingExposeFeatureRegistration(
-                        $this->BuildCompositeSubFeature($subFeature, $parentIdent, $parentLabel),
+                        $this->BuildCompositeSubFeature($subFeature, $parentIdent, $parentLabel, $feature['access'] ?? 1),
                         $groupType
                     );
                 }
@@ -1026,7 +1027,7 @@ trait VariableCatalogHelper
                 }
 
                 $idents = array_merge($idents, $this->RememberExposeFeatureRecursive(
-                    $this->BuildCompositeSubFeature($subFeature, $parentIdent, $parentLabel),
+                    $this->BuildCompositeSubFeature($subFeature, $parentIdent, $parentLabel, $feature['access'] ?? 1),
                     $groupType
                 ));
             }

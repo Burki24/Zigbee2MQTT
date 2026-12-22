@@ -83,13 +83,13 @@ trait SecurityTileHelper
     protected function BuildSecurityTileData(): array
     {
         $policy = $this instanceof \Zigbee2MQTTDevice ? $this->DevicePolicy() : [];
-        $imou = \in_array($policy['model'] ?? '', ['ZD1-EN', 'ZD2-EN'], true);
-        $reported = $imou ? $this->ImouReportedValues($policy) : [];
-        $heiman = $this instanceof \Zigbee2MQTTDevice && $this->ReadAttributeString('Model') === 'S1-TL';
+        $reported = $policy ? $this->SecurityReportedValues($policy) : [];
         $values = [];
         foreach ($this->GetSecurityTileIdents() as $ident) {
             $variableID = $this->GetObjectIDByIdent($ident);
-            if ($variableID === false) {
+            $primary = \in_array($ident, $this->GetSecurityTilePrimaryIdents(), true);
+            if ($variableID === false || isset($policy['retired'][$ident])
+                || ($primary && !empty($policy['fields']) && !isset($policy['fields'][$ident]))) {
                 continue;
             }
 
@@ -100,50 +100,28 @@ trait SecurityTileHelper
                 'value'     => $rawValue,
                 'formatted' => $this->FormatSecurityTileValue($ident, $rawValue, $variableID),
                 'level'     => $this->GetSecurityTileLevel($ident, $rawValue),
-                'primary'   => \in_array($ident, $this->GetSecurityTilePrimaryIdents(), true)
+                'primary'   => $primary
             ];
-            if ($heiman && $ident === 'alarm_state') {
-                [$values[$ident]['formatted'], $values[$ident]['level']] = match ($rawValue) {
-                    'normal'         => [$this->Translate('Normal'), 'safe'],
-                    'prealarm'       => [$this->Translate('Prealarm'), 'alert'],
-                    'alarmed'        => [$this->Translate('Alarm'), 'alert'],
-                    'critical_alarm' => [$this->Translate('Critical Alarm'), 'alert'],
-                    default          => [$this->Translate('Unknown'), 'warning']
-                };
+            if (!$primary) {
+                continue;
             }
-            if ($heiman && $ident === 'smoke' && !$rawValue && IPS_GetVariable($variableID)['VariableUpdated'] === 0) {
+            // Ein Vorgabewert oder eine alte Entwarnung ist keine aktuelle Meldung.
+            $needsReport = \is_bool($rawValue) && isset($policy['fields'][$ident])
+                && \in_array($ident, ['contact', 'alarm', 'tamper'], true);
+            $unconfirmed = $needsReport && (($reported[$ident]['id'] ?? null) !== $variableID
+                || ($reported[$ident]['value'] ?? null) !== $rawValue);
+            $unreported = IPS_GetVariable($variableID)['VariableUpdated'] === 0;
+            if ($unreported || (($unconfirmed || !empty($policy['blocked'])) && $values[$ident]['level'] !== 'alert')) {
                 $values[$ident]['formatted'] = $this->Translate('Unknown');
-                $values[$ident]['level'] = 'warning';
+                $values[$ident]['level'] = $unreported && $ident === 'tamper' ? 'info' : 'warning';
                 $values[$ident]['value'] = null;
             }
-            if (!$imou || !\in_array($ident, ['contact', 'alarm', 'tamper'], true)) {
-                continue;
-            }
-            if (!isset($policy['fields'][$ident])) {
-                // Alte Alarmkopien und inaktive Kontakte sind keine aktuelle zweite Quelle.
-                unset($values[$ident]);
-                continue;
-            }
-            if (($reported[$ident]['id'] ?? null) !== $variableID || ($reported[$ident]['value'] ?? null) !== $rawValue) {
-                // Gemeldete Warnungen niemals als Entwarnung zeigen, auch nach einem Neustart.
-                if (IPS_GetVariable($variableID)['VariableUpdated'] === 0 || $values[$ident]['level'] !== 'alert') {
-                    $values[$ident]['formatted'] = $this->Translate('Unknown');
-                    $values[$ident]['level'] = 'warning';
-                    $values[$ident]['value'] = null;
-                }
-            }
-        }
-
-        $primary = $imou ? $this->BuildImouPrimaryState($values, $policy) : $this->BuildSecurityTilePrimaryState($values);
-        // Ein negatives Rauchbit entwarnt nicht bei unbekannter Alarmstufe. Aktive Alarme haben Vorrang.
-        if ($heiman && $primary['level'] !== 'alert' && ($values['alarm_state']['level'] ?? '') === 'warning') {
-            $primary = $this->BuildSecurityTilePrimaryCandidate('alarm_state', $values['alarm_state']);
         }
 
         return [
             'type'    => 'security',
             'name'    => IPS_GetName($this->InstanceID),
-            'primary' => $primary,
+            'primary' => $this->BuildSecurityTilePrimaryState($values),
             'values'  => $values
         ];
     }
@@ -159,34 +137,6 @@ trait SecurityTileHelper
         )));
     }
 
-    /** Sabotage und unabhängige Alarme haben Vorrang vor einer geschlossenen Tür. */
-    private function BuildImouPrimaryState(array $values, array $policy): array
-    {
-        foreach (['tamper', 'alarm', 'contact'] as $ident) {
-            if (($values[$ident]['level'] ?? '') === 'alert') {
-                $primary = $this->BuildSecurityTilePrimaryCandidate($ident, $values[$ident]);
-                if ($ident !== 'tamper' && isset($values['alarm']['value'], $values['contact']['value'])
-                    && $values['alarm']['value'] === $values['contact']['value']) {
-                    $primary['formatted'] = $this->Translate('Conflicting states');
-                }
-                return $primary;
-            }
-        }
-        $sources = array_intersect(['contact', 'alarm'], array_keys($policy['fields']));
-        if (\count($sources) === 1 && isset($values[current($sources)])) {
-            $ident = current($sources);
-            return $this->BuildSecurityTilePrimaryCandidate($ident, $values[$ident]);
-        }
-        return [
-            'ident'     => '',
-            'label'     => 'Status',
-            'value'     => null,
-            'formatted' => $this->Translate('Unknown'),
-            'level'     => 'warning',
-            'icon'      => 'shield'
-        ];
-    }
-
     /**
      * Liefert alle Hauptwerte, die eine Sicherheits-Kachel begruenden.
      */
@@ -200,11 +150,11 @@ trait SecurityTileHelper
             'carbon_monoxide',
             'gas',
             'water_leak',
-            'tamper',
             'vibration',
             'alarm',
             'alarm_state',
-            'alarm_status'
+            'alarm_status',
+            'tamper'
         ];
     }
 
@@ -246,7 +196,7 @@ trait SecurityTileHelper
 
         $feature = $this->FindSecurityTileFeature($ident);
         if ($feature === null) {
-            return true;
+            return !$this instanceof \Zigbee2MQTTDevice || empty($this->DevicePolicy()['fields']);
         }
 
         $groupType = (string) ($feature['group_type'] ?? '');
@@ -266,37 +216,30 @@ trait SecurityTileHelper
      */
     private function BuildSecurityTilePrimaryState(array $values): array
     {
-        foreach (['contact', 'window_open', 'opening_state'] as $ident) {
-            if (!isset($values[$ident])) {
-                continue;
-            }
-
-            return $this->BuildSecurityTilePrimaryCandidate($ident, $values[$ident]);
-        }
-
         $fallback = null;
-
+        $warning = null;
         foreach ($this->GetSecurityTilePrimaryIdents() as $ident) {
             if (!isset($values[$ident])) {
                 continue;
             }
-
             $item = $values[$ident];
             $candidate = $this->BuildSecurityTilePrimaryCandidate($ident, $item);
-
             if ($item['level'] === 'alert') {
                 return $candidate;
             }
-
+            // Unbekannte Alarmstufen haben Vorrang vor einem negativen Rauchbit.
+            if ($item['level'] === 'warning') {
+                $warning ??= $candidate;
+            }
             $fallback ??= $candidate;
         }
 
-        return $fallback ?? [
+        return $warning ?? $fallback ?? [
             'ident'     => '',
             'label'     => 'Status',
-            'value'     => false,
-            'formatted' => 'OK',
-            'level'     => 'safe',
+            'value'     => null,
+            'formatted' => $this->Translate('Unknown'),
+            'level'     => 'warning',
             'icon'      => 'shield'
         ];
     }
@@ -362,7 +305,8 @@ trait SecurityTileHelper
             'water_leak'      => $value ? 'Wasser erkannt' : 'OK',
             'tamper'          => $value ? 'Manipulation' : 'OK',
             'vibration'       => $value ? 'Erschuetterung' : 'OK',
-            'alarm_state'     => $value ? 'Alarm' : 'OK',
+            'alarm_status',
+            'alarm_state',
             'alarm'           => $value ? 'Alarm' : 'OK',
             'battery_low'     => $value ? 'Batterie niedrig' : 'OK',
             'device_status'   => $value ? 'Online' : 'Offline',
@@ -383,6 +327,10 @@ trait SecurityTileHelper
             return $this->IsSecurityTileTruthy($value) ? 'safe' : 'warning';
         }
 
+        if (\is_string($value) && $this->IsSecurityTileAlarmString($value)) {
+            return $this->IsSecurityTileSafeString($value) ? 'safe' : 'alert';
+        }
+
         if ($ident === 'contact') {
             return $this->IsSecurityTileTruthy($value) ? 'safe' : 'alert';
         }
@@ -395,12 +343,12 @@ trait SecurityTileHelper
             return $this->IsSecurityTileSafeString((string) $value) ? 'safe' : 'alert';
         }
 
-        if (\in_array($ident, ['smoke', 'carbon_monoxide', 'gas', 'water_leak', 'tamper', 'vibration', 'alarm', 'alarm_state'], true)) {
-            return $this->IsSecurityTileTruthy($value) ? 'alert' : 'safe';
+        if (\is_string($value) && \in_array($ident, ['alarm', 'alarm_state', 'alarm_status'], true)) {
+            return 'warning';
         }
 
-        if ($this->IsSecurityTileAlarmString((string) $value)) {
-            return $this->IsSecurityTileSafeString((string) $value) ? 'safe' : 'alert';
+        if (\in_array($ident, ['smoke', 'carbon_monoxide', 'gas', 'water_leak', 'tamper', 'vibration', 'alarm', 'alarm_state', 'alarm_status'], true)) {
+            return $this->IsSecurityTileTruthy($value) ? 'alert' : 'safe';
         }
 
         return 'info';
@@ -554,7 +502,7 @@ trait SecurityTileHelper
     private function IsSecurityTileAlarmString(string $value): bool
     {
         $value = strtolower($value);
-        return \in_array($value, ['ok', 'clear', 'cleared', 'normal', 'idle', 'safe', 'closed', 'close', 'off', 'alarm', 'alert', 'detected', 'open', 'opened', 'tilted', 'leak', 'smoke', 'gas', 'tamper', 'vibration'], true);
+        return \in_array($value, ['ok', 'clear', 'cleared', 'normal', 'idle', 'safe', 'closed', 'close', 'off', 'alarm', 'prealarm', 'alarmed', 'critical_alarm', 'alert', 'detected', 'open', 'opened', 'tilted', 'leak', 'smoke', 'gas', 'tamper', 'vibration'], true);
     }
 
     /**
@@ -582,7 +530,15 @@ trait SecurityTileHelper
             'water_leak'      => $isSafe ? 'OK' : 'Wasser erkannt',
             'tamper'          => $isSafe ? 'OK' : 'Manipulation',
             'vibration'       => $isSafe ? 'OK' : 'Erschuetterung',
-            'alarm_state'     => $isSafe ? 'OK' : 'Alarm',
+            'alarm',
+            'alarm_status',
+            'alarm_state'     => match (strtolower($value)) {
+                'normal'         => $this->Translate('Normal'),
+                'prealarm'       => $this->Translate('Prealarm'),
+                'alarmed'        => $this->Translate('Alarm'),
+                'critical_alarm' => $this->Translate('Critical Alarm'),
+                default          => $isSafe ? 'OK' : 'Alarm'
+            },
             default           => $isSafe ? 'OK' : 'Alarm'
         };
     }

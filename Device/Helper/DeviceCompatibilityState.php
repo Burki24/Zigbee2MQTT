@@ -8,23 +8,23 @@ namespace Zigbee2MQTT;
 trait DeviceCompatibilityState
 {
     private const COMPATIBILITY_ATTRIBUTE = 'DeviceCompatibility';
-    private const COMPATIBILITY_VERSION = 1;
+    private const COMPATIBILITY_VERSION = 2;
+
+    protected function HasDevicePolicy(): bool
+    {
+        return $this->ReadAttributeString(self::COMPATIBILITY_ATTRIBUTE) !== '';
+    }
 
     /** Bei unvollständiger Migration keine neue Berechtigung aus der Variablenliste ableiten. */
     protected function DevicePolicy(): array
     {
         $record = $this->ReadCompatibilityRecord();
-        $model = $record['model'] ?? $this->ReadAttributeString('Model');
-        if (!DeviceCompatibility::Supports($model) || ($model === 'TS011F_with_threshold' && $record === [])) {
+        if ($record === []) {
             return [];
         }
-        if (!$record || $record['pending'] || !self::SameCompatibilityDevice($record['scope'], $this->CompatibilityScope())) {
-            return ['model' => $model, 'fields' => [], 'blocked' => true, 'scope' => $record['scope'] ?? []];
-        }
-        // Ältere Datensätze belegen den Schlossendpunkt noch nicht.
-        if ($model === 'ZYA-C4-MOD-S' && empty($record['fields']['state']['verified'])) {
-            $record['fields']['state']['access'] &= 1;
-            $record['fields']['state']['conflict'] = true;
+        if (!$record || $record['version'] !== self::COMPATIBILITY_VERSION || $record['pending']
+            || !self::SameCompatibilityDevice($record['scope'], $this->CompatibilityScope())) {
+            return ['fields' => [], 'blocked' => true, 'scope' => $record['scope'] ?? []];
         }
         foreach ($record['original'] as $ident => $entry) {
             if ($entry['id'] !== false && @IPS_GetObjectIDByIdent($ident, $this->InstanceID) !== $entry['id']) {
@@ -33,19 +33,6 @@ trait DeviceCompatibilityState
             }
         }
         return $record;
-    }
-
-    /** Für reine Messwerte ist keine Migration erforderlich. Die Empfangslogik bleibt unverändert. */
-    protected function DeviceCommandPolicy(): array
-    {
-        $policy = $this->DevicePolicy();
-        if ($policy) {
-            return $policy;
-        }
-        $model = $this->ReadAttributeString('Model');
-        return DeviceCompatibility::HasReadOnlyFields($model)
-            ? ['model' => $model, 'fields' => [], 'scope' => ['ieee' => $this->GetConfiguredIEEE()]]
-            : [];
     }
 
     /** Keine Sperre während des Geräteabrufs oder beim Warten auf eine MQTT-Antwort. */
@@ -66,100 +53,78 @@ trait DeviceCompatibilityState
     protected function HandleCompatibilityAction(string $ident, mixed $value): ?bool
     {
         $policy = $this->DevicePolicy();
-        if (!$policy || !DeviceCompatibility::Applies($policy['model'], $ident)) {
+        if (DeviceCompatibility::ProtectedIdent($policy, $ident)) {
+            return false;
+        }
+        $field = $policy['fields'][$ident] ?? null;
+        if (!$field) {
             return null;
         }
-        $field = $policy['fields'][explode('__', $ident, 2)[0]] ?? null;
-        if (!$field || !($field['access'] & 2)) {
-            $this->SendDebug(__FUNCTION__, 'No write access: ' . $ident, 0);
+        if (!($field['access'] & 2)) {
             return false;
         }
         if ($field['type'] !== 'binary') {
             return null;
         }
         $entry = $policy['original'][$ident] ?? null;
-        if ($policy['model'] === 'ZYA-C4-MOD-S' && (empty($entry['id']) || $value === 'TOGGLE'
-            || ($entry['existing'] && empty($entry['approved'])))) {
-            $this->SendDebug(__FUNCTION__, 'Existing lock action requires activation', 0);
+        if (!empty($field['lock']) && (empty($entry['id']) || ($entry['existing'] && empty($entry['approved'])))) {
             return false;
         }
+        $localValue = $value;
         if (\is_bool($value)) {
-            $tokens = $ident === 'child_lock' && str_starts_with($policy['model'], 'SR-')
-                ? ($entry['tokens'] ?? []) : $field['tokens'];
+            $tokens = $entry['tokens'] ?? $field['tokens'];
             if (count($tokens) < 2) {
-                $this->SendDebug(__FUNCTION__, 'Unknown Boolean mapping: ' . $ident, 0);
                 return false;
             }
             $value = $tokens[$value ? 0 : 1];
         }
         if (!\in_array($value, $field['tokens'], true)) {
-            $this->SendDebug(__FUNCTION__, 'Invalid binary value: ' . $ident, 0);
             return false;
         }
-        return $this->SendSetCommand([$ident => $value]);
+        return !empty($field['lock']) ? $this->SendSetCommand([$ident => $value])
+            : $this->SendSetCommandAndUpdateLocalIfNoFeedback($ident, $localValue, [$ident => $value], __FUNCTION__);
     }
 
     protected function CompatibleReport(array $payload, bool $retained, array $policy): array
     {
-        if ($policy['model'] === 'ZYA-C4-MOD-S') {
+        if (!empty($policy['blocked'])) {
+            return [];
+        }
+        $fields = $policy['fields'];
+        $lock = !empty($fields['state']['lock']);
+        if ($lock) {
             unset($payload['code'], $payload['pin'], $payload['pin_code'], $payload['pincode'], $payload['action_code']);
         }
+        if ($retained) {
+            unset($payload['action']);
+        }
         foreach ($payload as $key => $value) {
-            if (!\is_string($key) || !DeviceCompatibility::Applies($policy['model'], $key)) {
-                continue;
-            }
-            $field = $policy['fields'][$key] ?? null;
-            if (!empty($policy['blocked']) || isset($policy['retired'][$key]) || ($retained && $key === 'action')) {
+            if (DeviceCompatibility::ProtectedIdent($policy, (string) $key)) {
                 unset($payload[$key]);
                 continue;
             }
+            $field = $fields[$key] ?? null;
             if (!$field) {
-                if (!DeviceCompatibility::IsEcho($policy, $key) || !@IPS_GetObjectIDByIdent($key, $this->InstanceID)) {
-                    unset($payload[$key]);
-                }
                 continue;
             }
-            if (!($field['access'] & 1)) {
-                unset($payload[$key]);
-            } elseif ($field['type'] === 'composite') {
-                $parts = [];
-                foreach (\is_array($value) ? $value : [] as $name => $part) {
-                    if ((($field['children'][$name] ?? 0) & 1) && (\is_int($part) || \is_float($part))) {
-                        $parts[$name] = $part;
-                    }
-                }
-                if ($parts) {
-                    $payload[$key] = $parts;
-                } else {
-                    unset($payload[$key]);
-                }
-            } elseif ($field['type'] === 'numeric' && !\is_int($value) && !\is_float($value)) {
-                unset($payload[$key]);
-            } elseif ($field['type'] === 'binary') {
-                $tokens = $key === 'child_lock' && str_starts_with($policy['model'], 'SR-')
-                    ? ($policy['original'][$key]['tokens'] ?? []) : $field['tokens'];
-                $index = array_search($value, $tokens, true);
-                if ($index === false || $index > 1) {
-                    unset($payload[$key]);
-                }
-            } elseif ($field['type'] === 'enum' && !\in_array($value, $field['values'], true)
-                && !($key === 'action' && $policy['model'] === 'ZYA-C4-MOD-S' && \in_array($value, self::YALE_ALARM_ACTIONS, true))) {
-                unset($payload[$key]);
+            if ($key === self::TIMER_TARGET && ($field['access'] & 1)) {
+                continue;
             }
+            if (!($field['access'] & 1) || !DeviceCompatibility::ValidValue($field, $value, false)
+                || (($policy['original'][$key]['tokens'] ?? null) === [] && $field['type'] === 'binary')) {
+                unset($payload[$key]);
+            } elseif (isset($field['children'])) {
+                $payload[$key] = DeviceCompatibility::FilterReport($field['children'], $value);
+            }
+        }
+        if (!$lock) {
+            return $payload;
         }
         // Detailzustand vor Sammelwert, einmalige Handlung erst nach den Statuswerten.
-        if (isset($policy['fields']['lock_state'])) {
-            $lock = [];
-            foreach (['lock_state', 'state'] as $name) {
-                if (isset($payload[$name])) {
-                    $lock[$name] = $payload[$name];
-                }
-            }
-            $action = array_intersect_key($payload, ['action' => true]);
-            unset($payload['action']);
-            return $lock + $payload + $action;
-        }
-        return $payload;
+        $detail = array_intersect_key($payload, ['lock_state' => true]);
+        $action = array_intersect_key($payload, ['action' => true]);
+        unset($payload['action']);
+        return $detail + $payload + $action;
     }
 
     protected function CompatibilityScope(): array
@@ -180,7 +145,7 @@ trait DeviceCompatibilityState
             return [];
         }
         $record = json_decode($raw, true);
-        if (($record['version'] ?? null) !== self::COMPATIBILITY_VERSION || !isset($record['revision'])) {
+        if (!\in_array($record['version'] ?? null, [1, self::COMPATIBILITY_VERSION], true) || !isset($record['revision'])) {
             return null;
         }
         $revision = $record['revision'];
@@ -216,45 +181,38 @@ trait DeviceCompatibilityState
     /** Beim Modulupdate nur bereits gespeicherte Exposes übernehmen. Keine Neuanlage und kein MQTT. */
     private function InitializeDeviceCompatibility(): void
     {
-        $model = $this->ReadAttributeString('Model');
-        if (!DeviceCompatibility::Supports($model) || $this->ReadAttributeString(self::COMPATIBILITY_ATTRIBUTE) !== ''
+        $record = $this->ReadCompatibilityRecord();
+        if ($record === null || ($record['version'] ?? 0) === self::COMPATIBILITY_VERSION
             || $this->ReadPropertyString(self::MQTT_TOPIC) === '' || !IPS_InstanceExists($this->InstanceID)
             || !IPS_GetInstance($this->InstanceID)['ConnectionID']) {
             return;
         }
         $exposes = $this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES);
-        if ($model === 'TS011F_with_threshold' && !DeviceCompatibility::HasTongouBacklight(['exposes' => $exposes])) {
-            return;
-        }
-        if (DeviceCompatibility::Features($model, $exposes) !== null) {
-            $this->ApplyDeviceVariableDefinitions(['model' => $model, 'exposes' => $exposes], false, true);
+        if ($exposes && (!$record || (!$record['pending'] && self::SameCompatibilityDevice($record['scope'], $this->CompatibilityScope())))) {
+            $this->ApplyDeviceVariableDefinitions([
+                'exposes'   => $exposes,
+                'ieeeAddr'  => $record['scope']['ieee'] ?? $this->GetConfiguredIEEE(),
+                'endpoints' => $this->ReadAttributeArray(parent::ATTRIBUTE_DEVICE_ENDPOINTS)
+            ], false, true);
         }
     }
 
     private function ApplyDeviceVariableDefinitions(array $Result, bool $refreshEndpoints, bool $bootstrap = false): void
     {
-        $model = $Result['model'] ?? $this->ReadAttributeString('Model');
-        // Nach Wegfall einer zuvor bestätigten Diagnose darf ein alter Befehl nicht den LED-Modus ändern.
-        $otherVariant = false;
-        if ($model === 'TS011F_with_threshold' && !DeviceCompatibility::HasTongouBacklight($Result)) {
-            $record = $this->ReadCompatibilityRecord();
-            $otherVariant = ($record['model'] ?? '') !== $model
-                || !self::SameCompatibilityDevice($record['scope'], $this->CompatibilityScope());
-        }
-        if (!\is_string($model) || !DeviceCompatibility::Supports($model) || $otherVariant) {
-            $this->ApplyCurrentExposes($Result, $refreshEndpoints);
-            if ($this->ReadAttributeString(self::COMPATIBILITY_ATTRIBUTE) !== '' && \is_string($model)
-                && $model !== '' && $model !== 'Unknown Model' && $Result['exposes'] !== []) {
-                $this->WriteAttributeString(self::COMPATIBILITY_ATTRIBUTE, '');
-            }
-            return;
-        }
-        $this->WithCompatibilityLock(function () use ($model, $Result, $refreshEndpoints, $bootstrap): void
+        $this->WithCompatibilityLock(function () use ($Result, $refreshEndpoints, $bootstrap): void
         {
-            if ($bootstrap && $this->ReadAttributeString(self::COMPATIBILITY_ATTRIBUTE) !== '') {
+            $previous = $this->ReadCompatibilityRecord();
+            if ($bootstrap && ($previous['version'] ?? 0) === self::COMPATIBILITY_VERSION) {
                 return;
             }
-            $fields = DeviceCompatibility::Features($model, $Result['exposes']);
+            $fields = DeviceCompatibility::Features($Result['exposes']);
+            if ($fields === null && $bootstrap) {
+                return;
+            }
+            if ($Result['exposes'] === [] && !$previous) {
+                $this->ApplyCurrentExposes($Result, $refreshEndpoints);
+                return;
+            }
             $scope = $this->CompatibilityScope();
             $ieee = strtolower(trim((string) ($Result['ieeeAddr'] ?? '')));
             if ($fields === null || ($ieee !== '' && (!self::IsMQTTIEEEAddress($ieee)
@@ -264,46 +222,47 @@ trait DeviceCompatibilityState
             if ($ieee !== '') {
                 $scope['ieee'] = $ieee;
             }
-            $fields = DeviceCompatibility::ReconcileAccess($model, $fields, $Result);
-            if ($model === 'ZYA-C4-MOD-S') {
-                $fields = self::VerifyYaleEndpoint($fields, $Result);
-                $this->SetBuffer('YaleReport', '');
-            }
-            $previous = $this->ReadCompatibilityRecord();
-            $same = $previous && $previous['model'] === $model && self::SameCompatibilityDevice($previous['scope'], $scope);
+            $same = $previous && self::SameCompatibilityDevice($previous['scope'], $scope);
             $oldFields = $same ? $previous['fields'] : [];
-            if ($previous === [] && $this->ReadAttributeString('Model') === $model) {
-                $oldFields = DeviceCompatibility::Features($model, $this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES)) ?? [];
+            if ($previous === [] || ($same && $previous['version'] === 1)) {
+                $oldFields += DeviceCompatibility::Features($this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES)) ?? [];
             }
-            // Vor dem ersten Überschreiben sichern. Bei Wiederanlauf bleibt der Ursprung erhalten.
+            $lock = !empty($fields['state']['lock']);
+            if ($lock) {
+                $fields = self::VerifyLockEndpoint($fields, $Result);
+            }
+            $this->SetBuffer('LockReport', '');
+            $this->SetBuffer('SecurityReportedValues', '');
             $original = $same ? $previous['original'] : [];
-            $legacyLock = $model === 'ZYA-C4-MOD-S' && (
-                @IPS_GetObjectIDByIdent('state_1', $this->InstanceID) || @IPS_GetObjectIDByIdent('lock_state_1', $this->InstanceID)
-            );
-            if ($legacyLock && isset($original['state'])) {
-                $original['state']['existing'] = true;
+            if (($previous['version'] ?? 0) === 1) {
+                // Alte, abgeleitete Alarmwerte sind keine Quelle für eine Boolean-Zuordnung.
+                unset($original['alarm']);
             }
-            foreach (['child_lock', 'state', 'alarm'] as $key) {
-                if (!DeviceCompatibility::Applies($model, $key)) {
+            $variables = DeviceCompatibility::VariableFields($fields);
+            $retired = array_diff_key(($same ? $previous['retired'] : []) + DeviceCompatibility::VariableFields($oldFields), $variables);
+            foreach ($fields as $key => $field) {
+                if ($field['type'] !== 'binary') {
                     continue;
                 }
-                $id = @IPS_GetObjectIDByIdent($key, $this->InstanceID);
-                if (isset($original[$key]) && ($original[$key]['id'] === $id || $original[$key]['id'] === false)) {
+                $id = @IPS_GetObjectIDByIdent((string) $key, $this->InstanceID);
+                $old = $oldFields[$key] ?? ($same ? ($previous['retired'][$key] ?? null) : null);
+                $door = $lock && $key === 'state';
+                $changedLock = $door && ($previous['version'] ?? 0) === self::COMPATIBILITY_VERSION
+                    && (empty($old['lock']) || $old['endpoint'] !== $field['endpoint']);
+                if (!$changedLock && isset($original[$key]) && ($original[$key]['id'] === $id || $original[$key]['id'] === false)) {
                     continue;
                 }
-                $feature = $id ? ($oldFields[$key] ?? null) : ($fields[$key] ?? null);
-                if ($id && !$previous && $key === 'child_lock' && str_starts_with($model, 'SR-')
-                    && ($feature['tokens'][0] ?? null) !== 'UNLOCK') {
-                    // Nach einem bereits erfolgten Update belegt das neue Expose die alte Richtung nicht.
-                    $feature = null;
+                $tokens = $id ? ($old['tokens'] ?? []) : $field['tokens'];
+                $childLock = $key === 'child_lock' && \in_array('LOCK', $field['tokens'], true) && \in_array('UNLOCK', $field['tokens'], true);
+                if (!$door && !$childLock && (!$tokens || $tokens === $field['tokens'])) {
+                    unset($original[$key]);
+                    continue;
                 }
-                if ($id || $feature) {
-                    $original[$key] = [
-                        'id'       => $id,
-                        'existing' => (bool) $id || $legacyLock,
-                        'tokens'   => $feature['tokens'] ?? []
-                    ];
-                }
+                $original[$key] = [
+                    'id'       => $id,
+                    'existing' => (bool) $id || ($door && $this->HasLegacyLockVariable()),
+                    'tokens'   => $door ? $field['tokens'] : $tokens
+                ];
             }
             $suspended = $same ? $previous['suspended'] : [];
             foreach (IPS_GetChildrenIDs($this->InstanceID) as $child) {
@@ -312,7 +271,7 @@ trait DeviceCompatibilityState
                 }
                 $ident = IPS_GetObject($child)['ObjectIdent'];
                 $root = explode('__', $ident, 2)[0];
-                if (DeviceCompatibility::Applies($model, $ident) && !(($fields[$root]['access'] ?? 0) & 2)
+                if ((isset($retired[$root]) || isset($retired[$ident]))
                     && IPS_GetVariable($child)['VariableAction'] === $this->InstanceID) {
                     $suspended[$ident] = $child;
                 }
@@ -320,16 +279,13 @@ trait DeviceCompatibilityState
             $record = [
                 'version'   => self::COMPATIBILITY_VERSION,
                 'scope'     => $scope,
-                'model'     => $model,
+                'model'     => $Result['model'] ?? $this->ReadAttributeString('Model'),
                 'fields'    => $fields,
                 'original'  => $original,
                 'suspended' => $suspended,
-                'retired'   => array_diff_key(($same ? $previous['retired'] : []) + $oldFields, $fields),
+                'retired'   => $retired,
                 'pending'   => true
             ];
-            if ($model === 'ZD1-EN' && isset($oldFields['alarm'], $oldFields['contact'], $record['retired']['alarm'])) {
-                $record['retired']['alarm']['independent'] = true;
-            }
             if ($bootstrap) {
                 $record['pending'] = false;
                 $this->StoreCompatibilityRecord($record);
@@ -359,8 +315,7 @@ trait DeviceCompatibilityState
                     unset($record['suspended'][$ident]);
                     continue;
                 }
-                $root = explode('__', $ident, 2)[0];
-                if ((($fields[$root]['access'] ?? 0) & 2) && !$this->HasVariableTypeConflict($ident, $child)) {
+                if ((($variables[$ident]['access'] ?? 0) & 2) && !$this->HasVariableTypeConflict($ident, $child)) {
                     $this->EnableAction($ident);
                     unset($record['suspended'][$ident]);
                 } else {

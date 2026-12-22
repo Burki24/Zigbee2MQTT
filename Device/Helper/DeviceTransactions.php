@@ -44,7 +44,7 @@ trait DeviceTransactions
         if ($payload === [] || array_is_list($payload) || $timeout <= 0) {
             return ['status' => 'invalid', 'data' => []];
         }
-        $policy = $this->DeviceCommandPolicy();
+        $policy = $this->DevicePolicy();
         if (($reason = DeviceCompatibility::RejectReason($policy, $operation, $payload)) !== null) {
             $this->SendDebug(__FUNCTION__, $reason, 0);
             return ['status' => !empty($policy['blocked']) ? 'unavailable' : 'invalid', 'data' => []];
@@ -116,8 +116,8 @@ trait DeviceTransactions
     /** Auch Geräte ohne Bridge müssen nach einer Trennung neu prüfen. */
     private function ResetDeviceTransactionSession(): void
     {
-        $this->SetBuffer('YaleReport', '');
-        $this->SetBuffer('ImouReportedValues', '');
+        $this->SetBuffer('LockReport', '');
+        $this->SetBuffer('SecurityReportedValues', '');
         $this->SetBuffer(self::DEVICE_TRANSACTION_SESSION, bin2hex(random_bytes(12)));
         $this->SetBuffer(self::DEVICE_TRANSACTION_SUPPORT, '');
         $previous = (int) $this->GetBuffer(self::DEVICE_TRANSACTION_PARENT);

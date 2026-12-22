@@ -181,24 +181,39 @@ trait MeteredSwitchTileHelper
         )));
     }
 
-    /**
-     * DP 13 ist kein aus den Kanälen berechneter Zustand. Nur explizite Befehle
-     * zulassen. null kennzeichnet Schalter mit der bisherigen Umschaltfunktion.
-     */
+    /** Einzelne Schaltkanäle können auch benannte Endpunkte haben. */
+    private function GetMeteredSwitchTileExposedIdents(): array
+    {
+        $idents = [];
+        foreach ($this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES) as $expose) {
+            if (($expose['type'] ?? '') !== 'switch') {
+                continue;
+            }
+            foreach ($expose['features'] ?? [] as $feature) {
+                $property = $feature['property'] ?? '';
+                if (($feature['type'] ?? '') === 'binary' && ($property === 'state' || str_starts_with($property, 'state_'))) {
+                    $idents[$property] = true;
+                }
+            }
+        }
+        return array_keys($idents);
+    }
+
+    /** Neben Einzelkanälen ist der globale Zustand kein Summenwert. null erlaubt normales Umschalten. */
     private function GlobalSwitchWritable(): ?bool
     {
-        if (!$this instanceof \Zigbee2MQTTDevice) {
+        $idents = $this->GetMeteredSwitchTileExposedIdents();
+        if (!$this instanceof \Zigbee2MQTTDevice || \count($idents) < 2 || !\in_array('state', $idents, true)) {
             return null;
         }
         $policy = $this->DevicePolicy();
-        if (($policy['model'] ?? '') !== 'ZMS-206EU-3') {
+        $field = $policy['fields']['state'] ?? [];
+        if (($field['endpoint'] ?? '') !== '') {
             return null;
         }
-
-        $field = $policy['fields']['state'] ?? [];
         $id = $this->GetObjectIDByIdent('state');
         if (!$id || !IPS_VariableExists($id) || !empty($policy['blocked']) || !empty($policy['retired']['state'])
-            || !(($field['access'] ?? 0) & 2) || ($field['endpoint'] ?? null) !== ''
+            || ($field['type'] ?? '') !== 'binary' || !(($field['access'] ?? 0) & 2)
             || \array_slice($field['tokens'] ?? [], 0, 2) !== ['ON', 'OFF']) {
             return false;
         }
@@ -232,15 +247,15 @@ trait MeteredSwitchTileHelper
     private function GetMeteredSwitchTileSwitchIdents(): array
     {
         $idents = [];
-        $candidates = ['state', 'state_left', 'state_right'];
-
-        for ($index = 1; $index <= 16; $index++) {
-            $candidates[] = 'state_' . $index;
-            $candidates[] = 'state_l' . $index;
-            $candidates[] = 'state_left_' . $index;
-            $candidates[] = 'state_right_' . $index;
-            $candidates[] = 'state_left_l' . $index;
-            $candidates[] = 'state_right_l' . $index;
+        $candidates = $this->GetMeteredSwitchTileExposedIdents();
+        if (!$candidates) {
+            // Ältere Instanzen ohne gespeicherte Schalter-Exposes.
+            $candidates = ['state', 'state_left', 'state_right'];
+            for ($index = 1; $index <= 16; $index++) {
+                foreach (['state_', 'state_l', 'state_left_', 'state_right_', 'state_left_l', 'state_right_l'] as $prefix) {
+                    $candidates[] = $prefix . $index;
+                }
+            }
         }
 
         $channels = $this->ResolveSwitchChannelIDs($candidates);
