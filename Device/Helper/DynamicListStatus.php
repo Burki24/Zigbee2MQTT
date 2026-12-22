@@ -10,15 +10,6 @@ trait DynamicListStatus
     private const LIST_STATUS_IDS = 'DynamicListStatusIDs';
     private const LIST_STATUS_RETRY = 'DynamicListStatusRetry';
     private const LIST_STATUS_RECOVERY = 'DynamicListStatusRecovery';
-    private const LIST_LABELS = [
-        'faults'                  => 'Fault list',
-        'alarms'                  => 'Alarm list',
-        'targets'                 => 'Radar targets',
-        'mmwave_targets'          => 'Radar targets',
-        'schedule'                => 'Feeding schedule',
-        'gradient'                => 'Color gradient',
-        'weather_alerts_interest' => 'Weather alert interests'
-    ];
     private ?array $publishingListReport = null;
 
     protected function GetListStatusIDs(): array
@@ -28,18 +19,18 @@ trait DynamicListStatus
 
     protected function GetOptionalStatusFeatures(): array
     {
+        $labels = array_map(fn ($context) => $this->Translate($context[0]->Label()), $this->DynamicListContexts());
         $features = $this->GetNativeZoneStatusFeatures();
-        $labels = array_intersect_key(self::LIST_LABELS, $this->DynamicListContexts());
         $usage = array_count_values($labels);
         foreach ($labels as $path => $name) {
-            $label = $this->Translate($name) . ($usage[$name] > 1 ? ' (' . $path . ')' : '');
+            $label = $name . ($usage[$name] > 1 ? ' (' . $path . ')' : '');
             $status = $path . '_report_status';
             $count = $path . '_count';
             if ($this->IsAvailableStatusIdent(self::LIST_STATUS_IDS, $status)) {
                 $features[$status] = [
                     'property' => $status, 'access' => 1, 'type' => 'enum',
                     'label'    => sprintf($this->Translate('%s – report status'), $label),
-                    'values'   => ['unknown', 'reported', 'incomplete', 'conflicting', 'invalid']
+                    'values'   => ['unknown', 'reported', 'incomplete', 'invalid']
                 ];
             }
             if ($this->IsAvailableStatusIdent(self::LIST_STATUS_IDS, $count)) {
@@ -55,10 +46,10 @@ trait DynamicListStatus
 
     protected function IsLocalStatusIdent(string $ident, bool $ownedOnly = false): bool
     {
-        if (str_starts_with($ident, 'native_zone')) {
-            return $this->IsNativeZoneStatusIdent($ident, $ownedOnly);
+        if ($this->IsNativeZoneStatusIdent($ident, $ownedOnly)) {
+            return true;
         }
-        if (!preg_match('/^(.+)_(?:report_status|count)$/D', $ident, $match) || !isset(self::LIST_LABELS[$match[1]])) {
+        if (!preg_match('/^(.+)_(?:report_status|count)$/D', $ident, $match)) {
             return false;
         }
         $ownedOnly = $ownedOnly || !isset($this->DynamicListContexts()[$match[1]]);
@@ -67,7 +58,7 @@ trait DynamicListStatus
 
     protected function CreateOptionalStatusVariable(string $ident, array $feature): bool
     {
-        if (str_starts_with($ident, 'native_zone')) {
+        if ($this->IsNativeZoneStatusIdent($ident)) {
             return $this->CreateNativeZoneStatusVariable($ident, $feature);
         }
         $create = function () use ($ident): bool
@@ -84,19 +75,11 @@ trait DynamicListStatus
         return $this->WithListPayloadLock(fn () => $this->WithListStatusLock($create)) === true;
     }
 
-    protected function ListForWrite(string $ident): string
-    {
-        if ($ident === 'alarm_active' && !empty($this->DynamicListContexts()['alarms'][0]->alarmValues)) {
-            return 'alarms';
-        }
-        return explode('__', $ident, 2)[0];
-    }
-
     /** Der Abschluss folgt allen bisherigen Payload-Schreibvorgängen, auch bei gleicher Meldung. */
     protected function CompleteDynamicListReport(array $reports, array $failures): void
     {
         if ($failures) {
-            $failed = array_intersect_key($reports, array_flip(array_map($this->ListForWrite(...), $failures)));
+            $failed = array_intersect_key($reports, $failures);
             $this->RejectDynamicListReport($failed);
             $reports = array_diff_key($reports, $failed);
         }
@@ -125,6 +108,15 @@ trait DynamicListStatus
             && $report['scope'] === ($this->DynamicListContexts()[$path][1] ?? null);
     }
 
+    private function OwnedListPaths(): array
+    {
+        $paths = [];
+        foreach ($this->GetListStatusIDs() as $ident => $id) {
+            $paths[preg_replace('/_(?:report_status|count)$/D', '', $ident)] = true;
+        }
+        return $paths;
+    }
+
     private function ResetListStatus(array $paths): void
     {
         if (!$paths || !$this->GetListStatusIDs()) {
@@ -146,7 +138,7 @@ trait DynamicListStatus
         if ($id !== false) {
             return ($this->ReadAttributeArray($attribute)[$ident] ?? null) === $id;
         }
-        return !$ownedOnly && !$this->HasExposeProperty($ident);
+        return !$ownedOnly && !isset($this->exposePaths[$ident]) && !$this->HasExposeProperty($ident);
     }
 
     private function RegisterOptionalStatus(string $attribute, string $ident, array $feature): bool
@@ -243,9 +235,9 @@ trait DynamicListStatus
         $paths = $this->GetBuffer(self::LIST_STATUS_RECOVERY) ?: $this->GetBuffer(self::LIST_STATUS_RETRY);
         if ($paths === '1') {
             // Der frühere Marker gehörte zur einzigen gepufferten Liste.
-            return array_intersect_key(self::LIST_LABELS, $this->StoredDynamicListReports());
+            return array_intersect_key($this->OwnedListPaths(), $this->StoredDynamicListReports());
         }
-        return array_intersect_key(self::LIST_LABELS, array_flip(explode(',', $paths)));
+        return array_intersect_key($this->OwnedListPaths(), array_flip(explode(',', $paths)));
     }
 
     private function TryListStatusOperation(string $name, \Closure $operation): bool

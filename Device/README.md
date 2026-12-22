@@ -387,7 +387,11 @@ Die bisherige Temperaturvariable behält ihre ID und Bedienung. Ältere Converte
 
 **Dynamische Listen in Automationen**
 
-Unter **Erweiterte Geräteeinstellungen → Variablen** kannst du für jede unterstützte MQTT-Liste den Meldungsstatus und die Anzahl einzeln als schreibgeschützte Variablen anlegen. Das gilt auch, wenn ein Gerät mehrere Listen anbietet. Die Auswahl verwendet bereits vorliegende Meldungen und löst keine Geräteabfrage aus. Bestehende Positionsvariablen behalten ihre IDs, Werte und Aktualisierungsreihenfolge.
+Unter **Erweiterte Geräteeinstellungen → Variablen** kannst du für jede lesbare MQTT-Liste mit eindeutig beschriebenen Elementen `<Pfad>_report_status` und `<Pfad>_count` einzeln anlegen. Die Auswahl verwendet bereits vorliegende Meldungen und löst keine Geräteabfrage aus. Die Tabelle zeigt Beispiele. Neue Property-Namen erfordern kein Modulupdate.
+
+Das Modul liest `type: list` und `item_type` aus dem Expose. Eine Liste kann Zahlen, Binärwerte, Auswahlwerte, Text, zusammengesetzte Objekte und weitere Listen enthalten. Das Modul prüft die angegebenen Längen, Wertebereiche, Schrittweiten, Binärwerte und Auswahlmöglichkeiten. Beispielsweise enthält `temperature_history__0` die erste Temperatur und `records__0__samples__1` den zweiten Messwert des ersten Eintrags. Die Anzahl bezieht sich auf die äußere Liste. Die Positionen beginnen bei null. Werte dürfen sich wiederholen. Ein Feld namens `id` ändert die Reihenfolge nicht.
+
+Neue Positionsvariablen übernehmen Datentyp und Einheit aus dem Expose. Sie sind auch dann schreibgeschützt, wenn das Gerät vollständige Listen annimmt. Vorhandene Variablen behalten IDs, Typen, eigene Aktionen und Aktualisierungsreihenfolge. Eine bisher als Text gespeicherte Zahl bleibt Text. Fehlende Werte behalten ihren letzten Stand. Ein typgerechter Wert kann eine Position auch außerhalb der angegebenen Grenzen aktualisieren. Prüfe deshalb vor der Auswertung den Meldungsstatus.
 
 | Liste (Beispielgerät) | Meldungsstatus (String) | Anzahl (Integer) |
 | --- | --- | --- |
@@ -407,13 +411,14 @@ Unter **Erweiterte Geräteeinstellungen → Variablen** kannst du für jede unte
 | --- | --- |
 | `reported` | Die Liste entspricht dem Expose. Die Anzahl gibt die gemeldeten Positionen an. |
 | `incomplete` | Angaben fehlen. Bei einer auswertbaren Teilliste zählt die Anzahl nur die empfangenen Positionen. |
-| `conflicting` | Alarmstatus und Alarmliste widersprechen sich. |
 | `invalid` | Die Struktur oder ein Wert der Liste ist ungültig. |
 | `unknown` | Es liegt keine verlässliche Meldung vor, etwa nach einem Neustart, Topicwechsel oder einer vom Broker gespeicherten Meldung. |
 
 Beispiel für einen Tuya-Zähler. Werte `faults__1` nur aus, wenn `faults_report_status` den Wert `reported` hat und `faults_count` mindestens 2 beträgt. Bei `reported` und Anzahl 0 wurde eine leere Liste gemeldet. Die bisherigen Fehlerwerte bleiben gespeichert. Nach einer Umsortierung kann an derselben Position ein anderer Fehler stehen.
 
-Ohne auswertbare Länge bleibt die letzte Anzahl erhalten. Auch der Anfangswert 0 allein ist keine Entwarnung. Wenn ein passendes binäres `alarm_active` vorliegt, prüft das Modul auch, ob Alarmzustand und Alarmliste zusammenpassen. `reported` bestätigt die empfangene Liste. Bei Teilmeldungen, etwa für `weather_alerts_interest`, kann sie nur einen Ausschnitt enthalten. Für die direkte Bestätigung nativer FP400-Zonen gilt weiterhin `native_zones_valid`.
+Ohne auswertbare Länge bleibt die letzte Anzahl erhalten. Auch der Anfangswert 0 allein ist keine Entwarnung. `reported` beschreibt die empfangene Liste, die bei Teilmeldungen nur einen Ausschnitt enthalten kann. Für die direkte Bestätigung nativer FP400-Zonen gilt weiterhin `native_zones_valid`.
+
+**Nach dem Update** prüfe Automationen, die `conflicting` ausgewertet oder eine Änderung von `alarm_active` als Listenereignis genutzt haben. Beide Exposes sind unabhängig. Verwende für Änderungen des Alarmzustands direkt `alarm_active`. Der Listenstatus liefert kein `conflicting` mehr. Bis zur nächsten aktuellen Meldung kann er `unknown` anzeigen.
 
 **Aqara FP400 – Radarziele.** Zigbee2MQTT veröffentlicht neue `targets` nur bei aktivierter [Geräteoption `tracking`](https://www.zigbee2mqtt.io/devices/FP400.html#options). Sie ist standardmäßig ausgeschaltet. Beim Anlegen der beiden Statusvariablen bleibt diese Einstellung unverändert. Bereits veröffentlichte Positionsdaten können nach dem Ausschalten im Cache verbleiben.
 
@@ -421,7 +426,7 @@ Bei `unknown` mit dem Anfangswert `0` liegt noch keine verlässliche Liste vor. 
 
 Das Modul verarbeitet überlappende Listenmeldungen je Gerät nacheinander. Bleibt die Verarbeitung länger als fünf Sekunden blockiert, verwirft das Modul die wartenden Listendaten und setzt den Status auf `unknown`. Unabhängige Messwerte derselben Meldung werden weiter verarbeitet. Wechselt das Gerät oder das MQTT-Topic, verliert die bisherige Meldung ihre Gültigkeit. Ein später gestartetes Skript kann bereits die Werte der nächsten Meldung lesen.
 
-Scheitert das Schreiben einer Listenposition oder von `alarm_active`, setzt das Modul den Meldungsstatus auf `unknown` und wartet auf eine neue Meldung. Die letzte Anzahl bleibt erhalten. Bei einem blockierten oder fehlgeschlagenen Schreibzugriff auf die optionalen Statusvariablen versucht das Modul die Aktualisierung nach zwei Sekunden lokal erneut. Dabei schreibt es die Positionswerte nicht erneut. Lässt sich der Timer nicht starten, prüft das Modul den Status beim nächsten Abgleich der Geräteeinstellungen. Solange Symcon den Status nicht schreiben kann, kann der vorherige Wert sichtbar bleiben.
+Scheitert das Schreiben einer Listenposition, setzt das Modul den Meldungsstatus auf `unknown` und wartet auf eine neue Meldung. Die letzte Anzahl bleibt erhalten. Bei einem blockierten oder fehlgeschlagenen Schreibzugriff auf die optionalen Statusvariablen versucht das Modul die Aktualisierung nach zwei Sekunden lokal erneut. Dabei schreibt es die Positionswerte nicht erneut. Lässt sich der Timer nicht starten, prüft das Modul den Status beim nächsten Abgleich der Geräteeinstellungen. Solange Symcon den Status nicht schreiben kann, kann der vorherige Wert sichtbar bleiben.
 
 **Aqara FP400 – Status der nativen Sensorzonen**
 
@@ -489,7 +494,7 @@ Die Wartung schützt die Positionen **aller erkannten dynamischen Listen**. Ist 
 
 Meldet ein Zähler beispielsweise nur noch einen Fehler, bleibt `faults__1` mit seinem letzten Wert erhalten. **Position zuletzt nicht gemeldet** bezieht sich auf die letzte Listenmeldung. Der Fehler kann nach einer Umsortierung an einer anderen Position stehen. Fehlt bei einem weiterhin gemeldeten Ziel nur die Zone, erscheint allein das betroffene Feld unter **Fehlendes Feld an dieser Listenposition**.
 
-Bei unvollständigen, widersprüchlichen oder ungültigen Meldungen zeigt die Wartung den jeweiligen Prüfgrund an. Ohne verlässliche Meldung bleibt die Zuordnung unbestätigt. Das gilt auch nach einem Neustart oder bei einer vom Broker gespeicherten Meldung. `alarm_active` gibt Auskunft über den Alarmzustand, auch wenn alte Alarmdetails weiterhin angezeigt werden.
+Bei unvollständigen oder ungültigen Meldungen zeigt die Wartung den jeweiligen Prüfgrund an. Ohne verlässliche Meldung bleibt die Zuordnung unbestätigt. Das gilt auch nach einem Neustart oder bei einer vom Broker gespeicherten Meldung. `alarm_active` gibt Auskunft über den Alarmzustand, auch wenn alte Alarmdetails weiterhin angezeigt werden.
 
 Die geschützten Variablen lassen sich in der Wartung auch über ältere Suchergebnisse nicht löschen. Ihre IDs, letzten Werte und benutzerdefinierten Einstellungen bleiben erhalten. Starte nach einer neuen Meldung oder einem Direktabruf den Suchlauf erneut, um die Einstufung zu aktualisieren.
 

@@ -33,11 +33,17 @@ trait PayloadStructureHelper
      *
      * @see \Zigbee2MQTT\ModulBase::processPayload()
      */
-    protected function flattenPayload(array $payload, string $prefix = ''): array
+    protected function flattenPayload(array $payload, string $prefix = '', array $lists = []): array
     {
         $result = [];
 
         foreach ($payload as $key => $value) {
+
+            $newKey = $prefix ? $prefix . '__' . $key : $key;
+            if (isset($lists[$newKey])) {
+                $result[$newKey] = $value;
+                continue;
+            }
 
             // Composite-Keys überspringen, die in SKIP_COMPOSITES definiert sind und auf oberster Ebene gesetzt sind
             if ($prefix === '' && \in_array($key, self::SKIP_COMPOSITES) && \is_array($value)) {
@@ -52,9 +58,8 @@ trait PayloadStructureHelper
                 continue;
             }
 
-            $newKey = $prefix ? $prefix . '__' . $key : $key;
             if (\is_array($value)) {
-                $result = array_merge($result, $this->flattenPayload($value, $newKey));
+                $result = array_merge($result, $this->flattenPayload($value, $newKey, $lists));
             } else {
                 $result[$newKey] = $value;
             }

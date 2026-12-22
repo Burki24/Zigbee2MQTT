@@ -95,6 +95,9 @@ trait DeviceActionHelper
             return false;
         }
         if ($this instanceof \Zigbee2MQTTDevice) {
+            if ($this->IsListPosition($ident)) {
+                return false;
+            }
             $guard = $this->ReadAttributeArray(self::ATTRIBUTE_VARIABLE_UPDATE_GUARDS)[$ident] ?? null;
             if ($guard !== null && $guard['id'] === $this->GetObjectIDByIdent($ident)) {
                 return false;

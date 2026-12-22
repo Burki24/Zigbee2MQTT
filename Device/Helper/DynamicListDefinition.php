@@ -4,174 +4,222 @@ declare(strict_types=1);
 
 namespace Zigbee2MQTT;
 
-/** Optionale Auswertung gemeldeter Listen. native_zones bleibt dem FP400-Editor vorbehalten. */
+/** Ein lesbares Listen-Expose. Die MQTT-Position ist der einzige Schlüssel einer Zeile. */
 final class DynamicListDefinition
 {
-    // Elementtyp, Identität innerhalb einer Meldung und gegebenenfalls das vollständige Feldschema.
-    private const FORMATS = [
-        'faults'                  => ['enum', 'code'],
-        'alarms'                  => ['enum', 'code'],
-        'weather_alerts_interest' => ['enum', 'code'],
-        'mmwave_targets'          => ['composite', 'target', ['id', 'x', 'y', 'z', 'dop']],
-        'targets'                 => ['composite', 'target', ['id', 'x', 'y', 'zone']],
-        'schedule'                => ['composite', 'position', ['days', 'hour', 'minute', 'size']],
-        'gradient'                => ['text', 'position']
-    ];
-
     private function __construct(
         public readonly string $path,
-        public readonly string $identity,
-        private readonly array $fields,
-        private readonly array $codes,
-        private readonly int $minLength,
-        private readonly int $maxLength,
-        public readonly array $alarmValues
+        private readonly array $schema
     ) {
     }
 
-    public static function IsRelevant(array $payload): bool
-    {
-        return array_key_exists('alarm_active', $payload) || array_intersect_key($payload, self::FORMATS) !== [];
-    }
-
     /** @return array<string, ?self> Bei mehrdeutiger Property schützt die Wartung nur die vorhandenen Positionen. */
-    public static function Resolve(array $exposes): array
+    public static function Resolve(array $exposes, array &$properties = []): array
     {
         $definitions = [];
-        $seen = [];
-        foreach ($exposes as $feature) {
-            $path = $feature['property'] ?? null;
-            if (!\is_string($path) || !isset(self::FORMATS[$path])) {
-                continue;
-            }
-            $definition = self::FromExpose($path, $feature, $exposes);
-            if ($definition !== null || isset($definitions[$path])) {
-                $definitions[$path] = isset($seen[$path]) ? null : $definition;
-            }
-            $seen[$path] = true;
-        }
+        $properties = [];
+        self::Collect($exposes, '', $definitions, $properties);
         return $definitions;
     }
 
-    /** Die Position beschreibt die MQTT-Variable, eine Ziel-ID nur das jeweilige Telegramm. */
-    public function Inspect(mixed $entries, mixed $active): array
+    public function Label(): string
     {
-        if (!\is_array($entries) || !array_is_list($entries)
-            || \count($entries) < $this->minLength || \count($entries) > $this->maxLength) {
+        $label = $this->schema['label'] ?? '';
+        return \is_string($label) && $label !== '' ? $label : ucfirst(preg_replace('/_+/', ' ', $this->path));
+    }
+
+    public function Structured(): bool
+    {
+        return \in_array($this->schema['item_type']['type'], ['composite', 'list'], true);
+    }
+
+    /** Unterscheidet eine fehlende Property von einem expliziten null. */
+    public function Read(array|\stdClass $payload, mixed &$value): bool
+    {
+        $value = $payload;
+        foreach (explode('__', $this->path) as $key) {
+            if ($value instanceof \stdClass) {
+                $value = (array) $value;
+            }
+            if (!\is_array($value) || !array_key_exists($key, $value)) {
+                return false;
+            }
+            $value = $value[$key];
+        }
+        return true;
+    }
+
+    public function Remove(array &$payload): void
+    {
+        $keys = explode('__', $this->path);
+        $key = array_pop($keys);
+        foreach ($keys as $parent) {
+            $payload = &$payload[$parent];
+        }
+        unset($payload[$key]);
+    }
+
+    /** Nur die Metadaten werden gepuffert. Die Werte gehen in MQTT-Reihenfolge an die Payload-Verarbeitung. */
+    public function Inspect(mixed $entries, array &$positions): array
+    {
+        $positions = [];
+        if (!\is_array($entries)) {
             return ['status' => 'invalid'];
         }
-
         $slots = [];
-        $seen = [];
-        $status = 'reported';
+        $valid = self::ValidList($this->schema, $entries);
+        $complete = true;
         foreach ($entries as $position => $entry) {
             $fields = [];
-            $id = $position;
-            if ($this->identity === 'code') {
-                if (!\is_string($entry) || $entry === '' || !\in_array($entry, $this->codes, true)) {
-                    return ['status' => 'invalid'];
-                }
-                $id = $entry;
-            } elseif ($this->path === 'gradient') {
-                if (!\is_string($entry) || !preg_match('/\A#[0-9a-f]{6}\z/i', $entry)) {
-                    return ['status' => 'invalid'];
-                }
-            } else {
-                if (!$entry instanceof \stdClass) {
-                    return ['status' => 'invalid'];
-                }
-                foreach ($this->fields as $field => $feature) {
-                    if (!isset($entry->$field)) {
-                        $status = 'incomplete';
-                        continue;
-                    }
-                    if (!self::AcceptField($feature, $entry->$field)) {
-                        return ['status' => 'invalid'];
-                    }
-                    $fields[] = $field;
-                }
-                if ($this->identity === 'target') {
-                    $id = $entry->id ?? null;
-                }
+            $valid = self::Visit($this->schema['item_type'], $entry, '', $fields, $complete) && $valid;
+            foreach ($fields as $field => $pair) {
+                $positions[$this->path . '__' . $position . $field] = $pair;
             }
-            if ($id !== null) {
-                if (isset($seen[$id])) {
-                    return ['status' => 'invalid'];
-                }
-                $seen[$id] = true;
-            }
-            $slots[] = ['id' => $id, 'fields' => $fields];
+            $slots[] = ['id' => $position, 'fields' => $this->Structured()
+                ? array_map(static fn ($field) => substr($field, 2), array_keys($fields)) : []];
         }
-
-        if ($this->alarmValues !== []) {
-            if ($active === null) {
-                $status = 'incomplete';
-            } elseif (!\in_array($active, $this->alarmValues, true)) {
-                return ['status' => 'invalid'];
-            } elseif ($active !== $this->alarmValues[$entries === [] ? 'off' : 'on']) {
-                return ['status' => 'conflicting'];
-            }
+        if (!$valid) {
+            return ['status' => 'invalid'];
         }
-        return ['status' => $status, 'mqttSlots' => $slots];
+        return ['status' => $complete ? 'reported' : 'incomplete', 'mqttSlots' => $slots];
     }
 
-    private static function FromExpose(string $path, array $list, array $exposes): ?self
+    private static function Collect(array $features, string $prefix, array &$definitions, array &$seen): void
     {
-        $format = self::FORMATS[$path];
-        [$type, $identity] = $format;
-        $item = $list['item_type'] ?? [];
-        $min = $list['length_min'] ?? 0;
-        $max = $list['length_max'] ?? PHP_INT_MAX;
-        if (!self::Matches($list, 'list') || !self::Matches($item, $type)
-            || !\is_int($min) || !\is_int($max) || $min < 0 || $max < $min
-            || ($path === 'gradient' && ($item['name'] ?? null) !== 'hex')) {
-            return null;
-        }
-        $fields = [];
-        if ($type === 'composite') {
-            $features = $item['features'] ?? null;
-            if (!\is_array($features) || \count($features) !== \count($format[2])) {
-                return null;
-            }
-            foreach ($features as $feature) {
-                $field = $feature['property'] ?? null;
-                if (!\in_array($field, $format[2], true) || isset($fields[$field])
-                    || !self::Matches($feature, $field === 'days' ? 'enum' : 'numeric')) {
-                    return null;
+        foreach ($features as $feature) {
+            $type = $feature['type'] ?? null;
+            $key = $feature['property'] ?? $feature['name'] ?? null;
+            $path = self::Key($key) ? $prefix . $key : null;
+            if ($path !== null) {
+                if (isset($definitions[$path])) {
+                    $definitions[$path] = null;
                 }
-                $fields[$field] = $feature;
-            }
-        }
-        $alarmValues = [];
-        if ($path === 'alarms') {
-            foreach ($exposes as $feature) {
-                if (($feature['property'] ?? null) === 'alarm_active' && self::Matches($feature, 'binary')
-                    && isset($feature['value_off'], $feature['value_on']) && $feature['value_off'] !== $feature['value_on']) {
-                    $alarmValues = ['off' => $feature['value_off'], 'on' => $feature['value_on']];
-                    break;
+                if ($type === 'list' && ($prefix !== '' || isset($feature['access'])) && self::ValidSchema($feature)) {
+                    $definitions[$path] = isset($seen[$path]) ? null : new self($path, $feature);
                 }
+                $seen[$path] = $type === 'list' || ($seen[$path] ?? false);
+            }
+            // Funktionsgruppen bündeln Exposes, nur Composites bilden ein JSON-Objekt.
+            if (\is_array($feature['features'] ?? null) && ($type !== 'composite' || ($path !== null && self::Readable($feature)))) {
+                self::Collect($feature['features'], $type === 'composite' ? $path . '__' : $prefix, $definitions, $seen);
             }
         }
-        return new self($path, $identity, $fields, $type === 'enum' ? $item['values'] : [], $min, $max, $alarmValues);
     }
 
-    private static function Matches(mixed $feature, string $type): bool
+    private static function Key(mixed $key): bool
     {
-        $access = $feature['access'] ?? null;
-        if (($feature['type'] ?? null) !== $type || !\is_int($access) || $access < 1 || $access > 7 || ($access & 1) === 0) {
+        return \is_string($key) && !str_contains($key, '__') && preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*$/D', $key);
+    }
+
+    private static function Readable(array $feature): bool
+    {
+        return !array_key_exists('access', $feature) || \in_array($feature['access'], [1, 3, 5, 7], true);
+    }
+
+    private static function ValidSchema(mixed &$feature): bool
+    {
+        if (!\is_array($feature) || !self::Readable($feature)) {
             return false;
         }
-        $values = $feature['values'] ?? [];
-        return $type !== 'enum' || (\is_array($values) && array_is_list($values) && $values !== [] && array_filter($values, 'is_string') === $values);
+        switch ($feature['type'] ?? '') {
+            case 'list':
+                $min = $feature['length_min'] ?? 0;
+                $max = $feature['length_max'] ?? PHP_INT_MAX;
+                return \is_int($min) && \is_int($max) && $min >= 0 && $max >= $min
+                    && isset($feature['item_type']) && self::ValidSchema($feature['item_type']);
+            case 'composite':
+                $children = $feature['features'] ?? [];
+                if (!\is_array($children) || !$children || !array_is_list($children)) {
+                    return false;
+                }
+                $fields = [];
+                foreach ($children as $child) {
+                    $key = $child['property'] ?? $child['name'] ?? null;
+                    if (!self::Key($key) || isset($fields[$key]) || !self::ValidSchema($child)) {
+                        return false;
+                    }
+                    $fields[$key] = $child;
+                }
+                $feature['features'] = $fields;
+                return true;
+            case 'enum':
+                $values = $feature['values'] ?? [];
+                return \is_array($values) && $values && array_is_list($values) && array_filter($values, 'is_string') === $values;
+            case 'binary':
+                $on = $feature['value_on'] ?? true;
+                $off = $feature['value_off'] ?? false;
+                return isset($feature['value_on']) === isset($feature['value_off']) && \is_scalar($on) && \is_scalar($off) && $on !== $off;
+            case 'numeric':
+                foreach (['value_min', 'value_max', 'value_step'] as $limit) {
+                    if (isset($feature[$limit]) && !self::Number($feature[$limit])) {
+                        return false;
+                    }
+                }
+                return ($feature['value_min'] ?? -INF) <= ($feature['value_max'] ?? INF) && ($feature['value_step'] ?? 1) > 0;
+            default:
+                return ($feature['type'] ?? '') === 'text';
+        }
     }
 
-    private static function AcceptField(array $feature, mixed $value): bool
+    private static function Number(mixed $value): bool
     {
-        if ($feature['type'] === 'enum') {
-            return \in_array($value, $feature['values'], true);
+        return \is_int($value) || (\is_float($value) && is_finite($value));
+    }
+
+    private static function ValidList(array $feature, mixed $value): bool
+    {
+        return \is_array($value) && array_is_list($value)
+            && \count($value) >= ($feature['length_min'] ?? 0) && \count($value) <= ($feature['length_max'] ?? PHP_INT_MAX);
+    }
+
+    private static function Visit(array $feature, mixed $value, string $suffix, array &$fields, bool &$complete): bool
+    {
+        if ($feature['type'] === 'composite') {
+            if (!$value instanceof \stdClass) {
+                return false;
+            }
+            $valid = true;
+            $children = $feature['features'];
+            foreach ($value as $key => $child) {
+                if (isset($children[$key]) && $child !== null) {
+                    $valid = self::Visit($children[$key], $child, $suffix . '__' . $key, $fields, $complete) && $valid;
+                    unset($children[$key]);
+                }
+            }
+            $complete = $complete && !$children;
+            return $valid;
         }
-        return (\is_int($value) || ($feature['property'] !== 'id' && \is_float($value) && is_finite($value)))
-            && (!isset($feature['value_min']) || $value >= $feature['value_min'])
-            && (!isset($feature['value_max']) || $value <= $feature['value_max']);
+        if ($feature['type'] === 'list') {
+            if (!\is_array($value)) {
+                return false;
+            }
+            $valid = self::ValidList($feature, $value);
+            foreach ($value as $key => $child) {
+                $valid = self::Visit($feature['item_type'], $child, $suffix . '__' . $key, $fields, $complete) && $valid;
+            }
+            return $valid;
+        }
+        // Typgerechte Rohwerte bleiben für Automationen sichtbar, auch wenn ein Grenzwert verletzt ist.
+        $compatible = match ($feature['type']) {
+            'enum', 'text' => \is_string($value),
+            'binary'       => $value === ($feature['value_on'] ?? true) || $value === ($feature['value_off'] ?? false),
+            'numeric'      => self::Number($value)
+        };
+        if (!$compatible) {
+            return false;
+        }
+        $fields[$suffix] = [$feature, $value];
+        return match ($feature['type']) {
+            'enum'    => \in_array($value, $feature['values'], true),
+            'numeric' => $value >= ($feature['value_min'] ?? -INF) && $value <= ($feature['value_max'] ?? INF)
+                && (!isset($feature['value_step']) || self::OnStep($value - ($feature['value_min'] ?? 0), $feature['value_step'])),
+            default => true
+        };
+    }
+
+    private static function OnStep(float $offset, float $step): bool
+    {
+        $steps = $offset / $step;
+        return abs($steps - round($steps)) < 1E-8;
     }
 }

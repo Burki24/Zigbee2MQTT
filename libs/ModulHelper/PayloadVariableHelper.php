@@ -125,6 +125,40 @@ trait PayloadVariableHelper
         $this->updatePayloadPresetVariable($ident, $value);
     }
 
+    /** Positionsvariablen niemals umregistrieren. Insbesondere ältere String-Archive behalten ihre Rohwerte. */
+    private function processListPosition(string $key, array $feature, mixed $value): bool
+    {
+        $id = $this->GetObjectIDByIdent($key);
+        if ($id === false) {
+            $feature['property'] = $key;
+            $feature['access'] = 1;
+            $type = match ($feature['type']) {
+                'binary'  => 'bool',
+                'numeric' => isset($feature['value_step']) && floor($feature['value_step']) == $feature['value_step']
+                    && floor($feature['value_min'] ?? 0) == ($feature['value_min'] ?? 0) ? 'int' : 'float',
+                default => 'string'
+            };
+            $feature['listPosition'] = $type;
+            if (!$this->CanCreateVariable($key, $feature, 'payload', $value)) {
+                return true;
+            }
+            $this->registerFeatureVariableByType($feature, $key, $key, $type, $this->BuildFeaturePresentation($feature) ?? '', null);
+            $this->DisableAction($key);
+            $id = $this->GetObjectIDByIdent($key);
+        }
+        $type = IPS_GetVariable($id)['VariableType'];
+        if ($type === VARIABLETYPE_BOOLEAN && $feature['type'] === 'binary') {
+            $value = $value === ($feature['value_on'] ?? true);
+        }
+        $compatible = match ($type) {
+            VARIABLETYPE_BOOLEAN => \is_bool($value),
+            VARIABLETYPE_INTEGER => \is_int($value) || (\is_float($value) && (int) $value == $value),
+            VARIABLETYPE_FLOAT   => \is_int($value) || \is_float($value),
+            default              => true
+        };
+        return $compatible && $this->SetValue($key, $value);
+    }
+
     /**
      * Verarbeitet Composite-Key-Variablen wie color_options__execute_if_off.
      */
@@ -149,9 +183,7 @@ trait PayloadVariableHelper
             $this->synchronizeVariableAction($key);
         }
 
-        if (!$this->SetValue($key, $value)) {
-            $this->failedListWrites[] = $key;
-        }
+        $this->SetValue($key, $value);
         return true;
     }
 
@@ -255,9 +287,7 @@ trait PayloadVariableHelper
             return false;
         }
 
-        if (!$this->WritePayloadVariable($ident, $variableID, $value) && $ident === 'alarm_active') {
-            $this->failedListWrites[] = $ident;
-        }
+        $this->WritePayloadVariable($ident, $variableID, $value);
         return true;
     }
 
@@ -332,9 +362,7 @@ trait PayloadVariableHelper
         }
 
         $this->synchronizeVariableAction($ident, $variableProps);
-        if (!$this->SetValue($ident, $value) && $ident === 'alarm_active') {
-            $this->failedListWrites[] = $ident;
-        }
+        $this->SetValue($ident, $value);
     }
 
     /**

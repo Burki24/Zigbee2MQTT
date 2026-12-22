@@ -188,7 +188,11 @@ The original temperature variable keeps its ID and controls. Older converters th
 
 **Dynamic lists in automations**
 
-Under **Advanced device settings → Variables**, you can add the report status and count as separate read-only variables for each supported MQTT list, including multiple lists on one device. Selection uses available reports without querying the device. Existing positional variables keep their IDs, values and update order.
+Under **Advanced device settings → Variables**, you can add `<path>_report_status` and `<path>_count` separately for each readable MQTT list with an unambiguous element definition. Selection uses available reports without querying the device. The table shows examples. New property names need no module update.
+
+The module reads `type: list` and `item_type` from the expose. Elements can be numbers, binary values, enumerations, text, composite objects or nested lists. The module checks the declared lengths, ranges, steps, binary tokens and choices. For example, `temperature_history__0` holds the first temperature and `records__0__samples__1` the second sample of the first record. The count always refers to the outer list. Positions start at zero. Repeated values are allowed. A field named `id` does not change the order.
+
+New positional variables use the exposed type and unit. They are read-only even when the device accepts a complete list. Existing variables keep their IDs, types, custom actions and update order. A number previously stored as text stays text. Missing values keep their last reading. A value of the correct type can still update a position outside the declared range. Check the report status before using the values.
 
 | List (example device) | Report status (String) | Count (Integer) |
 | --- | --- | --- |
@@ -208,13 +212,14 @@ Under **Advanced device settings → Variables**, you can add the report status 
 | --- | --- |
 | `reported` | The list matches the expose. The count gives the number of reported positions. |
 | `incomplete` | Some information is missing. For a usable partial list, the count covers only the positions received. |
-| `conflicting` | The alarm state and alarm list disagree. |
 | `invalid` | The list structure or a value is invalid. |
 | `unknown` | No reliable report is available, for example after a restart, a topic change or a retained message. |
 
 For example, on a Tuya meter read `faults__1` only when `faults_report_status` is `reported` and `faults_count` is at least 2. A count of 0 with `reported` means an empty list was received. Previous fault values remain stored. A different fault may occupy the same position after reordering.
 
-The count keeps its previous value when no usable length is available. The initial 0 alone cannot establish that all faults have cleared. If the definition includes a matching binary `alarm_active`, the module checks whether the alarm state and list agree. `reported` confirms the list as received. For partial reports, such as `weather_alerts_interest`, the list may cover only a subset. Direct confirmation of native FP400 zones still uses `native_zones_valid`.
+The count keeps its previous value when no usable length is available. The initial 0 alone cannot establish that all faults have cleared. `reported` describes the received list, which may cover only a subset. Direct confirmation of native FP400 zones still uses `native_zones_valid`.
+
+**After updating**, check automations that used `conflicting` or treated a change in `alarm_active` as a list event. The two exposes are independent. Monitor `alarm_active` directly for alarm changes. The list status no longer produces `conflicting`. A status may show `unknown` until the next live report.
 
 **Aqara FP400 radar targets.** Zigbee2MQTT publishes new `targets` only when the [`tracking` device option](https://www.zigbee2mqtt.io/devices/FP400.html#options) is enabled. It defaults to off. Creating the two status variables leaves this setting unchanged. Previously published positions may remain cached after tracking is turned off.
 
@@ -222,7 +227,7 @@ A status of `unknown` with the initial count of `0` means that no reliable list 
 
 The module processes overlapping list reports one at a time for each device. If processing stays blocked for more than five seconds, the module discards the waiting list data and sets the status to `unknown`. It still processes unrelated readings from the same message. A device or MQTT topic change invalidates the previous report. A script that starts later may already see values from the next report.
 
-If a positional write or an `alarm_active` write fails, the module sets the report status to `unknown` and waits for a new report. The previous count stays in place. If an optional status write is blocked or fails, the module retries locally after two seconds without rewriting the positions. If the timer cannot start, the module checks the status the next time it synchronizes the device settings. The previous status may remain visible while Symcon cannot write the variable.
+If a positional write fails, the module sets the report status to `unknown` and waits for a new report. The previous count stays in place. If an optional status write is blocked or fails, the module retries locally after two seconds without rewriting the positions. If the timer cannot start, the module checks the status the next time it synchronizes the device settings. The previous status may remain visible while Symcon cannot write the variable.
 
 **Aqara FP400 native zone status**
 
@@ -271,7 +276,7 @@ Maintenance protects positions in **all recognized dynamic lists**. If the same 
 
 For example, when a meter reports only one fault, `faults__1` keeps its last value. **Position missing from last list report** refers to that report. A fault may have moved to another position. If a target is still present and only its zone is missing, only the zone field appears under **Field missing at this list position**.
 
-Maintenance flags incomplete, conflicting or invalid reports separately. Positions remain unconfirmed until a usable report arrives, including after a restart or a retained MQTT message. Check `alarm_active` for the alarm state even when earlier alarm details are still visible.
+Maintenance flags incomplete or invalid reports separately. Positions remain unconfirmed until a usable report arrives, including after a restart or a retained MQTT message. Check `alarm_active` for the alarm state even when earlier alarm details are still visible.
 
 Maintenance blocks deletion of protected variables even through older scan results. Variable IDs, last values and custom settings are preserved. Run the scan again after a new report or direct read to refresh the results.
 

@@ -24,9 +24,7 @@ final class StaleVariableCleanupHelper
     private const GROUP_MODULE_ID = '{11BF3773-E940-469B-9DD7-FB9ACD7199A2}';
     private const ARCHIVE_MODULE_ID = '{43192F0B-135B-4CE7-A0A7-1475603F3060}';
     private const SKIP_COMPOSITES = ['device', 'endpoints', 'options'];
-    private const LIST_FIELD = '/^(?|(native_zones)__([0-7])__(.+)|'
-        . '(faults|alarms|gradient|weather_alerts_interest)__(0|[1-9][0-9]*)|'
-        . '(targets|mmwave_targets|schedule)__(0|[1-9][0-9]*)__(.+))$/D';
+    private const LIST_FIELD = '/^(.+?)__(0|[1-9][0-9]*)(?:__(.+))?$/D';
     private const LIST_REASONS = [
         'absent'        => 'List position no longer present',
         'not_reported'  => 'Position missing from last list report',
@@ -236,7 +234,7 @@ final class StaleVariableCleanupHelper
                 if (!array_key_exists($owner, $byOwner)) {
                     $byOwner[$owner] = $lists instanceof \Closure ? $lists($owner) : $lists;
                 }
-                if ($byOwner[$owner] !== null && !isset($byOwner[$owner][$match[1]])) {
+                if ($byOwner[$owner] !== null && !self::MatchesList($byOwner[$owner], $match)) {
                     continue;
                 }
                 unset($scan[$group][$key]);
@@ -429,22 +427,31 @@ final class StaleVariableCleanupHelper
         require_once dirname(__DIR__, 2) . '/Device/Helper/DynamicListDefinition.php';
         $lists = $model === 'FP400' ? ['native_zones' => []] : [];
         foreach (\Zigbee2MQTT\DynamicListDefinition::Resolve((array) ($data['Exposes'] ?? [])) as $path => $definition) {
-            $lists[$path] = [];
+            $lists[$path] ??= $definition ? ['structured' => $definition->Structured()] : [];
         }
         return $lists;
+    }
+
+    private static function MatchesList(array $lists, array $match): bool
+    {
+        $list = $lists[$match[1]] ?? null;
+        if ($match[1] === 'native_zones' && !isset($list['structured'])) {
+            return $list !== null && isset($match[3]) && (int) $match[2] < 8;
+        }
+        return $list !== null && (!isset($list['structured']) || $list['structured'] === isset($match[3]));
     }
 
     /** Nur direkt bestätigte native Zonen belegen, dass eine Position am Gerät entfallen ist. */
     private static function ListStatus(array $lists, string $ident, bool $inPayload): ?string
     {
-        if ($lists === [] || !preg_match(self::LIST_FIELD, $ident, $match) || !isset($lists[$match[1]])) {
+        if ($lists === [] || !preg_match(self::LIST_FIELD, $ident, $match) || !self::MatchesList($lists, $match)) {
             return null;
         }
         [, $path, $position] = $match;
         $list = $lists[$path];
         $index = (int) $position;
         $field = $match[3] ?? null;
-        if ($path === 'native_zones') {
+        if ($path === 'native_zones' && !isset($list['structured'])) {
             if (!isset($list['count'])) {
                 return 'unknown';
             }
@@ -453,7 +460,6 @@ final class StaleVariableCleanupHelper
             }
         } else {
             $status = $list['status'] ?? 'unknown';
-            // Bei Alarmen kann die gesamte Liste nur teilweise bekannt sein.
             if ($status !== 'reported' && !($status === 'incomplete' && $field !== null)) {
                 return \in_array($status, ['incomplete', 'conflicting', 'invalid'], true) ? $status : 'unknown';
             }
@@ -481,7 +487,7 @@ final class StaleVariableCleanupHelper
             return false;
         }
         $lists = self::ReadProtectedLists($instanceID);
-        return $lists === null || isset($lists[$match[1]]);
+        return $lists === null || self::MatchesList($lists, $match);
     }
 
     /**
@@ -747,11 +753,11 @@ final class StaleVariableCleanupHelper
                 continue;
             }
 
-            if ($key === 'exposes') {
+            if ($prefix === '' && $key === 'exposes') {
                 continue;
             }
 
-            if ($key === 'color' && \is_array($value)) {
+            if ($prefix === '' && $key === 'color' && \is_array($value)) {
                 $result['color'] = $value;
                 continue;
             }

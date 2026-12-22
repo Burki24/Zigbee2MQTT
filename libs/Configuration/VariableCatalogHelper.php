@@ -526,6 +526,11 @@ trait VariableCatalogHelper
             return $this->GetObjectIDByIdent($ident) !== false;
         }
 
+        if (isset($entry['feature']['listPosition'], $entry['lastValue'])) {
+            $this->processListPosition($ident, $entry['feature'], $entry['lastValue']);
+            return $this->GetObjectIDByIdent($ident) !== false;
+        }
+
         if (isset($entry['feature']) && \is_array($entry['feature'])) {
             if (str_ends_with($ident, '_presets')
                 && isset($entry['feature']['presets'])
@@ -695,7 +700,11 @@ trait VariableCatalogHelper
                 }
 
                 $ident = $this->NormalizeVariableIdent((string) $ident);
-                $this->RememberVariableDefinition($ident, ['property' => $ident, 'type' => $this->GetPayloadValueTypeName($value)], 'payload', $value);
+                $feature = $previousCatalog[$ident]['feature'] ?? [];
+                if (!isset($feature['listPosition'])) {
+                    $feature = ['property' => $ident, 'type' => $this->GetPayloadValueTypeName($value)];
+                }
+                $this->RememberVariableDefinition($ident, $feature, 'payload', $value);
                 $validIdents[] = $ident;
             }
         }
@@ -787,6 +796,9 @@ trait VariableCatalogHelper
             return isset($validIdents[substr($ident, 0, -8)]);
         }
 
+        if ($this instanceof \Zigbee2MQTTDevice && isset($entry['feature']['listPosition']) && $this->IsListPosition($ident)) {
+            return true;
+        }
         if (!\is_array($entry) || ($entry['source'] ?? '') !== 'derived') {
             return false;
         }
@@ -1182,6 +1194,9 @@ trait VariableCatalogHelper
             };
         }
 
+        if (isset($entry['feature']['listPosition'])) {
+            return $this->Translate($entry['feature']['listPosition'] === 'int' ? 'Integer' : 'Float');
+        }
         if ($sourceType === 'integer') {
             return $this->Translate('Integer');
         }

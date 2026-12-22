@@ -863,6 +863,7 @@ trait ExposeVariableRegistrationHelper
                 $this->RegisterVariableFloat($ident, $this->Translate($this->convertLabelToName($property)), $profileOrPresentation);
                 $this->MarkVariableCreated($ident);
                 return true;
+            case 'list':
             case 'string':
                 $this->SendDebug(__FUNCTION__, 'Registering String Variable: ' . $property, 0);
                 $this->RegisterVariableString($ident, $this->Translate($this->convertLabelToName($property)), $profileOrPresentation);
@@ -875,9 +876,6 @@ trait ExposeVariableRegistrationHelper
                 return true;
             case 'composite':
                 return !$this->registerCompositeFeatureVariable($feature, $ident, $exposeType);
-            case 'list':
-                $this->registerListFeatureVariable($feature, $ident, $property);
-                return true;
             default:
                 $this->SendDebug(__FUNCTION__, 'Unsupported variable type: ' . $variableType, 0);
                 return false;
@@ -1018,32 +1016,6 @@ trait ExposeVariableRegistrationHelper
             $variableType,
             $subFeature
         );
-    }
-
-    /**
-     * Registriert ein List-Feature als JSON-String und optional dessen Item-Typ.
-     *
-     * @param array $feature List-Expose.
-     * @param string $ident Symcon-Ident der Listenvariable.
-     * @param string $property Expose-Property.
-     */
-    private function registerListFeatureVariable(array $feature, string $ident, string $property): void
-    {
-        if (!$this->CanCreateVariable($ident, $feature, 'expose')) {
-            return;
-        }
-
-        $this->RegisterVariableString(
-            $ident,
-            $this->Translate($this->convertLabelToName($property))
-        );
-        $this->MarkVariableCreated($ident);
-
-        if (isset($feature['item_type'])) {
-            $itemFeature = $feature['item_type'];
-            $itemFeature['property'] = $ident . '_item';
-            $this->registerVariable($itemFeature);
-        }
     }
 
     /**

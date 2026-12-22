@@ -15,9 +15,6 @@ trait PayloadProcessingHelper
     /** Bereits geprüfte Zuordnung für alle Werte derselben Meldung. */
     private array $reportPolicy = [];
 
-    /** Nur fehlgeschlagene Schreibversuche des aktuellen Reports, keine bewusst ausgelassenen Variablen. */
-    private array $failedListWrites = [];
-
     protected function ReportScope(): array
     {
         return [
@@ -336,7 +333,7 @@ trait PayloadProcessingHelper
 
     private function processDeviceLists(array $payload, ?string $rawPayload, bool $retained): void
     {
-        if ($this instanceof \Zigbee2MQTTDevice && $rawPayload !== null && DynamicListDefinition::IsRelevant($payload)) {
+        if ($this instanceof \Zigbee2MQTTDevice && $rawPayload !== null) {
             $this->RunListPayload($payload, fn (array $values) => $this->processSinglePayload($values, $rawPayload, $retained));
             return;
         }
@@ -354,8 +351,6 @@ trait PayloadProcessingHelper
         // Nur Metadaten wiederverwenden. Jede Meldung durchläuft alle regulären Schreibpfade.
         $nested = $this->payloadTile !== null;
         $outerTileUpdates = $this->pendingTileUpdates;
-        $outerFailures = $this->failedListWrites;
-        $this->failedListWrites = [];
         $this->pendingTileUpdates = [];
         $this->payloadTile = [];
         $this->payloadVariableIDs = [];
@@ -382,7 +377,6 @@ trait PayloadProcessingHelper
             // Ein verschachtelter Report kann Exposes und Variablen verändert haben.
             $this->payloadTile = $nested ? [] : null;
             $this->pendingTileUpdates = $outerTileUpdates;
-            $this->failedListWrites = $outerFailures;
             $this->payloadVariableIDs = $nested ? [] : null;
             $this->payloadKnownVariables = null;
             $this->TraceHelperCall(
@@ -422,10 +416,12 @@ trait PayloadProcessingHelper
         }
 
         $this->lastPayload = $this->MergeLastPayload($this->lastPayload, $payload);
+        $positions = [];
         $report = $this instanceof \Zigbee2MQTTDevice && $rawPayload !== null
-            ? $this->ObserveDynamicLists($payload, $rawPayload, $retained) : null;
+            ? $this->ObserveDynamicLists($payload, $rawPayload, $retained, $positions) : null;
         try {
-            $failure = $this->processPayloadValues($payload, $report ?? []);
+            $failedLists = [];
+            $failure = $this->processPayloadValues($payload, $positions, $failedLists);
             if ($this instanceof \Zigbee2MQTTDevice) {
                 $this->CompleteSecurityReport($payload, $retained, $this->reportPolicy);
             }
@@ -436,19 +432,19 @@ trait PayloadProcessingHelper
             throw $error;
         }
         if ($report !== null) {
-            $this->CompleteDynamicListReport($report, $this->failedListWrites);
+            $this->CompleteDynamicListReport($report, $failedLists);
         }
         if ($failure !== null) {
             throw $failure;
         }
     }
 
-    private function processPayloadValues(array $payload, array $reports): ?\Throwable
+    private function processPayloadValues(array $payload, array $positions, array &$failedLists): ?\Throwable
     {
         $flattenedPayload = $this->TraceHelperCall(
             'PayloadStructureHelper',
             'flattenPayload',
-            fn (): mixed => $this->flattenPayload($payload),
+            fn (): mixed => $this->flattenPayload($payload, lists: $positions),
             'Properties=' . \count($payload)
         );
         foreach ($flattenedPayload as $key => $value) {
@@ -464,15 +460,25 @@ trait PayloadProcessingHelper
                 );
                 continue;
             }
-            try {
-                $this->processPayloadEntry($key, $value);
-            } catch (\Throwable $error) {
-                if (\count($reports) < 2 || !isset($reports[$this->ListForWrite($key)])) {
-                    throw $error;
+            if (!isset($positions[$key])) {
+                if (!str_contains($key, '__') || !$this->IsLocalStatusIdent($key)) {
+                    $this->processPayloadEntry($key, $value);
                 }
-                // Unabhängige Listen abschließen, den ursprünglichen Fehler danach weitergeben.
-                $this->failedListWrites[] = $key;
-                $failure ??= $error;
+                continue;
+            }
+            foreach ($positions[$key] as $ident => [$feature, $entry]) {
+                try {
+                    if (!$this->processListPosition($ident, $feature, $entry)) {
+                        $failedLists[$key] = true;
+                    }
+                } catch (\Throwable $error) {
+                    if (\count($positions) < 2) {
+                        throw $error;
+                    }
+                    // Unabhängige Listen abschließen, den ursprünglichen Fehler danach weitergeben.
+                    $failedLists[$key] = true;
+                    $failure ??= $error;
+                }
             }
         }
         return $failure ?? null;
