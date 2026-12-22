@@ -126,26 +126,9 @@ trait ExposeVariableRegistrationHelper
      */
     private function convertLabelToName(string $label): string
     {
-        // Liste von Abkürzungen die in Großbuchstaben bleiben sollen
-        $upperCaseWords = ['HS', 'RGB', 'XY', 'HSV', 'HSL', 'LED'];
         $property = $label;
         $this->SendDebug(__FUNCTION__, 'Initial Label: ' . $label, 0);
-
-        // Alle Unterstriche (egal ob einfach oder mehrfach) durch ein einzelnes Leerzeichen ersetzen
-        $label = preg_replace('/_+/', ' ', $label);
-        $this->SendDebug(__FUNCTION__, 'After replacing underscores with spaces: ' . $label, 0);
-
-        // Konvertiere jeden Wortanfang in Großbuchstaben
-        $label = ucwords($label);
-
-        // Ersetze bekannte Abkürzungen durch ihre Großbuchstaben-Version
-        foreach ($upperCaseWords as $upperWord) {
-            $label = str_ireplace(
-                [" $upperWord", ' ' . ucfirst(strtolower($upperWord))],
-                " $upperWord",
-                $label
-            );
-        }
+        $label = VariableNameCatalog::Label($property);
 
         $this->SendDebug(__FUNCTION__, 'Converted Label: ' . $label, 0);
 

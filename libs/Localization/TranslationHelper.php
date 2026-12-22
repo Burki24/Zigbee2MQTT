@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Zigbee2MQTT;
 
+require_once __DIR__ . '/VariableNameCatalog.php';
+
 /**
  * Trait fuer globale Moduluebersetzungen und fehlende Zigbee2MQTT-Uebersetzungen.
  */
@@ -112,10 +114,7 @@ trait TranslationHelper
 
     private function GetNumberedTranslationKey(string $text): array
     {
-        if (str_starts_with($text, 'Software Zone ') && preg_match('/\ASoftware Zone ([1-9]\d*) (Occupancy|Count)\z/', $text, $parts) === 1) {
-            return ['Software Zone {n} ' . $parts[2], $parts[1]];
-        }
-        return [$text, '{n}'];
+        return VariableNameCatalog::NumberedKey($text);
     }
 
     /**

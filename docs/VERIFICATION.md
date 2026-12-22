@@ -199,6 +199,14 @@ Nach [Symcon-Store-Regel 11](https://www.symcon.de/de/service/dokumentation/entw
 
 Der [Regressionstest](../tests/BridgeTest.php) übernahm „Level Config Dim To Warm“ als „Warmdimmen“ bei unveränderter ID, Ident, Wert und Variableneinstellungen. Der alte Name erzeugte bei vorhandenem Katalogeintrag keinen JSON-Export. Eigene Namen, ein belegter Zielname, eine zwischenzeitliche Umbenennung, ein anderes Basistopic sowie wiederholte oder überholte Bestätigungen wurden geprüft. 1.307 PHP-Tests mit 16.322 Assertions und 123 JavaScript-Tests bestanden lokal. Der neue Bestätigungsdialog wurde noch nicht in der produktiven Konsole geprüft.
 
+### Eigenständige Namensprüfung der Bridge
+
+Die [lokale Prüfung](../Bridge/Helper/BridgeVariableNameHelper.php) wertet bestehende Variablen auch ohne aktive MQTT-Verbindung aus. Der Abgleich verwendet dieselbe [Namensbildung](../libs/Localization/VariableNameCatalog.php) wie die Expose-Registrierung. Exakte Treffer, ältere Schreibweisen und fehlende Schlüssel erscheinen getrennt. Nur für die ersten beiden Listen kann eine bestätigte Umbenennung angefordert werden.
+
+Die [Regressionstests](../tests/BridgeTest.php) prüften getrennte MQTT-Gateways und Basistopics, Gruppen, individuelle Namen, ältere Schreibweisen, zusammengesetzte Felder, eine Auswahl mit 160 nummerierten Einträgen, den bisherigen Einzelweg und getrennte JSON-Exporte. Veraltete Bestätigungen, geänderte Gerätezuordnungen und belegte Namen wurden abgefangen. Ein eigener Test deckt die Änderung der Großschreibung von „Cli“ zu „CLI“ ab.
+
+Lokal bestanden 9 gezielte Tests mit 296 Assertions und der Gesamtlauf mit 1.312 PHP-Tests, 16.530 Assertions und 123 JavaScript-Tests. Die Formularskripte zur Auswahl wurden zusätzlich mit synthetischen Listen ausgeführt. Eine native Prüfung des neuen Formulars und eine produktive Umbenennung stehen aus.
+
 ## Abschluss von Arbeitspaket 17
 
 **Teilpakete 17.6 bis 17.9 · 21.12.2026**. Beide Bridges waren online. Geprüft wurden Symcon 10.0, Modul 7.0 Build 2772, Extension 6.18, Zigbee2MQTT 2.14.4-dev, Herdsman 11.4.2 und Converter 26.144.0. Die Nachprüfung für 17.9 erfolgte mit Build 2774 und unveränderter Extension 6.18.

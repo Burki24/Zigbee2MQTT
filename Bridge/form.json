@@ -773,6 +773,70 @@
             }
         },
         {
+            "name": "VariableNameWarning",
+            "type": "PopupAlert",
+            "visible": false,
+            "popup": {
+                "closeCaption": "Cancel",
+                "buttons": [
+                    {
+                        "caption": "Rename listed variables",
+                        "onClick": "IPS_RequestAction($id, 'ConfirmVariableNames', $VariableNameNonce);"
+                    }
+                ],
+                "items": [
+                    {
+                        "name": "VariableNameWarningText",
+                        "type": "Label",
+                        "bold": true,
+                        "caption": ""
+                    },
+                    {
+                        "type": "List",
+                        "name": "VariableNamePreview",
+                        "caption": "Selected names",
+                        "add": false,
+                        "delete": false,
+                        "rowCount": 10,
+                        "loadValuesFromConfiguration": false,
+                        "columns": [
+                            {
+                                "caption": "Instance",
+                                "name": "device",
+                                "width": "auto",
+                                "quickFilter": true
+                            },
+                            {
+                                "caption": "Variable ID",
+                                "name": "variableID",
+                                "width": "112px",
+                                "quickFilter": true
+                            },
+                            {
+                                "caption": "Current name",
+                                "name": "source",
+                                "width": "195px",
+                                "quickFilter": true
+                            },
+                            {
+                                "caption": "Suggested name",
+                                "name": "target",
+                                "width": "230px",
+                                "quickFilter": true
+                            }
+                        ],
+                        "values": []
+                    },
+                    {
+                        "type": "ValidationTextBox",
+                        "name": "VariableNameNonce",
+                        "caption": "Internal ID",
+                        "visible": false
+                    }
+                ]
+            }
+        },
+        {
             "name": "InstanceNameWarning",
             "type": "PopupAlert",
             "visible": false,
@@ -1231,6 +1295,203 @@
                             "caption": "Open Zigbee2MQTT installation and update guide",
                             "link": true,
                             "onClick": "echo 'https://www.zigbee2mqtt.io/guide/installation/';"
+                        },
+                        {
+                            "type": "Button",
+                            "name": "ScanVariableNames",
+                            "caption": "Check variable names",
+                            "onClick": "IPS_RequestAction($id, 'ScanVariableNames', true);"
+                        },
+                        {
+                            "type": "Label",
+                            "name": "VariableNameStatus",
+                            "caption": "Check existing device variable names locally without MQTT requests."
+                        },
+                        {
+                            "type": "List",
+                            "name": "VariableNameExact",
+                            "caption": "Available translations",
+                            "visible": false,
+                            "add": false,
+                            "delete": false,
+                            "rowCount": 7,
+                            "loadValuesFromConfiguration": false,
+                            "columns": [
+                                {
+                                    "caption": "Select",
+                                    "name": "selected",
+                                    "width": "88px",
+                                    "save": false,
+                                    "edit": {
+                                        "type": "CheckBox"
+                                    }
+                                },
+                                {
+                                    "caption": "Internal ID",
+                                    "name": "token",
+                                    "visible": false,
+                                    "width": "1px",
+                                    "save": false
+                                },
+                                {
+                                    "caption": "Instance",
+                                    "name": "device",
+                                    "width": "auto",
+                                    "quickFilter": true
+                                },
+                                {
+                                    "caption": "Variable ID",
+                                    "name": "variableID",
+                                    "width": "112px",
+                                    "quickFilter": true
+                                },
+                                {
+                                    "caption": "Ident",
+                                    "name": "ident",
+                                    "width": "190px",
+                                    "quickFilter": true
+                                },
+                                {
+                                    "caption": "Current name",
+                                    "name": "source",
+                                    "width": "195px",
+                                    "quickFilter": true
+                                },
+                                {
+                                    "caption": "Suggested name",
+                                    "name": "target",
+                                    "width": "230px",
+                                    "quickFilter": true
+                                }
+                            ],
+                            "values": []
+                        },
+                        {
+                            "type": "List",
+                            "name": "VariableNameLegacy",
+                            "caption": "Possible translations (older spellings, review individually)",
+                            "visible": false,
+                            "add": false,
+                            "delete": false,
+                            "rowCount": 7,
+                            "loadValuesFromConfiguration": false,
+                            "columns": [
+                                {
+                                    "caption": "Select",
+                                    "name": "selected",
+                                    "width": "88px",
+                                    "save": false,
+                                    "edit": {
+                                        "type": "CheckBox"
+                                    }
+                                },
+                                {
+                                    "caption": "Internal ID",
+                                    "name": "token",
+                                    "visible": false,
+                                    "width": "1px",
+                                    "save": false
+                                },
+                                {
+                                    "caption": "Instance",
+                                    "name": "device",
+                                    "width": "auto",
+                                    "quickFilter": true
+                                },
+                                {
+                                    "caption": "Variable ID",
+                                    "name": "variableID",
+                                    "width": "112px",
+                                    "quickFilter": true
+                                },
+                                {
+                                    "caption": "Ident",
+                                    "name": "ident",
+                                    "width": "190px",
+                                    "quickFilter": true
+                                },
+                                {
+                                    "caption": "Current name",
+                                    "name": "source",
+                                    "width": "195px",
+                                    "quickFilter": true
+                                },
+                                {
+                                    "caption": "Suggested name",
+                                    "name": "target",
+                                    "width": "230px",
+                                    "quickFilter": true
+                                }
+                            ],
+                            "values": []
+                        },
+                        {
+                            "type": "Button",
+                            "name": "ReviewVariableNames",
+                            "caption": "Review selection",
+                            "visible": false,
+                            "onClick": [
+                                "$tokens = [];",
+                                "foreach ($VariableNameExact ?? [] as $row) { if (!empty($row['selected'])) { $tokens[] = $row['token']; } }",
+                                "foreach ($VariableNameLegacy ?? [] as $row) { if (!empty($row['selected'])) { $tokens[] = $row['token']; } }",
+                                "IPS_RequestAction($id, 'ReviewVariableNames', json_encode($tokens));"
+                            ]
+                        },
+                        {
+                            "type": "Button",
+                            "name": "ReviewAllExactNames",
+                            "caption": "Review all exact matches (including filtered rows)",
+                            "visible": false,
+                            "onClick": [
+                                "$tokens = [];",
+                                "foreach ($VariableNameExact ?? [] as $row) { $tokens[] = $row['token']; }",
+                                "IPS_RequestAction($id, 'ReviewVariableNames', json_encode($tokens));"
+                            ]
+                        },
+                        {
+                            "type": "List",
+                            "name": "VariableNameMissing",
+                            "caption": "Missing translations for existing variable names",
+                            "visible": false,
+                            "add": false,
+                            "delete": false,
+                            "rowCount": 7,
+                            "loadValuesFromConfiguration": false,
+                            "columns": [
+                                {
+                                    "caption": "Instance",
+                                    "name": "device",
+                                    "width": "auto",
+                                    "quickFilter": true
+                                },
+                                {
+                                    "caption": "Variable ID",
+                                    "name": "variableID",
+                                    "width": "112px",
+                                    "quickFilter": true
+                                },
+                                {
+                                    "caption": "Ident",
+                                    "name": "ident",
+                                    "width": "190px",
+                                    "quickFilter": true
+                                },
+                                {
+                                    "caption": "Translation key",
+                                    "name": "key",
+                                    "width": "250px",
+                                    "quickFilter": true
+                                }
+                            ],
+                            "values": []
+                        },
+                        {
+                            "type": "Button",
+                            "name": "ExportVariableNameTranslations",
+                            "caption": "Download missing variable names (JSON)",
+                            "visible": false,
+                            "download": "locale_z2m_missing.json",
+                            "onClick": "echo Z2M_UIExportVariableNameTranslations($id);"
                         },
                         {
                             "type": "Button",

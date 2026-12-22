@@ -22,11 +22,15 @@ trait BridgeInstanceRefreshHelper
                 $keys[$translation['value']] = '';
             }
         }
+        return $this->BuildTranslationDownload($keys, $job['language'] ?? $this->InstanceRefreshLanguage());
+    }
+
+    private function BuildTranslationDownload(array $keys, string $language): string
+    {
         if ($keys === []) {
             return '';
         }
         ksort($keys, SORT_STRING);
-        $language = $job['language'] ?? $this->InstanceRefreshLanguage();
         $json = json_encode(
             ['translations' => [$language => (object) $keys]],
             JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR
@@ -61,6 +65,7 @@ trait BridgeInstanceRefreshHelper
             $pending = $this->GetStaleVariableMaintenanceInstanceIDs([self::GUID_MODULE_DEVICE]);
             $job = ['scope' => $scope, 'language' => $this->InstanceRefreshLanguage(), 'total' => \count($pending), 'pending' => $pending, 'results' => []];
             $this->SetBuffer(self::NAME_CONFIRMATION, '');
+            $this->SetBuffer(self::VARIABLE_NAME_CONFIRMATION, '');
             $this->WriteAttributeArray(self::ATTRIBUTE_INSTANCE_REFRESH, $job);
             $this->SetTimerInterval(self::TIMER_INSTANCE_REFRESH, $pending === [] ? 0 : self::INSTANCE_REFRESH_DELAY);
             $this->UpdateInstanceRefreshForm($job);
@@ -182,6 +187,7 @@ trait BridgeInstanceRefreshHelper
             array_splice($job['results'][$index]['names'], $key, 1);
             $this->WriteAttributeArray(self::ATTRIBUTE_INSTANCE_REFRESH, $job);
             $this->UpdateInstanceRefreshForm($job);
+            $this->RemoveScannedName($name['id']);
         } catch (\Throwable $error) {
             $this->SendDebug(__FUNCTION__, $error->getMessage(), 0);
             $this->ShowInstanceNameError();
@@ -202,18 +208,32 @@ trait BridgeInstanceRefreshHelper
         return null;
     }
 
-    private function IsCurrentInstanceName(array $result, array $name): bool
+    private function IsCurrentInstanceName(array $result, array $name, ?array $devices = null): bool
     {
         $instance = $result['instance'];
         $id = $name['id'];
+        $devices ??= array_flip($this->GetStaleVariableMaintenanceInstanceIDs([self::GUID_MODULE_DEVICE]));
         return $result['status'] === 'ok'
-            && \in_array($instance, $this->GetStaleVariableMaintenanceInstanceIDs([self::GUID_MODULE_DEVICE]), true)
+            && isset($devices[$instance])
+            && IPS_GetInstance($instance)['ConnectionID'] === IPS_GetInstance($this->InstanceID)['ConnectionID']
+            && IPS_GetProperty($instance, self::MQTT_BASE_TOPIC) === $this->ReadPropertyString(self::MQTT_BASE_TOPIC)
             && IPS_GetProperty($instance, 'MQTTTopic') === $result['topic']
             && trim(IPS_GetProperty($instance, 'IEEE')) === $result['ieee']
             && IPS_VariableExists($id) && IPS_GetVariable($id)['VariableType'] === $name['type']
             && @IPS_GetObjectIDByIdent($name['ident'], $instance) === $id
-            && !array_filter(IPS_GetChildrenIDs($instance), static fn (int $child): bool => strcasecmp(IPS_GetName($child), $name['target']) === 0)
+            && $this->IsAvailableVariableName($instance, $id, $name['target'])
             && IPS_GetName($id) === $name['source'];
+    }
+
+    private function IsAvailableVariableName(int $instance, int $id, string $target): bool
+    {
+        $pattern = '/\A' . preg_quote($target, '/') . '\z/iu';
+        foreach (IPS_GetChildrenIDs($instance) as $child) {
+            if ($child !== $id && preg_match($pattern, IPS_GetName($child)) !== 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private function ShowInstanceNameError(): void
@@ -236,13 +256,16 @@ trait BridgeInstanceRefreshHelper
         }
         $variables = 0;
         $translations = 0;
+        $names = 0;
         $problems = 0;
         foreach ($job['results'] as $result) {
             $variables += \count($result['variables'] ?? []);
             $translations += \count($result['translations'] ?? []);
+            $names += \count($result['names'] ?? []);
             $problems += (int) ($result['status'] !== 'ok');
         }
-        return sprintf($this->Translate('Checked %d device instances. Added %d variables, found %d missing translations. %d instances with errors or skipped.'), $checked, $variables, $translations, $problems);
+        $status = sprintf($this->Translate('Checked %d device instances. Added %d variables, found %d missing translations. %d instances with errors or skipped.'), $checked, $variables, $translations, $problems);
+        return $names === 0 ? $status : $status . ' ' . sprintf($this->Translate('Available name translations: %d.'), $names);
     }
 
     private function InstanceRefreshLanguage(): string

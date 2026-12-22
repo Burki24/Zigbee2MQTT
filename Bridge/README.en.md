@@ -175,6 +175,22 @@ The Bridge never deletes another instance's variables. Deletion is local, requir
 
 Status, version, diagnostics, restart and data backup use the existing MQTT connection. **Check for a newer stable release** compares the last reported version with the latest stable Zigbee2MQTT release. Perform updates, channel switches and restores in the installation environment. [Zigbee2MQTT installation and update guides](https://www.zigbee2mqtt.io/guide/installation/)
 
+#### Check variable names
+
+Choose **Check variable names** to scan existing variables on device instances using the same MQTT gateway and base topic. The check works while MQTT is offline. It does not query devices or create variables. Groups are excluded. The report remains available when you reopen the form. Run the check again after a translation catalog update.
+
+| List | Meaning |
+| --- | --- |
+| **Available translations** | The current name matches the English default for this ident exactly. For example, the German translation of “Level Config Dim To Warm” is “Warmdimmen”. |
+| **Possible translations** | Older spellings with underscores or extra spaces, such as `Color_mode`. Review each one individually. |
+| **Missing translations for existing variable names** | The catalog has no translation for the English default name. **Download missing variable names (JSON)** exports each key once in alphabetical order to `locale_z2m_missing.json`, omitting device details and IDs. |
+
+Select rows in the first two lists and choose **Review selection**. **Review all exact matches** previews the entire first list, including filtered rows. It excludes older spellings. No rows are selected by default.
+
+Before confirming, check scripts and external tools that use names. Custom names may coincide with default names. **Rename listed variables** applies the names in the preview. The bridge checks each assignment again, skips changed or conflicting names and refreshes the report. IDs, idents, values, presentations, logging and actions stay unchanged. Counts refer to variables, even when several share a translation key.
+
+#### Update instances
+
 After updating Zigbee2MQTT, use **Update instances** to fetch current device features through the Symcon extension. The check runs in the background for all device instances with the same MQTT gateway and base topic. Reopen this section to view the result until the next run starts. Only lists with entries appear. If the run stops early, the report covers the instances already checked.
 
 - **New variables** lists each new variable with its device instance, name, ident and variable ID. Use the search to distinguish identical names across devices. Older reports leave the ID column blank if they did not store an ID.

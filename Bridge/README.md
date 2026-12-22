@@ -272,6 +272,22 @@ Der unter **Erweiterte Administration** einsortierte Bereich **Zigbee2MQTT-Wartu
 
 Status, Version, Diagnose, Neustart und Datensicherung stehen über die vorhandene MQTT-Verbindung zur Verfügung. Unter **Auf neue Stable-Version prüfen** vergleicht Symcon die zuletzt gemeldete Version mit dem aktuellen Stable-Release von Zigbee2MQTT. Updates, Kanalwechsel und Wiederherstellungen erfolgen in der jeweiligen Installationsumgebung. [Zigbee2MQTT-Installations- und Updateanleitungen](https://www.zigbee2mqtt.io/guide/installation/)
 
+#### Variablennamen prüfen
+
+Mit **Variablennamen prüfen** durchsuchen Sie die vorhandenen Variablen der Geräteinstanzen am selben MQTT-Gateway und Basistopic. Die Prüfung funktioniert auch bei getrennter MQTT-Verbindung. Sie liest weder Geräte aus noch legt sie Variablen an. Gruppen sind ausgenommen. Der Bericht bleibt beim erneuten Öffnen erhalten. Starten Sie nach einer Änderung der Sprachdateien eine neue Prüfung.
+
+| Liste | Bedeutung |
+| --- | --- |
+| **Verfügbare Übersetzungen** | Der Name entspricht genau dem englischen Standardnamen für diesen Ident. Beispielsweise wird für „Level Config Dim To Warm“ der Name „Warmdimmen“ angeboten. |
+| **Mögliche Übersetzungen** | Ältere Schreibweisen mit Unterstrichen oder mehrfachen Leerzeichen, etwa `Color_mode`. Prüfen Sie jeden Eintrag einzeln. |
+| **Fehlende Übersetzungen für bestehende Variablennamen** | Für den englischen Standardnamen fehlt ein Eintrag im Sprachkatalog. **Fehlende Variablennamen herunterladen (JSON)** exportiert die Schlüssel einmalig und sortiert in `locale_z2m_missing.json`, ohne Gerätedaten und IDs. |
+
+Markieren Sie die gewünschten Zeilen in den ersten beiden Listen und klicken Sie auf **Auswahl prüfen**. **Alle exakten Treffer prüfen** öffnet die Vorschau für die gesamte erste Liste einschließlich ausgefilterter Zeilen. Ältere Schreibweisen bleiben dabei außen vor. Keine Zeile ist vorausgewählt.
+
+Prüfen Sie vor der Bestätigung, ob Skripte oder externe Anwendungen Namen verwenden. Selbst gewählte Namen können mit Standardnamen übereinstimmen. Erst **Aufgeführte Variablen umbenennen** übernimmt die Namen der Vorschau. Die Bridge prüft jede Zuordnung erneut, überspringt zwischenzeitlich geänderte oder belegte Namen und aktualisiert den Bericht. ID, Ident, Werte, Darstellung, Archivierung und Aktionen bleiben erhalten. Die Zahlen im Bericht zählen Variablen, auch wenn mehrere denselben Übersetzungsschlüssel verwenden.
+
+#### Instanzen aktualisieren
+
 Nach einem Zigbee2MQTT-Update ruft **Instanzen aktualisieren** über die Symcon-Erweiterung die aktuellen Gerätemerkmale ab. Die Prüfung läuft im Hintergrund für alle Geräteinstanzen mit demselben MQTT-Gateway und Basistopic. Bis zum Start des nächsten Laufs können Sie das Ergebnis hier erneut öffnen. Die Bridge zeigt nur Listen mit Einträgen an. Bei einer Unterbrechung sehen Sie die bis dahin geprüften Geräte.
 
 - **Neu angelegte Variablen** zeigt jede neue Variable mit Geräteinstanz, Name, Ident und Variablen-ID. Nutzen Sie die Suche auch für gleichnamige Variablen verschiedener Geräte. Bei älteren Berichten ohne gespeicherte ID bleibt diese Spalte leer.

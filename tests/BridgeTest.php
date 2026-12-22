@@ -972,6 +972,169 @@ class BridgeTest extends TestCase
         $this->assertContains('New Radar Mode', array_column($translations, 'key'));
     }
 
+    public function testVariableNameScanUsesOnlyLocalDeviceChildrenAndExportsMissingKeys(): void
+    {
+        [$bridge, $device, $gateway] = $this->createVariableNameScanFixture();
+        $other = $this->createConfiguredVariableMaintenanceInstance(self::DEVICE_MODULE_ID, 'other', 'Light', $gateway);
+        $foreign = $this->createConfiguredVariableMaintenanceInstance(self::DEVICE_MODULE_ID, 'zigbee2mqtt', 'Light', IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID));
+        $group = $this->createConfiguredVariableMaintenanceInstance(self::GROUP_MODULE_ID, 'zigbee2mqtt', 'Group', $gateway);
+        foreach ([$foreign, $other, $group] as $id) {
+            $this->createCustomProfileTestVariable($id, 'level_config__dim_to_warm', 'Level Config Dim To Warm');
+        }
+        $this->createCustomProfileTestVariable($device, 'level_config__dim_to_warm', 'Level Config Dim To Warm');
+        $this->createCustomProfileTestVariable($device, 'native_zones__0__enabled', 'Native Zones 0 Enabled');
+        $this->createCustomProfileTestVariable($device, 'color_mode', 'Color_mode');
+        $this->createCustomProfileTestVariable($device, 'update__state', 'Update  State');
+        $this->createCustomProfileTestVariable($device, 'temperature', 'My Temperature');
+        $this->createCustomProfileTestVariable($device, 'humidity', 'Temperature');
+        $this->createCustomProfileTestVariable($device, 'position', 'Position');
+        $this->createCustomProfileTestVariable($device, 'elapsed', 'Zeit seit der letzten Meldung');
+        $this->createCustomProfileTestVariable($device, 'unlisted_probe', 'Unlisted Probe');
+        $this->createCustomProfileTestVariable($device, 'another_probe', 'Another Probe');
+        $second = $this->createConfiguredVariableMaintenanceInstance(self::DEVICE_MODULE_ID, 'zigbee2mqtt', 'Second', $gateway);
+        $this->createCustomProfileTestVariable($second, 'another_probe', 'Another Probe');
+        $this->assertSame('', $bridge->UIExportVariableNameTranslations());
+        $bridge->RequestAction('ScanVariableNames', true);
+        $this->assertSame('', $bridge->lastTopic);
+        $form = json_decode($bridge->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
+        $exact = $this->findFormField($form, 'VariableNameExact');
+        $this->assertTrue($exact['visible']);
+        $this->assertSame('CheckBox', $exact['columns'][0]['edit']['type']);
+        $this->assertSame([false, false], array_column($exact['values'], 'selected'));
+        $this->assertEqualsCanonicalizing(['Warmdimmen', 'Zoneneintrag 1: Aktiviert'], array_column($exact['values'], 'target'));
+        $legacy = $this->findFormField($form, 'VariableNameLegacy')['values'];
+        $this->assertEqualsCanonicalizing(['Farbmodus', 'Update: Status'], array_column($legacy, 'target'));
+        $this->assertSame($exact['values'], json_decode($bridge->updatedFields['VariableNameExact']['values'], true));
+        $missing = $this->findFormField($form, 'VariableNameMissing')['values'];
+        $this->assertCount(3, $missing);
+        $download = $bridge->UIExportVariableNameTranslations();
+        $template = json_decode(base64_decode(explode(',', $download)[1]), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame(['translations' => ['de' => ['Another Probe' => '', 'Unlisted Probe' => '']]], $template);
+        $this->assertSame('', $bridge->UIExportInstanceTranslations());
+        $bridge->setBaseTopicForTest('other');
+        $this->assertSame('', $bridge->UIExportVariableNameTranslations());
+    }
+
+    public function testVariableNameScanBindsSelectionToOneConfirmationAndProtectsStaleNames(): void
+    {
+        [$bridge, $device] = $this->createVariableNameScanFixture();
+        $warm = $this->createCustomProfileTestVariable($device, 'level_config__dim_to_warm', 'Level Config Dim To Warm');
+        $legacy = $this->createCustomProfileTestVariable($device, 'color_mode', 'Color_mode');
+        $changed = $this->createCustomProfileTestVariable($device, 'update__latest_source', 'Update Latest Source');
+        $blocked = $this->createCustomProfileTestVariable($device, 'duration_presets', 'Duration Presets');
+        $ignored = $this->createCustomProfileTestVariable($device, 'elapsed', 'Elapsed');
+        SetValue($warm, 'unchanged');
+        $before = IPS_GetVariable($warm);
+        $bridge->RequestAction('ScanVariableNames', true);
+        $tokens = [];
+        foreach (['VariableNameExact', 'VariableNameLegacy'] as $list) {
+            foreach (json_decode($bridge->updatedFields[$list]['values'], true) as $row) {
+                $tokens[(int) $row['variableID']] = $row['token'];
+            }
+        }
+        $selection = json_encode([$tokens[$warm], $tokens[$legacy], $tokens[$changed], $tokens[$blocked]]);
+        $bridge->RequestAction('ReviewVariableNames', $selection);
+        $this->assertCount(4, json_decode($bridge->updatedFields['VariableNamePreview']['values'], true));
+        $nonce = $bridge->updatedFields['VariableNameNonce']['value'];
+        $bridge->RequestAction('ConfirmVariableNames', 'wrong');
+        $this->assertSame('Level Config Dim To Warm', IPS_GetName($warm));
+        $bridge->RequestAction('ReviewVariableNames', $selection);
+        $bridge->RequestAction('ConfirmVariableNames', $nonce);
+        $this->assertSame('Color_mode', IPS_GetName($legacy));
+        $nonce = $bridge->updatedFields['VariableNameNonce']['value'];
+        IPS_SetName($changed, 'Custom');
+        $this->createCustomProfileTestVariable($device, 'occupied', 'Dauervorgaben');
+        $bridge->RequestAction('ConfirmVariableNames', $nonce);
+        $this->assertSame('Warmdimmen', IPS_GetName($warm));
+        $this->assertSame('Farbmodus', IPS_GetName($legacy));
+        $this->assertSame('Custom', IPS_GetName($changed));
+        $this->assertSame('Duration Presets', IPS_GetName($blocked));
+        $this->assertSame('Elapsed', IPS_GetName($ignored));
+        $this->assertSame($before, IPS_GetVariable($warm));
+        $this->assertSame('unchanged', GetValue($warm));
+        $this->assertSame($warm, IPS_GetObjectIDByIdent('level_config__dim_to_warm', $device));
+        $this->assertFalse($bridge->updatedFields['VariableNameLegacy']['visible']);
+        IPS_SetName($warm, 'Level Config Dim To Warm');
+        $bridge->RequestAction('ConfirmVariableNames', $nonce);
+        $this->assertSame('Level Config Dim To Warm', IPS_GetName($warm));
+        $bridge->RequestAction('ReviewVariableNames', $selection);
+        $this->assertFalse($bridge->updatedFields['VariableNameWarning']['visible']);
+    }
+
+    public function testVariableNameScanRejectsForeignRowsReassignmentAndStaleReports(): void
+    {
+        [$bridge, $device] = $this->createVariableNameScanFixture();
+        $id = $this->createCustomProfileTestVariable($device, 'level_config__dim_to_warm', 'Level Config Dim To Warm');
+        $bridge->RequestAction('ScanVariableNames', true);
+        $row = json_decode($bridge->updatedFields['VariableNameExact']['values'], true)[0];
+        $selection = json_encode([$row['token']]);
+        foreach (['[]', 'invalid', json_encode([['target' => 'Fake']]), json_encode([$row['token'], 'forged']), json_encode([$row['token'], $row['token']])] as $bad) {
+            $bridge->RequestAction('ReviewVariableNames', $bad);
+            $this->assertFalse($bridge->updatedFields['VariableNameWarning']['visible']);
+        }
+        $bridge->RequestAction('ReviewVariableNames', $selection);
+        $nonce = $bridge->updatedFields['VariableNameNonce']['value'];
+        $bridge->RequestAction('ScanVariableNames', true);
+        $bridge->RequestAction('ConfirmVariableNames', $nonce);
+        $this->assertSame('Level Config Dim To Warm', IPS_GetName($id));
+        $bridge->RequestAction('ReviewVariableNames', $selection);
+        $this->assertFalse($bridge->updatedFields['VariableNameWarning']['visible']);
+        $next = json_decode($bridge->updatedFields['VariableNameExact']['values'], true)[0];
+        $bridge->RequestAction('ReviewVariableNames', json_encode([$next['token']]));
+        $nonce = $bridge->updatedFields['VariableNameNonce']['value'];
+        IPS_SetProperty($device, 'MQTTTopic', 'OtherLight');
+        IPS_ApplyChanges($device);
+        $bridge->RequestAction('ConfirmVariableNames', $nonce);
+        $this->assertSame('Level Config Dim To Warm', IPS_GetName($id));
+        $bridge->setBaseTopicForTest('empty');
+        $bridge->RequestAction('ScanVariableNames', true);
+        foreach (['VariableNameExact', 'VariableNameLegacy', 'VariableNameMissing', 'ExportVariableNameTranslations', 'ReviewVariableNames', 'ReviewAllExactNames'] as $name) {
+            $this->assertFalse($bridge->updatedFields[$name]['visible']);
+        }
+    }
+
+    public function testVariableNameScanAllowsCapitalizationChangesWithoutCollidingWithItself(): void
+    {
+        [$bridge, $device] = $this->createVariableNameScanFixture();
+        $id = $this->createCustomProfileTestVariable($device, 'cli', 'Cli');
+        $bridge->RequestAction('ScanVariableNames', true);
+        $rows = json_decode($bridge->updatedFields['VariableNameExact']['values'], true);
+        $this->assertSame('CLI', $rows[0]['target']);
+        $bridge->RequestAction('ReviewVariableNames', json_encode([$rows[0]['token']]));
+        $bridge->RequestAction('ConfirmVariableNames', $bridge->updatedFields['VariableNameNonce']['value']);
+        $this->assertSame('CLI', IPS_GetName($id));
+    }
+
+    public function testVariableNameScanLargeSelectionKeepsOriginalRefreshAndRemovesAppliedSuggestions(): void
+    {
+        [$bridge, $device] = $this->createVariableNameScanFixture();
+        $ids = [];
+        for ($i = 1; $i <= 160; $i++) {
+            $ids[$i] = $this->createCustomProfileTestVariable($device, 'software_zone_' . $i . '_count', 'Software Zone ' . $i . ' Count');
+        }
+        $bridge->writeDiagnosticAttribute('InstanceRefresh', [
+            'total' => 1, 'pending' => [], 'results' => [[
+                'device'       => 'Lamp', 'status' => 'ok',
+                'translations' => [['type' => 'value', 'value' => 'Unknown Mode']],
+                'names'        => [['id' => $ids[1], 'source' => 'Software Zone 1 Count', 'ident' => 'software_zone_1_count', 'target' => 'Softwarezone 1: Zielanzahl', 'token' => 'previous']]
+            ]]
+        ]);
+        $export = $bridge->UIExportInstanceTranslations();
+        $bridge->RequestAction('ScanVariableNames', true);
+        $rows = json_decode($bridge->updatedFields['VariableNameExact']['values'], true);
+        $this->assertCount(160, $rows);
+        $this->assertSame('', $bridge->UIExportVariableNameTranslations());
+        $bridge->RequestAction('ReviewVariableNames', json_encode(array_column($rows, 'token')));
+        $this->assertSame('Software Zone 1 Count', IPS_GetName($ids[1]));
+        $bridge->RequestAction('ConfirmVariableNames', $bridge->updatedFields['VariableNameNonce']['value']);
+        foreach ($ids as $number => $id) {
+            $this->assertSame('Softwarezone ' . $number . ': Zielanzahl', IPS_GetName($id));
+        }
+        $this->assertFalse($bridge->updatedFields['VariableNameExact']['visible']);
+        $this->assertFalse($bridge->updatedFields['InstanceRefreshNames']['visible']);
+        $this->assertSame($export, $bridge->UIExportInstanceTranslations());
+    }
+
     public function testInstanceRefreshTranslatesOnlyConfirmedExistingDefaultNames(): void
     {
         $gateway = IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID);
@@ -2934,6 +3097,18 @@ class BridgeTest extends TestCase
             ]
         ], $bridge->lastPayload);
         $this->assertSame(0, $bridge->lastTimeout);
+    }
+
+    private function createVariableNameScanFixture(): array
+    {
+        $gateway = IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID);
+        $bridgeID = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
+        IPS_ConnectInstance($bridgeID, $gateway);
+        $bridge = $this->createBridgeTestDouble(true, $bridgeID);
+        $bridge->setBaseTopicForTest('zigbee2mqtt');
+        $bridge->parentActive = false;
+        $device = $this->createConfiguredVariableMaintenanceInstance(self::DEVICE_MODULE_ID, 'zigbee2mqtt', 'Light', $gateway);
+        return [$bridge, $device, $gateway];
     }
 
     private function createBridgeTestDouble(array|bool $result, int $instanceID = 900001): Zigbee2MQTTBridge

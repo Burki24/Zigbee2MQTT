@@ -21,6 +21,7 @@ require_once __DIR__ . '/Helper/BridgeOTAFormHelper.php';
 require_once __DIR__ . '/Helper/BridgeDeviceCommandHelper.php';
 require_once __DIR__ . '/Helper/BridgeAvailabilityHelper.php';
 require_once __DIR__ . '/Helper/BridgeInstanceRefreshHelper.php';
+require_once __DIR__ . '/Helper/BridgeVariableNameHelper.php';
 require_once __DIR__ . '/Helper/BridgeDiagnosticHelper.php';
 require_once __DIR__ . '/Helper/BridgeWatchdogHelper.php';
 
@@ -70,6 +71,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
     use BridgeDeviceCommandHelper;
     use BridgeAvailabilityHelper;
     use BridgeInstanceRefreshHelper;
+    use BridgeVariableNameHelper;
     use BridgeDiagnosticHelper;
     use BridgeWatchdogHelper;
     use \Zigbee2MQTT\BufferHelper;
@@ -207,6 +209,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $this->RegisterAttributeArray(self::ATTRIBUTE_INSTALL_CODE_CATALOG, []);
         $this->RegisterAttributeArray(self::ATTRIBUTE_PENDING_INSTALL_CODE_DELETE, []);
         $this->RegisterAttributeArray(self::ATTRIBUTE_INSTANCE_REFRESH, []);
+        $this->RegisterAttributeArray(self::ATTRIBUTE_VARIABLE_NAME_SCAN, []);
         $this->RegisterInstanceRefreshTimer();
         $this->RegisterWatchdog();
     }
@@ -429,11 +432,12 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
     public function RequestAction(string $ident, mixed $value): void
     {
         $helper = match ($ident) {
-            'permit_join', 'StopPairing', 'log_level', 'restart_request'      => 'BridgeConfigurationCommandHelper',
-            'StartPairing', 'UpdatePermitJoinStatus'                          => 'BridgePairingHelper',
-            'ClearBridgeDiagnostics', 'RunHealthCheck', 'RunCoordinatorCheck' => 'BridgeDiagnosticHelper',
-            'RefreshMqtt5GatewayDiagnostics'                                  => 'BridgeDiagnosticHelper',
-            'CreateBackupFile'                                                => 'BridgeBackupHelper',
+            'permit_join', 'StopPairing', 'log_level', 'restart_request'       => 'BridgeConfigurationCommandHelper',
+            'StartPairing', 'UpdatePermitJoinStatus'                           => 'BridgePairingHelper',
+            'ClearBridgeDiagnostics', 'RunHealthCheck', 'RunCoordinatorCheck'  => 'BridgeDiagnosticHelper',
+            'RefreshMqtt5GatewayDiagnostics'                                   => 'BridgeDiagnosticHelper',
+            'CreateBackupFile'                                                 => 'BridgeBackupHelper',
+            'ScanVariableNames', 'ReviewVariableNames', 'ConfirmVariableNames' => 'BridgeVariableNameHelper',
             'UpdateDeviceInstances', 'ProcessInstanceRefresh',
             'ReviewInstanceName', 'ConfirmInstanceName'                       => 'BridgeInstanceRefreshHelper',
             'CheckWatchdog'                                                   => 'BridgeWatchdogHelper',
@@ -487,6 +491,11 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
                     break;
                 case 'CreateBackupFile':
                     $this->CreateBackupFileFromForm();
+                    break;
+                case 'ScanVariableNames':
+                case 'ReviewVariableNames':
+                case 'ConfirmVariableNames':
+                    $this->HandleVariableNameAction($ident, $value);
                     break;
                 case 'UpdateDeviceInstances':
                     $this->StartInstanceRefresh();
@@ -1270,6 +1279,9 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
     private function BuildBridgeConfigurationForm(array $form): array
     {
         $refresh = $this->ReadAttributeArray(self::ATTRIBUTE_INSTANCE_REFRESH);
+        foreach ($this->BuildVariableNameFields($this->CurrentVariableNameScan()) as [$name, $field, $value]) {
+            $this->SetBridgeFormField($form, $name, $field, $value);
+        }
         foreach ($this->BuildInstanceRefreshFields($refresh) as [$name, $field, $value]) {
             $this->SetBridgeFormField($form, $name, $field, $value);
         }
