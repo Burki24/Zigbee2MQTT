@@ -12,7 +12,6 @@ final class DeviceCompatibility
         'S1-TL'                => ['smoke', 'alarm_state', 'test', 'battery_low', 'temperature', 'humidity'],
         'micro-duo'            => ['last_alarm', 'overheat_threshold', 'power_overload_threshold', 'device_temperature_relay', 'device_temperature'],
         '3RSP02028BZ'          => ['ac_frequency', 'power', 'power_factor', 'energy', 'current', 'voltage'],
-        'TS0601_thermostat_14' => ['state'],
         'GM25TEQ-TYZ-2/25'     => ['fault']
     ];
     private const PROPERTIES = [
@@ -223,12 +222,6 @@ final class DeviceCompatibility
             if (!array_diff(['low', 'medium', 'high'], $values)) {
                 $fields['motion_sensitivity']['values'] = array_values(array_unique(array_merge($values, self::HUE_SENSITIVITY)));
             }
-        }
-        // Der vorgeschlagene DP 101 schaltet das Ventil unabhängig vom Heizmodus.
-        // Bestehende Automationen dürfen dadurch keine neue Schaltfunktion erhalten.
-        if ($model === 'TS0601_thermostat_14' && isset($fields['state'])) {
-            $fields['state']['access'] &= 1;
-            $fields['state']['conflict'] = true;
         }
         if ($model === 'BHT-002' && isset($fields['floor_temperature'])) {
             if ($fields['floor_temperature']['access'] & 2) {

@@ -456,6 +456,47 @@ trait DeviceUpdateCases
         }
     }
 
+    #[DataProvider('definitionRefreshPaths')]
+    public function testAvattoValveLosesAndRegainsWriteAccess(bool $bulk): void
+    {
+        $write = self::binary('state', 'ON', 'OFF', 3);
+        $this->install('TS0601_thermostat_14', [$write]);
+        $id = $this->variable('state');
+        $this->assertTrue(HasAction($id));
+        $this->refresh([array_replace($write, ['access' => 1])], $bulk);
+        $this->device->restartWithEmptyBuffers();
+        $this->assertFalse(HasAction($id));
+        $this->receive(['state' => 'ON']);
+        $this->assertTrue(GetValue($id));
+        $this->device->WriteValueBoolean('state', false);
+        $this->assertFalse($this->device->CommandExt('Desk/set', '{"state":"OFF"}'));
+        $this->assertSame('invalid', $this->device->RequestSet(['state' => 'OFF'])['status']);
+        $this->assertSilent();
+        $this->refresh([$write], $bulk);
+        $this->assertSame($id, $this->variable('state'));
+        $this->assertTrue(HasAction($id));
+        RequestAction($id, false);
+        $this->assertPublish(['state' => 'OFF']);
+    }
+
+    public function testAvattoPreviouslyReadOnlyValveKeepsIdentityOnExplicitRefresh(): void
+    {
+        $this->install('TS0601_thermostat_14', [self::binary('state', 'ON', 'OFF', 1)]);
+        $id = $this->variable('state');
+        $this->receive(['state' => 'ON']);
+        $write = [self::binary('state', 'ON', 'OFF', 3)];
+        $this->refresh($write, true);
+        $this->assertFalse(HasAction($id));
+        $this->refresh($write);
+        $this->device->restartWithEmptyBuffers();
+        $this->assertSame($id, $this->variable('state'));
+        $this->assertTrue(GetValue($id));
+        $this->assertTrue(HasAction($id));
+        $this->assertSilent();
+        RequestAction($id, false);
+        $this->assertPublish(['state' => 'OFF']);
+    }
+
     public function testDeviceUpdateAvattoRollbackPreservesCustomActionsAndBlocksValve(): void
     {
         $old = [self::binary('boost_heating', 'ON', 'OFF', 3), self::binary('scale_protection', 'ON', 'OFF', 3)];
@@ -463,16 +504,26 @@ trait DeviceUpdateCases
         $id = $this->variable('boost_heating');
         $script = IPS_CreateScript(0);
         IPS_SetVariableCustomAction($id, $script);
-        foreach ([[self::binary('state', 'ON', 'OFF', 3)], $old] as $fields) {
-            $this->refresh($fields, true);
-            $this->device->restartWithEmptyBuffers();
-            $this->assertSame($id, $this->variable('boost_heating'));
-            $this->assertSame($script, IPS_GetVariable($id)['VariableCustomAction']);
-            $this->assertFalse($this->device->CommandExt('Desk/set', '{"state":"ON"}'));
-            $this->assertFalse($this->device->SendSetCommand(['state' => 'OFF']));
-            $this->assertSame('invalid', $this->device->RequestSet(['state' => 'OFF'])['status']);
-            $this->assertSilent();
-        }
+        $this->refresh([self::binary('state', 'ON', 'OFF', 3)], true);
+        $this->device->restartWithEmptyBuffers();
+        $this->assertSame($id, $this->variable('boost_heating'));
+        $this->assertSame($script, IPS_GetVariable($id)['VariableCustomAction']);
+        $this->assertSame(0, IPS_GetVariable($id)['VariableAction']);
+        $this->assertFalse($this->device->SendSetCommand(['boost_heating' => 'ON']));
+        $this->assertSilent();
+        RequestAction($this->variable('state'), true);
+        $this->assertPublish(['state' => 'ON']);
+
+        $this->refresh($old, true);
+        $this->device->restartWithEmptyBuffers();
+        $this->assertSame($id, $this->variable('boost_heating'));
+        $this->assertSame($script, IPS_GetVariable($id)['VariableCustomAction']);
+        $this->assertSame($this->id, IPS_GetVariable($id)['VariableAction']);
+        $this->assertFalse(HasAction($this->variable('state')));
+        $this->assertFalse($this->device->CommandExt('Desk/set', '{"state":"ON"}'));
+        $this->assertFalse($this->device->SendSetCommand(['state' => 'OFF']));
+        $this->assertSame('invalid', $this->device->RequestSet(['state' => 'OFF'])['status']);
+        $this->assertSilent();
     }
 
     public function testDeviceUpdateMeterPreservesTimesUntilEachReadingArrives(): void

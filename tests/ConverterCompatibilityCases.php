@@ -534,7 +534,7 @@ trait ConverterCompatibilityCases
         $this->assertSilent();
     }
 
-    public function testAvattoProposalNeverConvertsStoredBoostIntoValveState(): void
+    public function testAvattoMigrationNeverConvertsStoredBoostIntoValveState(): void
     {
         $legacy = [self::binary('boost_heating', 'ON', 'OFF', 3), self::binary('scale_protection', 'ON', 'OFF', 3)];
         $this->install('TS0601_thermostat_14', $legacy);
@@ -548,7 +548,7 @@ trait ConverterCompatibilityCases
         $this->assertFalse(HasAction($boost));
         $this->assertFalse(HasAction($scale));
         $state = $this->variable('state');
-        $this->assertFalse(HasAction($state));
+        $this->assertTrue(HasAction($state));
         $this->assertTrue(GetValue($boost));
         $this->assertSame([], $this->device->writes);
         $this->assertSilent();
@@ -560,9 +560,13 @@ trait ConverterCompatibilityCases
         $this->assertNotDeletable('scale_protection');
         $this->assertFalse($this->device->SendSetCommand(['boost_heating' => 'ON']));
         $this->assertFalse($this->device->Command('set', '{"scale_protection":"OFF"}'));
-        $this->assertSame('invalid', $this->device->RequestSet(['state' => 'OFF'])['status']);
-        $this->device->WriteValueBoolean('state', false);
+        $this->assertSame('invalid', $this->device->RequestSet(['state' => 'OFF', 'boost_heating' => 'ON'])['status']);
+        $this->device->WriteValueBoolean('scale_protection', true);
         $this->assertSilent();
+        RequestAction($state, true);
+        $this->assertPublish(['state' => 'ON']);
+        $this->device->WriteValueBoolean('state', false);
+        $this->assertPublish(['state' => 'OFF']);
         $this->receive(['state' => 'ON']);
         $this->assertTrue(GetValue($state));
         $this->refresh($legacy);
@@ -575,7 +579,7 @@ trait ConverterCompatibilityCases
         $this->assertPublish(['boost_heating' => 'OFF']);
     }
 
-    public function testAvattoValveCannotBeSwitchedAfterFreshInstallOrRepeatedRefresh(): void
+    public function testAvattoValveFollowsWritableExposeAfterRefreshAndRecreation(): void
     {
         $features = [
             self::binary('state', 'ON', 'OFF', 3),
@@ -583,14 +587,21 @@ trait ConverterCompatibilityCases
         ];
         $this->install('TS0601_thermostat_14', $features);
         $this->refresh($features, true);
-        $this->assertFalse(HasAction($this->variable('state')));
+        $this->assertTrue(HasAction($this->variable('state')));
         IPS_DeleteVariable($this->variable('state'));
         $this->device->RequestAction('ToggleVariableCreation', 'state');
-        $this->assertFalse(HasAction($this->variable('state')));
-        $this->assertFalse($this->device->CommandExt('Desk/set', '{"state":"OFF"}'));
+        $this->assertTrue(HasAction($this->variable('state')));
+        $this->assertFalse($this->device->SendSetCommand(['state' => 'TOGGLE']));
         $this->assertSilent();
+        $this->assertTrue($this->device->CommandExt('Desk/set', '{"state":"OFF"}'));
+        $this->assertPublish(['state' => 'OFF']);
         RequestAction($this->variable('system_mode'), 'heat');
         $this->assertPublish(['system_mode' => 'heat']);
+        $this->assertSame('ok', $this->device->RequestSet(['state' => 'ON'], 500)['status']);
+        $this->assertSame(['lab/Desk/request/get', 'lab/Desk/request/set'], array_column($this->client->publications, 'Topic'));
+        $payload = json_decode(hex2bin($this->client->publications[1]['Payload']), true, flags: JSON_THROW_ON_ERROR);
+        unset($payload['transaction']);
+        $this->assertSame(['state' => 'ON'], $payload);
     }
 
     public function testReadOnlyConverterFieldsCannotBeWrittenByScripts(): void
