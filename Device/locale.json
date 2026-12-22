@@ -7,6 +7,7 @@
             "Off": "Aus",
             "Historical or unverified": "Historisch oder ungeprüft",
             "Check write access": "Schreibzugriff prüfen",
+            "Variable %s (#%d) has a different type. Updates and module actions are suspended. Check existing automations.": "Variable %s (#%d) hat einen abweichenden Typ. Aktualisierungen und Modulaktionen sind ausgesetzt. Prüfen Sie bestehende Automationen.",
             "Lock actions": "Schlossaktionen",
             "Enable lock and unlock actions": "Ver- und Entriegeln freigeben",
             "Check existing scripts and events first. After activation, false can unlock this door. Confirmation sends no command.": "Prüfen Sie zuerst Ihre Skripte und Ereignisse. Nach der Freigabe kann false diese Tür entriegeln. Die Bestätigung sendet keinen Befehl.",

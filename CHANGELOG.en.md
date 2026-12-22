@@ -95,6 +95,8 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## Fixes
 
+- **Device updates.** A type conflict preserves the existing variable ID and settings. The module logs a warning and suspends value updates and module actions for that variable. When an expose loses write access, a bulk refresh also disables the previous default action. Custom actions remain intact.
+
 - **Endpoint cache.** Refreshing the cache preserves confirmed cluster, binding and reporting data when the cached entry has not changed. Replaying a retained device list after a live interview report on the same connection no longer restores removed endpoints.
 
 - The model and documentation link remain available if the device image cannot be downloaded. The module recognizes WebP images served at PNG addresses, including the SBTR-001AEU image. Refreshing device information manually retries missing images.

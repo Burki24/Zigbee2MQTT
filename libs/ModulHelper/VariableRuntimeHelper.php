@@ -21,12 +21,109 @@ trait VariableRuntimeHelper
     /** @var array|null Gilt nur für den nächsten SetValue-Aufruf derselben Variable. */
     private ?array $payloadWriteVariable = null;
 
+    /** Symcon würde bei einem anderen Typ die bisherige Variable samt ID löschen. */
+    private function PreserveRegisteredVariable(string $ident, int $type): bool
+    {
+        $bulk = isset($this->preservedVariableIdents[$ident]);
+        if (!$this instanceof \Zigbee2MQTTDevice) {
+            return $bulk;
+        }
+        $id = $this->GetObjectIDByIdent($ident);
+        if (!$id || !IPS_VariableExists($id)) {
+            return $bulk;
+        }
+        $variable = IPS_GetVariable($id);
+        $guards = $this->ReadAttributeArray(self::ATTRIBUTE_VARIABLE_UPDATE_GUARDS);
+        $previous = $guards[$ident] ?? null;
+        if ($variable['VariableType'] !== $type) {
+            $owned = $variable['VariableAction'] === $this->InstanceID;
+            $guards[$ident] = [
+                'id'        => $id,
+                'type'      => $type,
+                'suspended' => $owned || (($previous['id'] ?? null) === $id && $previous['suspended'])
+            ];
+            if ($previous !== $guards[$ident]) {
+                $this->WriteAttributeArray(self::ATTRIBUTE_VARIABLE_UPDATE_GUARDS, $guards);
+                $this->LogMessage(\sprintf($this->Translate('Variable %s (#%d) has a different type. Updates and module actions are suspended. Check existing automations.'), $ident, $id), KL_WARNING);
+            }
+            if ($owned) {
+                $this->DisableAction($ident);
+            }
+            return true;
+        }
+
+        // Nur eine passende Registrierung darf den Empfang für diese ID wieder freigeben.
+        if ($previous !== null && (isset($previous['type']) || $previous['id'] !== $id)) {
+            if ($previous['id'] === $id && $previous['suspended']) {
+                unset($guards[$ident]['type']);
+            } else {
+                unset($guards[$ident]);
+            }
+            $this->WriteAttributeArray(self::ATTRIBUTE_VARIABLE_UPDATE_GUARDS, $guards);
+        }
+        return $bulk;
+    }
+
+    protected function HasVariableTypeConflict(string $ident, int $id): bool
+    {
+        if (!$this instanceof \Zigbee2MQTTDevice) {
+            return false;
+        }
+        $entry = $this->ReadAttributeArray(self::ATTRIBUTE_VARIABLE_UPDATE_GUARDS)[$ident] ?? null;
+        return isset($entry['type']) && $entry['id'] === $id;
+    }
+
+    /** Nur zuvor vom Modul angebotene Aktionen sperren und bei Rückkehr des Schreibrechts wiederherstellen. */
+    private function PreserveDeviceAction(string $ident, ?array $feature, bool $forceEnable): bool
+    {
+        $bulk = isset($this->preservedVariableIdents[$ident]);
+        if (!$this instanceof \Zigbee2MQTTDevice) {
+            return $bulk;
+        }
+        $guards = $this->ReadAttributeArray(self::ATTRIBUTE_VARIABLE_UPDATE_GUARDS);
+        $entry = $guards[$ident] ?? null;
+        $access = $feature['access'] ?? null;
+        if ($entry === null && ($forceEnable || !\is_int($access) || ($access & 2))) {
+            return $bulk;
+        }
+        $id = $this->GetObjectIDByIdent($ident);
+        if (!$id || !IPS_VariableExists($id)) {
+            return $bulk;
+        }
+        if (($entry['id'] ?? null) === $id && isset($entry['type'])) {
+            return true;
+        }
+        // Die modellspezifische Freigabe mit eigener Historie bleibt vorrangig.
+        if (DeviceCompatibility::Applies($this->ReadAttributeString('Model'), $ident)) {
+            if ($entry !== null) {
+                unset($guards[$ident]);
+                $this->WriteAttributeArray(self::ATTRIBUTE_VARIABLE_UPDATE_GUARDS, $guards);
+            }
+            return $bulk && $entry === null;
+        }
+        if (!$forceEnable && \is_int($access) && !($access & 2) && IPS_GetVariable($id)['VariableAction'] === $this->InstanceID) {
+            $guards[$ident] = ['id' => $id, 'suspended' => true];
+            $this->WriteAttributeArray(self::ATTRIBUTE_VARIABLE_UPDATE_GUARDS, $guards);
+            $this->DisableAction($ident);
+            return true;
+        }
+        if (($entry['id'] ?? null) === $id && $entry['suspended']) {
+            if (!$forceEnable && (!\is_int($access) || !($access & 2))) {
+                return true;
+            }
+            unset($guards[$ident]);
+            $this->WriteAttributeArray(self::ATTRIBUTE_VARIABLE_UPDATE_GUARDS, $guards);
+            return false;
+        }
+        return $bulk;
+    }
+
     /**
      * Bereinigt bei Bedarf eine verwaiste Registrierung und registriert eine boolesche Variable.
      */
     protected function RegisterVariableBoolean(string $Ident, string $Name, string|array $ProfileOrPresentation = '', int $Position = 0): bool
     {
-        if (isset($this->preservedVariableIdents[$Ident])) {
+        if ($this->PreserveRegisteredVariable($Ident, VARIABLETYPE_BOOLEAN)) {
             return true;
         }
         $this->PrepareVariableRegistration($Ident);
@@ -38,7 +135,7 @@ trait VariableRuntimeHelper
      */
     protected function RegisterVariableInteger(string $Ident, string $Name, string|array $ProfileOrPresentation = '', int $Position = 0): bool
     {
-        if (isset($this->preservedVariableIdents[$Ident])) {
+        if ($this->PreserveRegisteredVariable($Ident, VARIABLETYPE_INTEGER)) {
             return true;
         }
         $this->PrepareVariableRegistration($Ident);
@@ -51,7 +148,7 @@ trait VariableRuntimeHelper
      */
     protected function RegisterVariableFloat(string $Ident, string $Name, string|array $ProfileOrPresentation = '', int $Position = 0): bool
     {
-        if (isset($this->preservedVariableIdents[$Ident])) {
+        if ($this->PreserveRegisteredVariable($Ident, VARIABLETYPE_FLOAT)) {
             return true;
         }
         $this->PrepareVariableRegistration($Ident);
@@ -64,7 +161,7 @@ trait VariableRuntimeHelper
      */
     protected function RegisterVariableString(string $Ident, string $Name, string|array $ProfileOrPresentation = '', int $Position = 0): bool
     {
-        if (isset($this->preservedVariableIdents[$Ident])) {
+        if ($this->PreserveRegisteredVariable($Ident, VARIABLETYPE_STRING)) {
             return true;
         }
         $this->PrepareVariableRegistration($Ident);
@@ -180,6 +277,9 @@ trait VariableRuntimeHelper
      */
     private function SetModuleValue(string $ident, int $variableID, mixed $value): bool
     {
+        if ($this->HasVariableTypeConflict($ident, $variableID)) {
+            return false;
+        }
         if ($this instanceof \Zigbee2MQTTDevice && str_ends_with($ident, '_report_status')
             && $value !== 'unknown' && !$this->CanPublishListStatus()) {
             return false;

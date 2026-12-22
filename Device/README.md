@@ -109,6 +109,12 @@ Die Konfiguration priorisiert die tägliche Bedienung: **Visualisierung** bleibt
 6. **Funktion testen**
    Bedienbare Variablen können im Testcenter oder in der Tile-Visualisierung geprüft werden. Wenn Aktionen nicht funktionieren, hilft der Debug der Instanz, weil dort die gesendeten MQTT-Payloads und mögliche Zuordnungsprobleme sichtbar sind.
 
+**Einzel- und Sammelaktualisierung.** Mit **Instanzen aktualisieren** an der Bridge ergänzen Sie neue Gerätevariablen. Der Sammelabruf behält die bisherigen Darstellungen bei. Für neue Auswahlwerte oder geänderte Grenzen nutzen Sie am einzelnen Gerät **Geräteinformationen aktualisieren**. Die Modulvorgabe kann sich dabei ändern. Eigene Darstellungen, Profile und Aktionen behalten Vorrang. Prüfen Sie deshalb auch die Grenzen einer eigenen Darstellung.
+
+**Typkonflikt oder entzogenes Schreibrecht.** Wenn ein bekanntes Feld einen anderen Symcon-Typ benötigt, bleibt sein letzter Wert stehen. Das Meldungsfenster nennt Ident und ID. Prüfen Sie vor einer manuellen Umstellung Skripte, Ereignisse und Archiv. Bei kompatiblem Typ laufen neue Meldungen wieder ein. Entfällt nur das Schreibrecht, aktualisiert sich der Wert weiter. Das Modul setzt die bisherige Standardaktion aus. Bei Rückkehr des passenden Typs und Schreibrechts kann die zuvor ausgesetzte Aktion wieder aktiv werden. Eigene Skripte und freie MQTT-Befehle sind getrennt zu prüfen. Bei umbenannten Feldern bleiben Verweise auf der bisherigen ID.
+
+**Zusammengehörige Einstellungen.** Bietet ein MINI-ZBRBS beide Eigenschaften an, kann ein einzelner Zeitbefehl bei unbekanntem Status die Zusatzlaufzeit deaktivieren. Für einen festen Zustand senden Sie beide Werte zusammen, z. B. `Z2M_SendSetCommand($id, ['manual_calibration_compensation' => 'ON', 'manual_calibration_compensation_time' => 2.5])`. Prüfen Sie anschließend die Rückmeldung des Geräts.
+
 ### 4.2 Visualisierung und Kacheln
 
 Das Modul prüft anhand der Zigbee2MQTT-Exposes automatisch, ob eine eigene HTML-SDK-Kachel sinnvoll ist. Wenn eine passende Kachel verfügbar ist, wird diese automatisch als Visualisierung der Instanz verwendet. In der Konfiguration erscheint dann der Bereich **Visualisierung** mit der aktuell aktiven Kachel und den passenden Abschaltoptionen.

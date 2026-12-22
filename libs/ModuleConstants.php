@@ -71,6 +71,8 @@ trait Constants
     protected const ATTRIBUTE_DEVICE_SUPPORTS_OTA = 'DeviceSupportsOTA';
     /** @var string Attribut fuer den lokal bekannten Variablenkatalog */
     protected const ATTRIBUTE_VARIABLE_CATALOG = 'VariableCatalog';
+    /** @var string Typkonflikte und ausgesetzte Modulaktionen je Gerätevariable und Objekt-ID */
+    protected const ATTRIBUTE_VARIABLE_UPDATE_GUARDS = 'VariableUpdateGuards';
     /** @var string Attribut fuer erkannte Wechsel von alten Z2M-Profilen auf native Darstellungen */
     protected const ATTRIBUTE_PRESENTATION_MIGRATION_LOG = 'PresentationMigrationLog';
     /** @var string Attribut fuer vom Anwender deaktivierte Variablen */

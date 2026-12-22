@@ -804,10 +804,10 @@ trait ExposeVariableRegistrationHelper
      */
     private function synchronizeStateFeatureAction(array $stateConfig, ?array $feature): void
     {
-        if (isset($this->preservedVariableIdents[$stateConfig['ident']])) {
-            return;
-        }
         if (isset($stateConfig['enableAction'])) {
+            if (isset($this->preservedVariableIdents[$stateConfig['ident']]) && !$stateConfig['enableAction']) {
+                return;
+            }
             if ($stateConfig['enableAction']) {
                 $this->synchronizeVariableAction($stateConfig['ident'], $feature, true);
             } else {
@@ -1603,7 +1603,7 @@ trait ExposeVariableRegistrationHelper
      */
     private function synchronizeVariableAction(string $ident, ?array $feature = null, bool $forceEnable = false): void
     {
-        if (isset($this->preservedVariableIdents[$ident])) {
+        if ($this->PreserveDeviceAction($ident, $feature, $forceEnable)) {
             return;
         }
         // Auch beim erneuten Anlegen über die Variablenauswahl gilt der Schreibschutz.

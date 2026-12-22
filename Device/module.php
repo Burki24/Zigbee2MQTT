@@ -63,6 +63,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
         $this->RegisterAttributeString(self::COMPATIBILITY_ATTRIBUTE, '');
         $this->RegisterAttributeString('Icon', '');
         $this->RegisterAttributeArray('EndpointCacheBaseline', []);
+        $this->RegisterAttributeArray(self::ATTRIBUTE_VARIABLE_UPDATE_GUARDS, []);
         $this->RegisterAttributeArray(self::DEVICE_ROUTING_TABLE, []);
         $this->RegisterAttributeArray(self::DEVICE_OBSERVED_ROUTE, []);
         $this->RegisterAttributeArray(self::FP400_STATUS_IDS, []);

@@ -47,7 +47,7 @@ trait VariableCatalogHelper
             self::ATTRIBUTE_EXPOSES, self::ATTRIBUTE_FILTERED, self::ATTRIBUTE_DISABLED_VARIABLES,
             self::ATTRIBUTE_DELETED_VARIABLES, self::ATTRIBUTE_DEVICE_ENDPOINTS,
             self::ATTRIBUTE_DEVICE_OPTION_DEFINITIONS, self::ATTRIBUTE_DEVICE_OPTIONS,
-            self::ATTRIBUTE_GROUP_MEMBERS, 'IdentifyEnumMigrations'
+            self::ATTRIBUTE_GROUP_MEMBERS, 'IdentifyEnumMigrations', self::ATTRIBUTE_VARIABLE_UPDATE_GUARDS
         ], fn (): mixed => $this->WithTranslationCache($operation));
     }
 

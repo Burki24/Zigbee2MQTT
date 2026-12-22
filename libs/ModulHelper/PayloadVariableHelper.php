@@ -264,6 +264,9 @@ trait PayloadVariableHelper
     /** Liefert das Schreibergebnis der Hauptvariable für abgeleitete Statuswerte. */
     private function WritePayloadVariable(string $ident, int $variableID, mixed $value): bool
     {
+        if ($this->HasVariableTypeConflict($ident, $variableID)) {
+            return false;
+        }
         $this->payloadWriteVariable = $this->EnsureExistingPayloadVariablePresentation($ident, $variableID);
         try {
             $written = $this->SetValue($ident, $value);

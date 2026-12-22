@@ -43,6 +43,12 @@ When you create a device or change its gateway, base topic, device topic or IEEE
 
 After creation, check the IEEE address/topic/model, refresh the information if the Zigbee2MQTT definition changed, inspect **Variables**, and check the active visualization. Change device options, binding and reporting only when the intended behavior and device support are clear. Test commands through the corresponding variables or test center; battery devices may need waking.
 
+**Single and bulk updates.** Use **Update instances** on the bridge to add new device variables while keeping existing presentations. For new options or changed limits, select **Refresh device information** on the individual device. This can change the module default. Custom presentations, profiles and actions retain priority. Check the limits of any custom presentation.
+
+**Type conflicts and lost write access.** If a field now requires a different Symcon type, its last value remains visible. The log identifies the variable by ident and ID. Check scripts, events and archived values before any manual migration. Reports resume when the type matches again. If only write access is lost, the variable still receives reports. The module suspends the previous default action and can restore it when the type and write access match again. Review custom scripts and raw MQTT commands separately. References to renamed properties remain attached to the old ID.
+
+**Related settings.** If a MINI-ZBRBS exposes both fields, sending only the time can disable compensation when the current state is unknown. To specify both values, send them together, e.g. `Z2M_SendSetCommand($id, ['manual_calibration_compensation' => 'ON', 'manual_calibration_compensation_time' => 2.5])`. Check the device report afterwards.
+
 ## Visualization
 
 The module selects the first applicable HTML-SDK tile, in this priority order:

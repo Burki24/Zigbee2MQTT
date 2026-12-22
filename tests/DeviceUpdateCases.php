@@ -135,6 +135,234 @@ trait DeviceUpdateCases
         $this->assertPublish(['motor_reversal' => 'OFF']);
     }
 
+    public function testDeviceUpdatePairedCoverCommandsKeepBothExplicitValues(): void
+    {
+        $switch = 'manual_calibration_compensation';
+        $time = 'manual_calibration_compensation_time';
+        $this->install('MINI-ZBRBS', [
+            self::binary($switch, 'ON', 'OFF', 7),
+            self::measurement($time, 's', 7) + ['value_min' => 0, 'value_max' => 120, 'value_step' => 0.5]
+        ]);
+        foreach ([[], [$switch => 'OFF', $time => 0], [$switch => 'ON', $time => 2.5]] as $report) {
+            if ($report !== []) {
+                $this->receive($report);
+            }
+            $this->device->writes = [];
+            foreach (['ON', 'OFF'] as $state) {
+                RequestAction($this->variable($switch), $state === 'ON');
+                $this->assertPublish([$switch => $state]);
+                foreach ([0, 0.5, 119.5, 120] as $seconds) {
+                    $pair = [$switch => $state, $time => $seconds];
+                    foreach ([$pair, array_reverse($pair, true)] as $command) {
+                        $this->assertTrue($this->device->SendSetCommand($command));
+                        $this->assertPublish($command);
+                    }
+                }
+            }
+            $this->assertSame([], $this->device->writes);
+        }
+    }
+
+    public static function definitionRefreshPaths(): iterable
+    {
+        yield 'single' => [false];
+        yield 'bulk' => [true];
+    }
+
+    #[DataProvider('definitionRefreshPaths')]
+    public function testDeviceUpdatePropertyRenameDoesNotRedirectReferences(bool $bulk): void
+    {
+        $old = ['type' => 'text', 'name' => 'MOTDETAT', 'property' => 'MOTDETAT', 'access' => 1];
+        $new = array_replace($old, ['property' => 'mot_d_etat']);
+        $this->install('TestMeter', [$old, $new]);
+        $source = $this->variable('MOTDETAT');
+        $target = $this->variable('mot_d_etat');
+        $this->device->protect($source);
+        SetValue($source, 'old');
+        self::markConverterTimes($source, $target);
+        $this->refresh([$new], $bulk);
+        $this->device->restartWithEmptyBuffers();
+        $this->assertNotDeletable('MOTDETAT');
+        $this->assertSame($source, $this->variable('MOTDETAT'));
+        $this->assertSame($target, $this->variable('mot_d_etat'));
+        $this->assertSame(100, IPS_GetVariable($target)['VariableUpdated']);
+        $this->receive(['mot_d_etat' => 'new']);
+        $this->assertSame('new', GetValue($target));
+        $this->assertSame('old', GetValue($source));
+        $this->assertSame(100, IPS_GetVariable($source)['VariableUpdated']);
+        $this->assertSilent();
+    }
+
+    #[DataProvider('definitionRefreshPaths')]
+    public function testDeviceUpdatePreservesCustomPresentationAndRefreshesOnlyRequestedDefaults(bool $bulk): void
+    {
+        $field = self::choices('probe_mode', ['one', 'two'], 3);
+        $this->install('TestDevice', [$field]);
+        $id = $this->variable('probe_mode');
+        $custom = IPS_GetVariable($id)['VariablePresentation'];
+        $custom['ICON'] = 'star';
+        IPS_SetVariableCustomPresentation($id, $custom);
+        $script = IPS_CreateScript(0);
+        IPS_SetVariableCustomAction($id, $script);
+        IPS_SetName($id, 'My choice');
+        SetValue($id, 'two');
+        self::markConverterTimes($id);
+        $field['values'][] = 'three';
+        foreach ([[$bulk, $bulk ? 2 : 3], [false, 3], [true, 3]] as [$viaBridge, $optionCount]) {
+            $this->refresh([$field], $viaBridge);
+            $this->assertSame($id, $this->variable('probe_mode'));
+            $variable = IPS_GetVariable($id);
+            $this->assertSame($custom, $variable['VariableCustomPresentation']);
+            $this->assertSame($script, $variable['VariableCustomAction']);
+            $this->assertSame('My choice', IPS_GetName($id));
+            $this->assertSame('two', GetValue($id));
+            $this->assertSame(100, $variable['VariableUpdated']);
+            $this->assertSame(90, $variable['VariableChanged']);
+            $this->assertCount($optionCount, json_decode($variable['VariablePresentation']['OPTIONS'], true, flags: JSON_THROW_ON_ERROR));
+        }
+        $this->assertSilent();
+    }
+
+    #[DataProvider('definitionRefreshPaths')]
+    public function testDeviceUpdateTypeConflictPreservesIdentityUntilRollback(bool $bulk): void
+    {
+        $old = self::choices('probe_mode', ['one', 'two'], 3);
+        $this->install('TestDevice', [$old]);
+        $id = $this->variable('probe_mode');
+        $this->device->protect($id);
+        $custom = IPS_GetVariable($id)['VariablePresentation'];
+        IPS_SetVariableCustomPresentation($id, $custom);
+        $script = IPS_CreateScript(0);
+        IPS_SetVariableCustomAction($id, $script);
+        SetValue($id, 'two');
+        self::markConverterTimes($id);
+        $this->refresh([self::binary('probe_mode', 'ON', 'OFF', 3), self::binary('online')], $bulk);
+        $this->assertSame($id, $this->variable('probe_mode'));
+        $this->assertSame(0, IPS_GetVariable($id)['VariableAction']);
+        $this->receive(['probe_mode' => 'ON', 'online' => true]);
+        $this->assertTrue(GetValue($this->variable('online')));
+        $this->device->restartWithEmptyBuffers();
+        $this->device->WriteValueString('probe_mode', 'one');
+        $this->receive(['probe_mode' => 'OFF']);
+        $this->assertSame($id, $this->variable('probe_mode'));
+        $this->assertSame('two', GetValue($id));
+        $this->assertSame(100, IPS_GetVariable($id)['VariableUpdated']);
+        $this->assertSame($custom, IPS_GetVariable($id)['VariableCustomPresentation']);
+        $this->assertSame($script, IPS_GetVariable($id)['VariableCustomAction']);
+        $this->assertSilent();
+        $this->refresh([$old], $bulk);
+        $this->assertSame($this->id, IPS_GetVariable($id)['VariableAction']);
+        $this->receive(['probe_mode' => 'one']);
+        $this->assertSame('one', GetValue($id));
+        $this->assertSame($script, IPS_GetVariable($id)['VariableCustomAction']);
+        $this->assertSilent();
+    }
+
+    #[DataProvider('definitionRefreshPaths')]
+    public function testDeviceUpdateFractionalStepCannotTruncatePreviousInteger(bool $bulk): void
+    {
+        $field = self::measurement('probe_limit', '', 3) + ['value_min' => 0, 'value_max' => 35, 'value_step' => 1];
+        $this->install('TestDevice', [$field]);
+        $id = $this->variable('probe_limit');
+        SetValue($id, 9);
+        self::markConverterTimes($id);
+        $field['value_step'] = 0.5;
+        $this->refresh([$field], $bulk);
+        $this->receive(['probe_limit' => 7.5]);
+        $this->assertSame($id, $this->variable('probe_limit'));
+        $this->assertSame(9, GetValue($id));
+        $this->assertSame(100, IPS_GetVariable($id)['VariableUpdated']);
+        $this->assertFalse(HasAction($id));
+        $this->assertSilent();
+    }
+
+    #[DataProvider('definitionRefreshPaths')]
+    public function testDeviceUpdateRevokesOnlyModuleActionWhenWriteAccessIsLost(bool $bulk): void
+    {
+        $field = self::choices('probe_mode', ['one', 'two'], 3);
+        $this->install('TestDevice', [$field]);
+        $id = $this->variable('probe_mode');
+        $this->assertSame($this->id, IPS_GetVariable($id)['VariableAction']);
+        $script = IPS_CreateScript(0);
+        IPS_SetVariableCustomAction($id, $script);
+        $readOnly = array_replace($field, ['access' => 1]);
+        $this->refresh([$readOnly], $bulk);
+        $this->assertSame(0, IPS_GetVariable($id)['VariableAction']);
+        $this->device->restartWithEmptyBuffers();
+        $this->assertSame(0, IPS_GetVariable($id)['VariableAction']);
+        $this->assertSame($script, IPS_GetVariable($id)['VariableCustomAction']);
+        $this->receive(['probe_mode' => 'one']);
+        $this->assertSame('one', GetValue($id));
+        $this->device->WriteValueString('probe_mode', 'two');
+        $this->assertSilent();
+        $this->refresh([$field], $bulk);
+        $this->assertSame($this->id, IPS_GetVariable($id)['VariableAction']);
+        $this->assertSame($script, IPS_GetVariable($id)['VariableCustomAction']);
+        $this->device->WriteValueString('probe_mode', 'two');
+        $this->assertPublish(['probe_mode' => 'two']);
+    }
+
+    public function testDeviceUpdateBulkAccessChangesCannotGrantNewActions(): void
+    {
+        $read = self::binary('state_l1', 'ON', 'OFF', 1);
+        $write = array_replace($read, ['access' => 3]);
+        $this->install('TestSwitch', [$read]);
+        $id = $this->variable('state_l1');
+        $this->refresh([$write], true);
+        $this->assertFalse(HasAction($id));
+        $this->refresh([$write]);
+        $this->assertTrue(HasAction($id));
+        $this->refresh([$read], true);
+        $this->assertFalse(HasAction($id));
+        $this->device->WriteValueBoolean('state_l1', true);
+        $this->assertSilent();
+        $this->refresh([$write], true);
+        $this->assertTrue(HasAction($id));
+        RequestAction($id, true);
+        $this->assertPublish(['state_l1' => 'ON']);
+    }
+
+    public function testDeviceUpdateNumericRangeAndHistorySurviveBulkAndSingleRefresh(): void
+    {
+        $field = self::measurement('probe_limit', '°C', 3) + ['value_min' => 0, 'value_max' => 30, 'value_step' => 0.5];
+        $this->install('TestMeter', [$field]);
+        $id = $this->variable('probe_limit');
+        $archive = IPS_CreateInstance('{43192F0B-135B-4CE7-A0A7-1475603F3060}');
+        AC_SetLoggingStatus($archive, $id, true);
+        $past = [['TimeStamp' => time() - 60, 'Value' => 18.5]];
+        AC_AddLoggedValues($archive, $id, $past);
+        $custom = ['PRESENTATION' => VARIABLE_PRESENTATION_SLIDER, 'MIN' => 5.0, 'MAX' => 25.0];
+        IPS_SetVariableCustomPresentation($id, $custom);
+        $field['value_max'] = 35;
+        $this->refresh([$field], true);
+        $this->assertSame(30.0, IPS_GetVariable($id)['VariablePresentation']['MAX']);
+        $this->refresh([$field]);
+        $this->assertSame(35.0, IPS_GetVariable($id)['VariablePresentation']['MAX']);
+        $this->assertSame($custom, IPS_GetVariable($id)['VariableCustomPresentation']);
+        $this->assertSame($id, $this->variable('probe_limit'));
+        $this->assertSame($past, AC_GetLoggedValues($archive, $id, 0, $past[0]['TimeStamp'], 0));
+        $this->assertSilent();
+    }
+
+    public function testDeviceUpdateLegacyIntegerVoltageKeepsIdentityWhenExposeAppears(): void
+    {
+        $this->install('TestMeter', [self::measurement('power', 'W', 1)]);
+        $id = IPS_CreateVariable(VARIABLETYPE_INTEGER);
+        IPS_SetParent($id, $this->id);
+        IPS_SetIdent($id, 'voltage');
+        $this->receive(['voltage' => 2750]);
+        $this->assertSame(2, GetValue($id));
+        self::markConverterTimes($id);
+        $this->refresh([self::measurement('voltage', 'mV', 1)]);
+        $this->device->restartWithEmptyBuffers();
+        $this->receive(['voltage' => 3100]);
+        $this->assertSame($id, $this->variable('voltage'));
+        $this->assertSame(2, GetValue($id));
+        $this->assertSame(100, IPS_GetVariable($id)['VariableUpdated']);
+        $this->assertSame(3100, $this->device->GetVariableMaintenanceInputs()['LastPayload']['voltage']);
+        $this->assertSilent();
+    }
+
     public function testDeviceUpdateLightPreservesExplicitTransition(): void
     {
         $this->install('WZ5_dim_2', [['type' => 'light', 'features' => [

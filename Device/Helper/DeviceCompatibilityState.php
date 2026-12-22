@@ -360,7 +360,7 @@ trait DeviceCompatibilityState
                     continue;
                 }
                 $root = explode('__', $ident, 2)[0];
-                if (($fields[$root]['access'] ?? 0) & 2) {
+                if ((($fields[$root]['access'] ?? 0) & 2) && !$this->HasVariableTypeConflict($ident, $child)) {
                     $this->EnableAction($ident);
                     unset($record['suspended'][$ident]);
                 } else {

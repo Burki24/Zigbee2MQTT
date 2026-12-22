@@ -82,6 +82,10 @@ trait DeviceActionHelper
             return false;
         }
         if ($this instanceof \Zigbee2MQTTDevice) {
+            $guard = $this->ReadAttributeArray(self::ATTRIBUTE_VARIABLE_UPDATE_GUARDS)[$ident] ?? null;
+            if ($guard !== null && $guard['id'] === $this->GetObjectIDByIdent($ident)) {
+                return false;
+            }
             $result = $this->HandleCompatibilityAction($ident, $value);
             if ($result !== null) {
                 return $result;
