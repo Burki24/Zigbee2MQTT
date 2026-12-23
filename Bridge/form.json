@@ -1308,6 +1308,12 @@
                             "caption": "Check existing device variable names locally without MQTT requests."
                         },
                         {
+                            "type": "Label",
+                            "name": "VariableNameApplyHint",
+                            "visible": false,
+                            "caption": "Apply all previews the entire list above the button, including rows hidden by the filter."
+                        },
+                        {
                             "type": "List",
                             "name": "VariableNameExact",
                             "caption": "Available translations",
@@ -1367,9 +1373,20 @@
                             "values": []
                         },
                         {
+                            "type": "Button",
+                            "name": "ReviewAllExactNames",
+                            "caption": "Apply all",
+                            "visible": false,
+                            "onClick": [
+                                "$tokens = [];",
+                                "foreach ($VariableNameExact ?? [] as $row) { $tokens[] = $row['token']; }",
+                                "IPS_RequestAction($id, 'ReviewVariableNames', json_encode($tokens));"
+                            ]
+                        },
+                        {
                             "type": "List",
                             "name": "VariableNameLegacy",
-                            "caption": "Possible translations (older spellings, review individually)",
+                            "caption": "Possible translations (older spellings)",
                             "visible": false,
                             "add": false,
                             "delete": false,
@@ -1427,6 +1444,17 @@
                         },
                         {
                             "type": "Button",
+                            "name": "ReviewAllLegacyNames",
+                            "caption": "Apply all",
+                            "visible": false,
+                            "onClick": [
+                                "$tokens = [];",
+                                "foreach ($VariableNameLegacy ?? [] as $row) { $tokens[] = $row['token']; }",
+                                "IPS_RequestAction($id, 'ReviewVariableNames', json_encode($tokens));"
+                            ]
+                        },
+                        {
+                            "type": "Button",
                             "name": "ReviewVariableNames",
                             "caption": "Review selection",
                             "visible": false,
@@ -1434,17 +1462,6 @@
                                 "$tokens = [];",
                                 "foreach ($VariableNameExact ?? [] as $row) { if (!empty($row['selected'])) { $tokens[] = $row['token']; } }",
                                 "foreach ($VariableNameLegacy ?? [] as $row) { if (!empty($row['selected'])) { $tokens[] = $row['token']; } }",
-                                "IPS_RequestAction($id, 'ReviewVariableNames', json_encode($tokens));"
-                            ]
-                        },
-                        {
-                            "type": "Button",
-                            "name": "ReviewAllExactNames",
-                            "caption": "Review all exact matches (including filtered rows)",
-                            "visible": false,
-                            "onClick": [
-                                "$tokens = [];",
-                                "foreach ($VariableNameExact ?? [] as $row) { $tokens[] = $row['token']; }",
                                 "IPS_RequestAction($id, 'ReviewVariableNames', json_encode($tokens));"
                             ]
                         },

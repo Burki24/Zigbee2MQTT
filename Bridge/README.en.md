@@ -185,7 +185,7 @@ Choose **Check variable names** to scan existing variables on device instances u
 | **Possible translations** | Older spellings with underscores or extra spaces, such as `Color_mode`. Review each one individually. |
 | **Missing translations for existing variable names** | The catalog has no translation for the English default name. **Download missing variable names (JSON)** exports each key once in alphabetical order to `locale_z2m_missing.json`, omitting device details and IDs. |
 
-Select rows in the first two lists and choose **Review selection**. **Review all exact matches** previews the entire first list, including filtered rows. It excludes older spellings. No rows are selected by default.
+Each nonempty suggestion list has its own **Apply all** button. It previews every row in that list, including rows hidden by the filter. Selections in the other list have no effect. To review a custom selection, check rows in either or both lists and choose **Review selection**. No rows are selected by default.
 
 Before confirming, check scripts and external tools that use names. Custom names may coincide with default names. **Rename listed variables** applies the names in the preview. The bridge checks each assignment again, skips changed or conflicting names and refreshes the report. IDs, idents, values, presentations, logging and actions stay unchanged. Counts refer to variables, even when several share a translation key.
 

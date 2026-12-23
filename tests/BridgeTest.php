@@ -1055,6 +1055,37 @@ class BridgeTest extends TestCase
         $this->assertSame('', $bridge->UIExportVariableNameTranslations());
     }
 
+    public function testVariableNameScanOffersApplyAllOnlyForItsOwnNonEmptyList(): void
+    {
+        [$bridge, $device] = $this->createVariableNameScanFixture();
+        $exact = $this->createCustomProfileTestVariable($device, 'level_config__dim_to_warm', 'Warmdimmen');
+        $legacy = $this->createCustomProfileTestVariable($device, 'color_mode', 'Color_mode');
+        foreach ([[false, true], [true, true], [true, false], [false, false]] as [$hasExact, $hasLegacy]) {
+            IPS_SetName($exact, $hasExact ? 'Level Config Dim To Warm' : 'Warmdimmen');
+            IPS_SetName($legacy, $hasLegacy ? 'Color_mode' : 'Farbmodus');
+            $bridge->RequestAction('ScanVariableNames', true);
+            $form = json_decode($bridge->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
+            $items = $this->findFormField($form, 'BridgeMaintenance')['items'];
+            $names = array_column($items, 'name');
+            foreach (['Exact' => $hasExact, 'Legacy' => $hasLegacy] as $kind => $visible) {
+                $list = 'VariableName' . $kind;
+                $button = 'ReviewAll' . $kind . 'Names';
+                $this->assertSame($button, $names[array_search($list, $names, true) + 1]);
+                $field = $this->findFormField($form, $button);
+                $this->assertSame('Apply all', $field['caption']);
+                $this->assertSame($visible, $field['visible']);
+                $this->assertSame($visible, $bridge->updatedFields[$button]['visible']);
+                $script = implode("\n", $field['onClick']);
+                $this->assertStringContainsString('$' . $list, $script);
+                $this->assertStringNotContainsString($kind === 'Exact' ? '$VariableNameLegacy' : '$VariableNameExact', $script);
+                $this->assertStringContainsString("'ReviewVariableNames'", $script);
+                $this->assertStringNotContainsString('ConfirmVariableNames', $script);
+            }
+            $this->assertSame($hasExact || $hasLegacy, $bridge->updatedFields['ReviewVariableNames']['visible']);
+            $this->assertSame($hasExact || $hasLegacy, $bridge->updatedFields['VariableNameApplyHint']['visible']);
+        }
+    }
+
     public function testVariableNameScanBindsSelectionToOneConfirmationAndProtectsStaleNames(): void
     {
         [$bridge, $device] = $this->createVariableNameScanFixture();

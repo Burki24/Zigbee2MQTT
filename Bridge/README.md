@@ -282,7 +282,7 @@ Mit **Variablennamen prüfen** durchsuchen Sie die vorhandenen Variablen der Ger
 | **Mögliche Übersetzungen** | Ältere Schreibweisen mit Unterstrichen oder mehrfachen Leerzeichen, etwa `Color_mode`. Prüfen Sie jeden Eintrag einzeln. |
 | **Fehlende Übersetzungen für bestehende Variablennamen** | Für den englischen Standardnamen fehlt ein Eintrag im Sprachkatalog. **Fehlende Variablennamen herunterladen (JSON)** exportiert die Schlüssel einmalig und sortiert in `locale_z2m_missing.json`, ohne Gerätedaten und IDs. |
 
-Markieren Sie die gewünschten Zeilen in den ersten beiden Listen und klicken Sie auf **Auswahl prüfen**. **Alle exakten Treffer prüfen** öffnet die Vorschau für die gesamte erste Liste einschließlich ausgefilterter Zeilen. Ältere Schreibweisen bleiben dabei außen vor. Keine Zeile ist vorausgewählt.
+Unter jeder gefüllten Vorschlagsliste öffnet **Alle übernehmen** die Vorschau für genau diese Liste. Sie umfasst auch Zeilen, die der Schnellfilter ausblendet. Häkchen in der anderen Liste haben darauf keinen Einfluss. Für eine eigene Auswahl markieren Sie die gewünschten Zeilen in einer oder beiden Listen und klicken auf **Auswahl prüfen**. Keine Zeile ist vorausgewählt.
 
 Prüfen Sie vor der Bestätigung, ob Skripte oder externe Anwendungen Namen verwenden. Selbst gewählte Namen können mit Standardnamen übereinstimmen. Erst **Aufgeführte Variablen umbenennen** übernimmt die Namen der Vorschau. Die Bridge prüft jede Zuordnung erneut, überspringt zwischenzeitlich geänderte oder belegte Namen und aktualisiert den Bericht. ID, Ident, Werte, Darstellung, Archivierung und Aktionen bleiben erhalten. Die Zahlen im Bericht zählen Variablen, auch wenn mehrere denselben Übersetzungsschlüssel verwenden.
 

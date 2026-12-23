@@ -244,10 +244,13 @@ trait BridgeVariableNameHelper
             \count($lists['missing']),
             $scan['errors']
         ));
+        $hasSuggestions = $lists['exact'] !== [] || $lists['legacy'] !== [];
         $fields = [
             ['VariableNameStatus', 'caption', $status],
-            ['ReviewVariableNames', 'visible', $lists['exact'] !== [] || $lists['legacy'] !== []],
+            ['VariableNameApplyHint', 'visible', $hasSuggestions],
+            ['ReviewVariableNames', 'visible', $hasSuggestions],
             ['ReviewAllExactNames', 'visible', $lists['exact'] !== []],
+            ['ReviewAllLegacyNames', 'visible', $lists['legacy'] !== []],
             ['ExportVariableNameTranslations', 'visible', $lists['missing'] !== []]
         ];
         foreach ($lists as $kind => $rows) {

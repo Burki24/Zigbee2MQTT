@@ -75,6 +75,8 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## Neu
 
+- **Bridge.** Unter **Variablennamen prüfen** hat jede Vorschlagsliste einen eigenen Button **Alle übernehmen**. Die Vorschau enthält auch ausgefilterte Zeilen. Erst nach Bestätigung ändern sich die Namen.
+
 - **Geräte.** Der deutsche Sprachkatalog erkennt 18 weitere Bezeichnungen für Batteriespannung, Countdown L4 und L5, Ein-Tasten-Modus, manuelle Kalibrierung und Radarziele. Bestehende Namen bleiben bis zur Bestätigung in der Bridge erhalten.
 
 - **Bridge.** **Variablennamen prüfen** findet lokal verfügbare und mögliche Übersetzungen auch für ältere oder dynamisch angelegte Variablen. Sie können mehrere Namen gemeinsam prüfen und bestätigen sowie fehlende Schlüssel als JSON herunterladen.
