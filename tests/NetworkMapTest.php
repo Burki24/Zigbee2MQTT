@@ -24,6 +24,14 @@ class NetworkMapTest extends TestCase
         parent::setUp();
     }
 
+    public function testNodeTimestampUsesSecondsBeforeConvertingToNativeInteger(): void
+    {
+        $format = new ReflectionMethod($this->createMapTestDouble(), 'FormatTimestamp');
+        foreach ([1795767600, 1795767600999.0, '1795767600999'] as $timestamp) {
+            $this->assertSame(date('d.m.Y H:i:s', 1795767600), $format->invoke(null, $timestamp));
+        }
+    }
+
     public function testUnrelatedAndUnsolicitedScanResponsesAreIgnored(): void
     {
         $map = $this->createMapTestDouble();
@@ -148,7 +156,7 @@ class NetworkMapTest extends TestCase
         $this->assertSame('/bridge/request/networkmap', $map->lastTopic);
         $this->assertSame('raw', $map->lastPayload['type']);
         $this->assertFalse($map->lastPayload['routes']);
-        $this->assertIsInt($map->lastPayload['transaction']);
+        $this->assertSame(PHP_INT_SIZE === 4 ? 'string' : 'int', get_debug_type($map->lastPayload['transaction']));
         $this->assertSame(0, $map->lastTimeout);
         $this->assertTrue($map->readMapAttribute('Scan')['running']);
     }

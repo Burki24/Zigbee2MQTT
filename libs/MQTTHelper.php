@@ -33,6 +33,7 @@ trait SendData
     private const LEGACY_RESPONSE_BUFFER = 'LateMQTTResponses';
     private const MQTT_MESSAGE_EXPIRY_MAX = 4294967295;
     private const ATTRIBUTE_TRANSACTION_ID_HIGH_WATER_MARK = 'TransactionIdHighWaterMark';
+    private const ATTRIBUTE_TRANSACTION_ID_DECIMAL = 'TransactionIdHighWaterMarkDecimal';
 
     /**
      * Command
@@ -299,6 +300,12 @@ trait SendData
         }
     }
 
+    private function RegisterTransactionCounter(): void
+    {
+        $this->RegisterAttributeInteger(self::ATTRIBUTE_TRANSACTION_ID_HIGH_WATER_MARK, 0);
+        $this->RegisterAttributeString(self::ATTRIBUTE_TRANSACTION_ID_DECIMAL, '');
+    }
+
     /** false lässt Altinstallationen ohne Bridge zu. null sperrt mehrdeutige Zuordnungen. */
     private function ResolveMQTTBridge(): int|false|null
     {
@@ -377,13 +384,13 @@ trait SendData
         $Deadline = $Timeout > 0 ? microtime(true) + ($Timeout / 1000) : null;
         if ($Timeout) {
             $TransactionId = $this->ExecuteWithAvailableInstanceInterface(
-                function () use (&$Payload, $Topic, $Deadline, $DeviceResponseTopic): int|false
+                function () use (&$Payload, $Topic, $Deadline, $DeviceResponseTopic): int|string|false
                 {
                     return $this->AddTransaction($Payload, $Topic, $Deadline, $DeviceResponseTopic);
                 },
                 null
             );
-            if (!\is_int($TransactionId)) {
+            if (!\is_int($TransactionId) && !\is_string($TransactionId)) {
                 return false;
             }
         }
@@ -551,7 +558,7 @@ trait SendData
     /**
      * Entfernt eine abgebrochene Transaktion ohne Warnung während eines Modul-Updates.
      */
-    private function RemoveTransactionSafely(int $TransactionId, bool $published = true): void
+    private function RemoveTransactionSafely(int|string $TransactionId, bool $published = true): void
     {
         $this->ExecuteWithAvailableInstanceInterface(
             function () use ($TransactionId, $published): bool
@@ -577,15 +584,15 @@ trait SendData
      *
      * Liefert die Antwort aus dem Buffer Multi_TransactionData.
      *
-     * @param  int $TransactionId
+     * @param  int|string $TransactionId
      * @param  int $Timeout
      * @return array|false Enthält die Antwort, oder false beim erreichen des Timeout oder im Fehlerfall.
      */
-    private function WaitForTransactionEnd(int $TransactionId, int $Timeout, ?float $Deadline = null, ?array $publication = null, ?int &$brokerReason = null, bool &$silent = false): array|false
+    private function WaitForTransactionEnd(int|string $TransactionId, int $Timeout, ?float $Deadline = null, ?array $publication = null, ?int &$brokerReason = null, bool &$silent = false): array|false
     {
         $Deadline ??= microtime(true) + ($Timeout / 1000);
         $Sleep = max(10, min(250, intdiv($Timeout, 100)));
-        $this->SendDebug(__FUNCTION__ . ':Start', sprintf('Transaction %d, Timeout %d ms, Sleep %d ms', $TransactionId, $Timeout, $Sleep), 0);
+        $this->SendDebug(__FUNCTION__ . ':Start', sprintf('Transaction %s, Timeout %d ms, Sleep %d ms', $TransactionId, $Timeout, $Sleep), 0);
         // Auch bei verzögerter Rückkehr vom Publisher eine fristgerechte Antwort abholen.
         while (true) {
             $poll = $this->ExecuteWithTransactionLock(function () use ($TransactionId, $Deadline): array
@@ -629,17 +636,17 @@ trait SendData
             }
             if ($poll['state'] !== 'complete') {
                 $this->RemoveTransactionSafely($TransactionId);
-                $this->SendDebug(__FUNCTION__ . ':Abort', sprintf('Transaction %d: %s', $TransactionId, $poll['state']), 0);
+                $this->SendDebug(__FUNCTION__ . ':Abort', sprintf('Transaction %s: %s', $TransactionId, $poll['state']), 0);
                 return false;
             }
             $result = $poll['result'];
             unset($result['transaction']);
-            $this->SendDebug(__FUNCTION__ . ':Done', sprintf('Transaction %d finished', $TransactionId), 0);
+            $this->SendDebug(__FUNCTION__ . ':Done', sprintf('Transaction %s finished', $TransactionId), 0);
             return $result;
         }
         // If the lock remains busy, expiry reclaims the entry on the next locked access.
         $this->RemoveTransactionSafely($TransactionId);
-        $this->SendDebug(__FUNCTION__ . ':Timeout', sprintf('Transaction %d timed out after %d ms', $TransactionId, $Timeout), 0);
+        $this->SendDebug(__FUNCTION__ . ':Timeout', sprintf('Transaction %s timed out after %d ms', $TransactionId, $Timeout), 0);
         return false;
     }
 
@@ -648,9 +655,14 @@ trait SendData
      * Der Aufrufer serialisiert die Vergabe pro Instanz. Der persistente Zaehler
      * wird vor dem Pufferzugriff fortgeschrieben, damit auch Schreibfehler keine ID freigeben.
      */
-    private function FindAvailableTransactionId(array $TransactionData, bool $connected): int
+    private function FindAvailableTransactionId(array $TransactionData, bool $connected): int|string
     {
         $LastId = $this->ReadAttributeInteger(self::ATTRIBUTE_TRANSACTION_ID_HIGH_WATER_MARK);
+        $decimal = $this->ReadAttributeString(self::ATTRIBUTE_TRANSACTION_ID_DECIMAL);
+        if ($decimal !== '') {
+            $LastId = max($LastId, $this->NormalizeTransactionId($decimal)
+                ?? throw new \RuntimeException($this->Translate('No transaction IDs available'), E_USER_NOTICE));
+        }
         foreach (array_keys($TransactionData) as $Id) {
             $NormalizedId = $this->NormalizeTransactionId($Id);
             if ($NormalizedId !== null) {
@@ -663,15 +675,23 @@ trait SendData
 
         // The clock seed also separates new installations from the former 1..10000 IDs.
         // Persisted state takes precedence if the clock moves backwards or requests coincide.
-        $Candidate = max(self::TRANSACTION_ID_MIN, (int) floor(microtime(true) * 1000000), $LastId + 1);
+        // All integers through 2^53 - 1 are exact in a double. On 32-bit PHP neither
+        // an integer cast nor the % operator can represent the microsecond counter.
+        $Candidate = max(self::TRANSACTION_ID_MIN, floor(microtime(true) * 1000000), $LastId + 1);
         if ($connected) {
             $range = self::TRANSACTION_INSTANCE_RANGE;
-            $Candidate += ($range + $this->InstanceID - ($Candidate % $range)) % $range;
+            $Candidate += ($range + $this->InstanceID - (int) fmod($Candidate, $range)) % $range;
         }
         if ($Candidate > self::TRANSACTION_ID_MAX) {
             throw new \RuntimeException($this->Translate('No transaction IDs available'), E_USER_NOTICE);
         }
-        if (!$this->WriteAttributeInteger(self::ATTRIBUTE_TRANSACTION_ID_HIGH_WATER_MARK, $Candidate)) {
+        // Keep native integers on 64-bit. Wider IDs travel as decimal strings on
+        // 32-bit so JSON, array keys and the persisted counter use the same digits.
+        $Candidate = $Candidate > PHP_INT_MAX ? sprintf('%.0F', $Candidate) : (int) $Candidate;
+        $saved = \is_string($Candidate)
+            ? $this->WriteAttributeString(self::ATTRIBUTE_TRANSACTION_ID_DECIMAL, $Candidate)
+            : $this->WriteAttributeInteger(self::ATTRIBUTE_TRANSACTION_ID_HIGH_WATER_MARK, $Candidate);
+        if (!$saved) {
             throw new \RuntimeException($this->Translate('No transaction IDs available'), E_USER_NOTICE);
         }
         return $Candidate;
@@ -680,18 +700,17 @@ trait SendData
     /**
      * Akzeptiert ausschliesslich numerische Transaktions-IDs aus dem gueltigen Bereich.
      */
-    private function NormalizeTransactionId(mixed $TransactionId): ?int
+    private function NormalizeTransactionId(mixed $TransactionId): int|string|null
     {
-        if (\is_string($TransactionId) && ctype_digit($TransactionId) && (string) (int) $TransactionId === $TransactionId) {
-            $TransactionId = (int) $TransactionId;
+        if (\is_string($TransactionId)) {
+            if (!ctype_digit($TransactionId) || $TransactionId[0] === '0' || $TransactionId > self::TRANSACTION_ID_MAX) {
+                return null;
+            }
+            return $TransactionId > PHP_INT_MAX ? $TransactionId : (int) $TransactionId;
         }
-        if (!\is_int($TransactionId)
-            || $TransactionId < self::TRANSACTION_ID_MIN
-            || $TransactionId > self::TRANSACTION_ID_MAX
-        ) {
+        if (!\is_int($TransactionId) || $TransactionId < self::TRANSACTION_ID_MIN || $TransactionId > self::TRANSACTION_ID_MAX) {
             return null;
         }
-
         return $TransactionId;
     }
 
@@ -702,12 +721,12 @@ trait SendData
      *
      * @param  array $Payload MQTT Payload als Referenz
      * @param  string $Topic Request-Topic zur Zuordnung von Antworten ohne TransactionId
-     * @return int|false Erzeugte TransactionId oder false bei belegtem Lock
+     * @return int|string|false Erzeugte TransactionId oder false bei belegtem Lock
      */
-    private function AddTransaction(array &$Payload, string $Topic, ?float $Deadline = null, ?string $DeviceResponseTopic = null): int|false
+    private function AddTransaction(array &$Payload, string $Topic, ?float $Deadline = null, ?string $DeviceResponseTopic = null): int|string|false
     {
         return $this->ExecuteWithTransactionLock(
-            function () use (&$Payload, $Topic, $Deadline, $DeviceResponseTopic): int
+            function () use (&$Payload, $Topic, $Deadline, $DeviceResponseTopic): int|string
             {
                 $TransactionData = $this->ReadTransactionData();
                 $scope = $this->TransactionScope($DeviceResponseTopic !== null);
@@ -786,7 +805,7 @@ trait SendData
 
         $this->SendDebug(
             __FUNCTION__,
-            \sprintf('No pending transaction for id %d', $TransactionId),
+            \sprintf('No pending transaction for id %s', $TransactionId),
             0
         );
         return false;
@@ -953,10 +972,10 @@ trait SendData
      *
      * Entfernt den Eintrag der TransactionId aus dem Transaktionsbuffer.
      *
-     * @param  int $TransactionId
+     * @param  int|string $TransactionId
      * @return void
      */
-    private function RemoveTransaction(int $TransactionId, bool $published = true): void
+    private function RemoveTransaction(int|string $TransactionId, bool $published = true): void
     {
         $this->ExecuteWithTransactionLock(function () use ($TransactionId, $published): void
         {
@@ -975,7 +994,7 @@ trait SendData
      * werden immer in Multi_TransactionData geschrieben, weil grosse Antworten
      * von Zigbee2MQTT sonst die Symcon-Buffergrenze ueberschreiten koennen.
      */
-    private function ReadTransactionData(?int $skipExpiryFor = null): array
+    private function ReadTransactionData(int|string|null $skipExpiryFor = null): array
     {
         $data = $this->Multi_TransactionData;
         if (!\is_array($data) || $data === []) {

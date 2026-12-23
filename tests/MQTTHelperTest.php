@@ -15,6 +15,20 @@ abstract class MQTTTransactionAttributeStub
     public array $attributes = [];
     public bool $rejectAttributeWrites = false;
 
+    protected function ReadAttributeString(string $name): string
+    {
+        return $this->attributes[$name] ?? '';
+    }
+
+    protected function WriteAttributeString(string $name, string $value): bool
+    {
+        if ($this->rejectAttributeWrites) {
+            return false;
+        }
+        $this->attributes[$name] = $value;
+        return true;
+    }
+
     protected function ReadAttributeInteger(string $name): int
     {
         return $this->attributes[$name] ?? 0;
@@ -58,10 +72,10 @@ class MQTTHelperTest extends TestCase
     public function testTransactionIdsSurviveCompletionBufferClearAndInstanceRecreation(): void
     {
         $helper = $this->createPollingHelper([]);
-        $helper->attributes['TransactionIdHighWaterMark'] = 2000000000000000;
+        $helper->attributes['TransactionIdHighWaterMarkDecimal'] = '2000000000000000';
         $payload = [];
         $first = $helper->createTransaction($payload, '/bridge/request/options');
-        $this->assertSame(2000000000000001, $first);
+        $this->assertSame('2000000000000001', (string) $first);
         $this->assertTrue($helper->completeTransaction(['transaction' => $first, 'status' => 'ok']));
         $this->assertSame(['status' => 'ok'], $helper->waitForResult($first, 100));
         $helper->clearTransactions();
@@ -70,7 +84,7 @@ class MQTTHelperTest extends TestCase
         $recreated = $this->createPollingHelper([]);
         $recreated->attributes = $helper->attributes;
         $second = $recreated->createTransaction($payload, '/bridge/request/options');
-        $this->assertSame($first + 1, $second);
+        $this->assertSame('2000000000000002', (string) $second);
         $this->assertFalse($recreated->completeTransaction(['transaction' => (string) $first, 'status' => 'old']));
         $this->assertNull($recreated->Multi_TransactionData[$second]['__result']);
         $this->assertTrue($recreated->completeTransaction(['transaction' => (string) $second, 'status' => 'new']));
@@ -92,11 +106,11 @@ class MQTTHelperTest extends TestCase
     public function testAllocatorHonorsPendingIdsAndNeverWrapsAtJavascriptIntegerLimit(): void
     {
         $helper = $this->createPollingHelper([]);
-        $helper->Multi_TransactionData[9007199254740989] = ['__meta' => [], '__result' => null];
+        $helper->Multi_TransactionData['9007199254740989'] = ['__meta' => [], '__result' => null];
         $payload = [];
-        $this->assertSame(9007199254740990, $helper->createTransaction($payload, '/bridge/request/options'));
+        $this->assertSame('9007199254740990', (string) $helper->createTransaction($payload, '/bridge/request/options'));
         $last = $helper->createTransaction($payload, '/bridge/request/options');
-        $this->assertSame(9007199254740991, $last);
+        $this->assertSame('9007199254740991', (string) $last);
         $this->assertTrue($helper->completeTransaction(['transaction' => (string) $last, 'status' => 'ok']));
         $this->assertSame(['status' => 'ok'], $helper->waitForResult($last, 100));
         $this->expectException(\RuntimeException::class);
@@ -162,7 +176,7 @@ class MQTTHelperTest extends TestCase
         $helper->Multi_TransactionData[43] = ['__meta' => ['expiresAt' => microtime(true) + 60], '__result' => null];
         $payload = [];
         $id = $helper->createTransaction($payload, '/bridge/request/health_check');
-        $this->assertIsInt($id);
+        $this->assertSame(PHP_INT_SIZE === 4 ? 'string' : 'int', get_debug_type($id));
         $this->assertArrayNotHasKey(42, $helper->Multi_TransactionData);
         $this->assertArrayHasKey(43, $helper->Multi_TransactionData);
     }
@@ -313,7 +327,7 @@ class MQTTHelperTest extends TestCase
                 return $text;
             }
         };
-        $helper->attributes['TransactionIdHighWaterMark'] = 9007199254740991;
+        $helper->attributes['TransactionIdHighWaterMarkDecimal'] = '9007199254740991';
         $payload = [];
 
         try {
@@ -372,7 +386,7 @@ class MQTTHelperTest extends TestCase
             $this->assertSame('Buffer write failed', $exception->getMessage());
         }
 
-        $this->assertGreaterThan(10000, $helper->attributes['TransactionIdHighWaterMark']);
+        $this->assertGreaterThan(10000, $helper->attributes[PHP_INT_SIZE === 4 ? 'TransactionIdHighWaterMarkDecimal' : 'TransactionIdHighWaterMark']);
         $this->assertSame(1, $helper->unlockCount);
         $this->assertArrayNotHasKey('transaction', $payload);
     }

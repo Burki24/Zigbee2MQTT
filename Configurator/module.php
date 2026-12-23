@@ -65,7 +65,7 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
     {
         //Never delete this line!
         parent::Create();
-        $this->RegisterAttributeInteger(self::ATTRIBUTE_TRANSACTION_ID_HIGH_WATER_MARK, 0);
+        $this->RegisterTransactionCounter();
         $this->RegisterPropertyString(self::MQTT_BASE_TOPIC, '');
         $this->RegisterTimer(self::REFRESH_TIMER, 0, "@IPS_RequestAction(\$_IPS['TARGET'], 'RefreshConfigurator', true);");
         // Init Buffers

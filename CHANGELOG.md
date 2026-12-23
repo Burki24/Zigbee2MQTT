@@ -11,6 +11,8 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## 7.0 gegenüber dev_V6
 
+- **32-Bit-Systeme.** Geräte und Gruppen verarbeiten MQTT-Meldungen wieder. Bridge-Diagnosen, FP400-Zonen und MQTT-Anfragen berücksichtigen auch Zeitwerte und Transaktionsnummern oberhalb der 32-Bit-Grenze.
+
 - **Gerätebefehle.** Die Exposes von Zigbee2MQTT bestimmen je Eigenschaft die Schaltwerte, Auswahlmöglichkeiten, Grenzen und Rechte. Modell und Firmware ändern diese Angaben nicht mehr. Aktualisiere am Gerät die Geräteinformationen und prüfe bestehende [Automationen](Device/README.md#nach-einem-geräte--oder-converter-update), besonders `TOGGLE`, `motion_sensitivity` und Schlossaktionen. Alte IDs und eigene Aktionen bleiben erhalten. Entfallene Modulaktionen werden deaktiviert.
 - **Achtung!** Beim Wechsel von `alarm` zu `contact` (z. B. IMOU ZD1-EN) entfällt der abgeleitete Alarm. Stelle Skripte, Ereignisse und Archivierung auf `contact` um und prüfe die Schaltrichtung. Die alte Alarm-ID kann einen veralteten Wert anzeigen.
 

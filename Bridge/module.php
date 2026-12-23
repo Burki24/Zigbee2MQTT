@@ -158,7 +158,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
     {
         //Never delete this line!
         parent::Create();
-        $this->RegisterAttributeInteger(self::ATTRIBUTE_TRANSACTION_ID_HIGH_WATER_MARK, 0);
+        $this->RegisterTransactionCounter();
         $this->RegisterAttributeArray(self::ATTRIBUTE_REPORTED_MQTT_PROTOCOL, []);
         $this->RegisterPropertyString(self::MQTT_BASE_TOPIC, '');
         $this->RegisterPropertyInteger(self::MQTT_PUBLISH_QOS, 0);

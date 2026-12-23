@@ -40,7 +40,7 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
         $this->RegisterAttributeArray(self::ATTRIBUTE_TOPOLOGY, []);
         $this->RegisterAttributeArray(self::ATTRIBUTE_SCAN, []);
         $this->RegisterAttributeInteger('ScanParentID', 0);
-        $this->RegisterAttributeInteger(self::ATTRIBUTE_TRANSACTION_ID_HIGH_WATER_MARK, 0);
+        $this->RegisterTransactionCounter();
         $this->RegisterMessage($this->InstanceID, FM_CONNECT);
         $this->RegisterMessage($this->InstanceID, FM_DISCONNECT);
         $this->RegisterScanStatusTimer();
@@ -1048,11 +1048,13 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
      */
     private static function FormatTimestamp(mixed $timestamp): string
     {
-        $timestamp = (int) $timestamp;
-        if ($timestamp > 1000000000000) {
-            $timestamp = intdiv($timestamp, 1000);
+        if (!is_numeric($timestamp)) {
+            return '';
         }
-        return $timestamp > 0 ? date('d.m.Y H:i:s', $timestamp) : '';
+        if ($timestamp > 1000000000000) {
+            $timestamp /= 1000;
+        }
+        return $timestamp >= 1 && $timestamp <= PHP_INT_MAX ? date('d.m.Y H:i:s', (int) $timestamp) : '';
     }
 
     /**

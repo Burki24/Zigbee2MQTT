@@ -3,6 +3,7 @@
 ## Benutzeranleitungen / User guides
 
 - [Deutsch](../README.md) / [English](../README.en.md): Installation, Upgrade von 5.x auf 6.0, Voraussetzungen und Übersicht.
+- [Testing 7.0 – Änderungen von Build 2661 bis 2828](TESTING_7.0_2661-2828.md) mit Hinweisen zum Update und zu bestehenden Automationen.
 - [Beta-Hinweise / Beta release notes](BETA_RELEASE_NOTES.md): synchronisierte Texte in Deutsch und Englisch, einschließlich Erkennen-Migration und WebFront-Einschränkung.
 - [Changelog Deutsch](../CHANGELOG.md) / [English changelog](../CHANGELOG.en.md): konsolidierter Vergleich mit der letzten Beta 5.43.
 - [Historische Änderungsnotizen](CHANGELOG_HISTORY.md): deutsche Entwicklungschronik und ältere 5.x-Einträge; Zwischenstände sind keine aktuelle Bedienungsanleitung.

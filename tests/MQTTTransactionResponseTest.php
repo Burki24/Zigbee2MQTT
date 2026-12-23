@@ -59,7 +59,7 @@ final class MQTTTransactionResponseTest extends TestCase
             'error'         => "Failed to $operation 'state_right': Rejected; 'unknown': No converter available",
             'error_details' => ['state_right' => 'Rejected', 'unknown' => 'No converter available']
         ];
-        $this->afterProbe(function (int $id) use ($operation, $error): void
+        $this->afterProbe(function (int|string $id) use ($operation, $error): void
         {
             $topic = 'home/Desk/response/' . $operation;
             $this->receive($this->device, $topic, ['transaction' => $id] + $error);
@@ -89,7 +89,7 @@ final class MQTTTransactionResponseTest extends TestCase
         $action = IPS_CreateScript(0);
         IPS_SetVariableCustomAction($variable, $action);
         $before = $this->backdate($variable);
-        $this->afterProbe(function (int $id) use ($variable, $before): void
+        $this->afterProbe(function (int|string $id) use ($variable, $before): void
         {
             $this->assertSame($before, IPS_GetVariable($variable));
             $this->receive($this->device, 'home/Desk', ['state' => 'ON']);
@@ -131,7 +131,7 @@ final class MQTTTransactionResponseTest extends TestCase
     #[DataProvider('unrelatedReplies')]
     public function testOnlyTheMatchingDeviceReplyCanConfirmAWrite(array $token, array $body, string $topic = self::REPLY, bool $retained = false): void
     {
-        $this->afterProbe(function (int $id) use ($token, $body, $topic, $retained): void
+        $this->afterProbe(function (int|string $id) use ($token, $body, $topic, $retained): void
         {
             if (is_string($token['transaction'] ?? null)) {
                 $token['transaction'] = sprintf($token['transaction'], $id);
@@ -147,7 +147,7 @@ final class MQTTTransactionResponseTest extends TestCase
     public function testLateReplyCannotConfirmTheNextCommandOrItsProbe(): void
     {
         $expired = null;
-        $this->afterProbe(static function (int $id) use (&$expired): void
+        $this->afterProbe(static function (int|string $id) use (&$expired): void
         {
             $expired = $id;
         });
@@ -180,7 +180,7 @@ final class MQTTTransactionResponseTest extends TestCase
     #[DataProvider('brokerReasons')]
     public function testBrokerConfirmationAloneNeverConfirmsOrRepeatsADeviceWrite(?int $reason): void
     {
-        $this->afterProbe(function (int $id, string $reference) use ($reason): void
+        $this->afterProbe(function (int|string $id, string $reference) use ($reason): void
         {
             if ($reason !== null) {
                 $this->client->confirmations[$reference] = ['ReasonCode' => $reason];
@@ -199,7 +199,7 @@ final class MQTTTransactionResponseTest extends TestCase
             $this->client->confirmations[$reference] = ['ReasonCode' => 0x87];
         };
         $denied = @$this->device->RequestSet(['state' => 'TOGGLE'], 500);
-        $this->afterProbe(function (int $id): void
+        $this->afterProbe(function (int|string $id): void
         {
             $this->receive($this->device, self::REPLY, ['transaction' => $id] + self::OK);
         });
@@ -231,7 +231,7 @@ final class MQTTTransactionResponseTest extends TestCase
         $result = @$this->device->RequestSet(['state' => 'TOGGLE'], 500);
         $this->assertSame([self::PROBE], $this->topics());
         $this->assertSame('unavailable', $result['status']);
-        $this->afterProbe(function (int $id): void
+        $this->afterProbe(function (int|string $id): void
         {
             $this->receive($this->device, self::REPLY, ['transaction' => $id] + self::OK);
         });
@@ -243,7 +243,7 @@ final class MQTTTransactionResponseTest extends TestCase
     public function testPartialFailureDuringBrokerPollSurvivesDeadlineAndAnotherBufferRead(): void
     {
         $error = ['error_details' => ['brightness' => 'Unsupported']] + self::ERROR;
-        $this->afterProbe(function (int $id) use ($error): void
+        $this->afterProbe(function (int|string $id) use ($error): void
         {
             $this->client->onConfirmationRead = function () use ($id, $error): void
             {
@@ -288,7 +288,7 @@ final class MQTTTransactionResponseTest extends TestCase
 
     public function testReadTimeoutDoesNotRetryOrReturnTheLastReportedValue(): void
     {
-        $this->afterProbe(function (int $id): void
+        $this->afterProbe(function (int|string $id): void
         {
             // Der Zustand ist keine Antwort, auch wenn er zufällig die ID enthält.
             $this->receive($this->device, 'home/Desk', ['transaction' => $id, 'state' => 'ON']);
@@ -313,7 +313,7 @@ final class MQTTTransactionResponseTest extends TestCase
 
     public function testErrorStoredBeforeTheDeadlineSurvivesADelayedPoll(): void
     {
-        $this->afterProbe(function (int $id): void
+        $this->afterProbe(function (int|string $id): void
         {
             $this->receive($this->device, self::REPLY, ['transaction' => $id] + self::ERROR);
             // Der Transport gibt die Kontrolle erst nach Ablauf der Wartezeit zurück.

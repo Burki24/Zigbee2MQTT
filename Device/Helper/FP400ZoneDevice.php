@@ -122,7 +122,7 @@ trait FP400ZoneDevice
                 $state['areaRevision'] = null;
             }
             $state['pending'] = $pending;
-            $this->SetBuffer(self::FP400_ZONE_BOUNDARY, (string) hrtime(true));
+            $this->SetBuffer(self::FP400_ZONE_BOUNDARY, json_encode(hrtime(true), JSON_THROW_ON_ERROR));
             $this->StoreFP400ZoneState($state);
             return $pending;
         });
@@ -232,7 +232,7 @@ trait FP400ZoneDevice
         return ['native_zones' => $status + ['count' => \count($list['ids']), 'fields' => $fields]];
     }
 
-    protected function AcceptNativeZonesReport(string $rawPayload, bool $retained, int $received): bool
+    protected function AcceptNativeZonesReport(string $rawPayload, bool $retained, int|float $received): bool
     {
         if ($this->ReadAttributeString('Model') !== 'FP400') {
             return true;
@@ -247,7 +247,7 @@ trait FP400ZoneDevice
         {
             // Ein bereits eingetroffener Report darf weder einen späteren Auftrag bestätigen
             // noch das zwischenzeitlich direkt gelesene Ergebnis ersetzen.
-            if ($received < (int) $this->GetBuffer(self::FP400_ZONE_BOUNDARY)) {
+            if ($received < ($this->GetBuffer(self::FP400_ZONE_BOUNDARY) ?: '0')) {
                 return false;
             }
             $state = $this->ReadFP400ZoneState();
@@ -413,7 +413,7 @@ trait FP400ZoneDevice
                     }
                 }
             }
-            $this->SetBuffer(self::FP400_ZONE_BOUNDARY, (string) hrtime(true));
+            $this->SetBuffer(self::FP400_ZONE_BOUNDARY, json_encode(hrtime(true), JSON_THROW_ON_ERROR));
             $this->StoreFP400ZoneState($state, $zones !== null && (!$extended || $areas !== null));
         });
     }

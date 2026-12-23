@@ -1115,7 +1115,7 @@ final class MQTTReconnectTest extends TestCase
         };
     }
 
-    private function reply(string $operation, int $transaction): void
+    private function reply(string $operation, int|string $transaction): void
     {
         $this->receive($this->device, 'home/Desk/response/' . $operation, [
             'transaction' => $transaction, 'status' => 'ok', 'data' => []

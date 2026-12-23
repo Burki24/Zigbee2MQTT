@@ -220,7 +220,7 @@ trait BridgeDiagnosticHelper
      * Die zuletzt gestartete erfolgreiche Prüfung bestimmt die Anzeige. Eine fehlgeschlagene
      * Anfrage verdrängt kein Ergebnis. Während der MQTT-Anfrage bleibt die Sperre frei.
      */
-    private function StoreDiagnosticResult(string $attribute, array $data, int $started): void
+    private function StoreDiagnosticResult(string $attribute, array $data, int|float $started): void
     {
         $order = $attribute . 'Order';
         if (!$this->lock($order)) {
@@ -228,18 +228,18 @@ trait BridgeDiagnosticHelper
             return;
         }
         try {
-            $latest = (int) $this->GetBuffer($order);
+            $latest = $this->GetBuffer($order) ?: '0';
             if ($started === 0 && $latest > 0) {
                 return;
             }
             if ($attribute === self::ATTRIBUTE_DIAGNOSTIC_HEALTH) {
                 // bridge/health kann Telemetrie ohne Prüfergebnis liefern. Beide haben eine eigene Reihenfolge.
                 $previous = $this->ReadAttributeArray($attribute);
-                if (\array_key_exists('healthy', $data) && $started >= (int) $this->GetBuffer('HealthyOrder')) {
+                if (\array_key_exists('healthy', $data) && $started >= ($this->GetBuffer('HealthyOrder') ?: '0')) {
                     if ($started < $latest) {
                         $data = ['healthy' => $data['healthy']] + $previous;
                     }
-                    $this->SetBuffer('HealthyOrder', (string) $started);
+                    $this->SetBuffer('HealthyOrder', json_encode($started, JSON_THROW_ON_ERROR));
                 } elseif ($started < $latest) {
                     return;
                 } elseif (\array_key_exists('healthy', $previous)) {
@@ -250,7 +250,9 @@ trait BridgeDiagnosticHelper
             }
             $data['checked_at'] = time();
             $this->WriteAttributeArray($attribute, $data);
-            $this->SetBuffer($order, (string) max($started, $latest));
+            if ($started >= $latest) {
+                $this->SetBuffer($order, json_encode($started, JSON_THROW_ON_ERROR));
+            }
         } finally {
             $this->unlock($order);
         }

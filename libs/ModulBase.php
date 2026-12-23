@@ -491,7 +491,7 @@ abstract class ModulBase extends \IPSModuleStrict
     {
         //Never delete this line!
         parent::Create();
-        $this->RegisterAttributeInteger(self::ATTRIBUTE_TRANSACTION_ID_HIGH_WATER_MARK, 0);
+        $this->RegisterTransactionCounter();
 
         $this->RegisterPropertyString(self::MQTT_BASE_TOPIC, '');
         $this->RegisterPropertyString(self::MQTT_TOPIC, '');
@@ -1115,7 +1115,7 @@ abstract class ModulBase extends \IPSModuleStrict
     }
 
     /** Bei Ablehnung nur native_zones aus der weiteren Variablenverarbeitung entfernen. */
-    protected function AcceptNativeZonesReport(string $rawPayload, bool $retained, int $received): bool
+    protected function AcceptNativeZonesReport(string $rawPayload, bool $retained, int|float $received): bool
     {
         return true;
     }
@@ -1178,7 +1178,7 @@ abstract class ModulBase extends \IPSModuleStrict
         return $this->DispatchMQTTMessage($frame, $received);
     }
 
-    private function DispatchMQTTMessage(array $frame, int $received): string
+    private function DispatchMQTTMessage(array $frame, int|float $received): string
     {
         $retained = false;
         $rawPayload = null;

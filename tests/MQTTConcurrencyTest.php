@@ -46,6 +46,14 @@ final class MQTTRecordingDevice extends Zigbee2MQTTDevice
         }
     }
 
+    protected function WriteAttributeString(string $Name, string $Value): bool
+    {
+        if ($Name === 'TransactionIdHighWaterMarkDecimal' && $this->beforeAllocation !== null) {
+            ($this->beforeAllocation)();
+        }
+        return parent::WriteAttributeString($Name, $Value);
+    }
+
     protected function WriteAttributeInteger(string $Name, int $Value): bool
     {
         if ($Name === 'TransactionIdHighWaterMark' && $this->beforeAllocation !== null) {
@@ -165,9 +173,9 @@ final class MQTTConcurrencyTest extends TestCase
     {
         $other = $this->connect(IPS_CreateInstance(self::DEVICE), ['MQTTTopic' => 'Desk']);
         // Gleicher persistierter Zähler nach einem Rücksprung der Systemzeit.
-        $mark = (int) (microtime(true) * 1000000) + 60000000;
+        $mark = sprintf('%.0F', microtime(true) * 1000000 + 60000000);
         foreach ([$this->device, $other] as $device) {
-            (new ReflectionMethod($device, 'WriteAttributeInteger'))->invoke($device, 'TransactionIdHighWaterMark', $mark);
+            (new ReflectionMethod($device, 'WriteAttributeString'))->invoke($device, 'TransactionIdHighWaterMarkDecimal', $mark);
         }
         $this->client->onTrackedPublish = function (string $reference, array $request) use ($other): void
         {
@@ -750,6 +758,26 @@ final class MQTTConcurrencyTest extends TestCase
         $this->assertSame([['state', true], ['state_right', true], ['state', false], ['state_right', false]], $group->writes);
     }
 
+    public function testFloatingPointArrivalTimesPreserveReportsAndRejectStaleZoneAndHealthUpdates(): void
+    {
+        $this->switches();
+        $now = 1234567890123456.0;
+        $run = (new ReflectionMethod($this->device, 'RunOrderedMQTTReport'))->getClosure($this->device);
+        $run(['Topic' => 'home/Desk', 'Payload' => bin2hex('{"state":"ON"}')], $now);
+        $this->assertSame([['state', true]], $this->device->writes);
+
+        (new ReflectionMethod($this->device, 'WriteAttributeString'))->invoke($this->device, 'Model', 'FP400');
+        (new ReflectionMethod($this->device, 'SetBuffer'))->invoke($this->device, 'FP400ZoneReportBoundary', '1234567890123456');
+        $accept = (new ReflectionMethod($this->device, 'AcceptNativeZonesReport'))->getClosure($this->device);
+        $this->assertFalse($accept('{"native_zones":[]}', false, $now - 1));
+        $this->assertTrue($accept('{"native_zones":[]}', false, $now));
+
+        $store = (new ReflectionMethod($this->bridge, 'StoreDiagnosticResult'))->getClosure($this->bridge);
+        $store('DiagnosticHealth', ['healthy' => true], $now);
+        $store('DiagnosticHealth', ['healthy' => false], $now - 1);
+        $this->assertTrue($this->diagnostic('DiagnosticHealth')['healthy']);
+    }
+
     public function testQueuedReportsKeepPartialUpdatesAndAvailabilityInArrivalOrder(): void
     {
         $this->switches();
@@ -916,7 +944,7 @@ final class MQTTConcurrencyTest extends TestCase
         $fiber = new Fiber($operation);
         $transaction = $fiber->start();
         $this->assertTrue($fiber->isSuspended());
-        $this->assertIsInt($transaction);
+        $this->assertSame(PHP_INT_SIZE === 4 ? 'string' : 'int', get_debug_type($transaction));
         return [$fiber, $transaction];
     }
 
@@ -927,7 +955,7 @@ final class MQTTConcurrencyTest extends TestCase
         return $fiber->getReturn();
     }
 
-    private function answer(string $operation, int $transaction, array $result): void
+    private function answer(string $operation, int|string $transaction, array $result): void
     {
         $this->receive($this->device, 'home/Desk/response/' . $operation, ['transaction' => $transaction] + $result);
     }

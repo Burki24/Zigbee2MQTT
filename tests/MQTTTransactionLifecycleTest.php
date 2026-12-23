@@ -149,19 +149,21 @@ class MQTTTransactionLifecycleTest extends TestCase
         ] as $moduleID) {
             $id = IPS_CreateInstance($moduleID);
             $instance = IPS\InstanceManager::getInstanceInterface($id);
-            $read = new ReflectionMethod($instance, 'ReadAttributeInteger');
-            $write = new ReflectionMethod($instance, 'WriteAttributeInteger');
+            $wide = PHP_INT_SIZE === 4;
+            $counter = $wide ? 'TransactionIdHighWaterMarkDecimal' : 'TransactionIdHighWaterMark';
+            $read = new ReflectionMethod($instance, $wide ? 'ReadAttributeString' : 'ReadAttributeInteger');
+            $write = new ReflectionMethod($instance, $wide ? 'WriteAttributeString' : 'WriteAttributeInteger');
             $allocate = new ReflectionMethod($instance, 'AddTransaction');
-            $this->assertSame(0, $read->invoke($instance, 'TransactionIdHighWaterMark'), $moduleID);
-            $write->invoke($instance, 'TransactionIdHighWaterMark', 2000000000000000);
+            $this->assertSame($wide ? '' : 0, $read->invoke($instance, $counter), $moduleID);
+            $write->invoke($instance, $counter, $wide ? '2000000000000000' : 2000000000000000);
             $payload = [];
             $first = $allocate->invokeArgs($instance, [&$payload, '/bridge/request/options', microtime(true) - 1]);
-            $this->assertSame(2000000000000001, $first, $moduleID);
+            $this->assertSame($wide ? '2000000000000001' : 2000000000000001, $first, $moduleID);
 
             IPS_ApplyChanges($id);
-            $this->assertSame($first, $read->invoke($instance, 'TransactionIdHighWaterMark'), $moduleID);
+            $this->assertSame($first, $read->invoke($instance, $counter), $moduleID);
             $next = $allocate->invokeArgs($instance, [&$payload, '/bridge/request/options']);
-            $this->assertSame($first + 1, $next, $moduleID);
+            $this->assertSame($wide ? '2000000000000002' : 2000000000000002, $next, $moduleID);
             $this->assertSame($next, $payload['transaction'], $moduleID);
         }
     }

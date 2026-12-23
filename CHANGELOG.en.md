@@ -11,6 +11,8 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## 7.0 compared with dev_V6
 
+- **32-bit systems.** Devices and groups process MQTT reports again. Bridge diagnostics, FP400 zones and MQTT requests now handle timestamps and transaction IDs beyond the 32-bit integer range.
+
 - **Device commands.** Zigbee2MQTT exposes determine switch values, choices, limits and access for each property. Model and firmware no longer override those definitions. Refresh the individual device and check existing [automations](Device/README.en.md#after-a-device-or-converter-update), especially `TOGGLE`, `motion_sensitivity` and lock actions. Existing IDs and custom actions remain intact. The module disables retired default actions.
 - **Caution!** When `contact` replaces `alarm` (for example on the IMOU ZD1-EN), the derived alarm is gone. Move scripts, events and logging to `contact` and check the polarity. The old alarm ID may show a stale value.
 

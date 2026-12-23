@@ -782,7 +782,8 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
         $observedAt = $payload['observed_at'] ?? null;
         $hops = $payload['hops'] ?? null;
         if (!\is_string($ieee) || $topic !== self::OBSERVED_ROUTE_TOPIC . $ieee || $this->GetObservedRouteTopic() !== $topic
-            || !\is_int($observedAt) || $observedAt < 1000 || !\is_array($hops) || !array_is_list($hops) || \count($hops) > 32) {
+            || !(\is_int($observedAt) || (\is_float($observedAt) && is_finite($observedAt) && floor($observedAt) === $observedAt))
+            || $observedAt < 1000 || $observedAt / 1000 > PHP_INT_MAX || !\is_array($hops) || !array_is_list($hops) || \count($hops) > 32) {
             return;
         }
         $names = [];
@@ -820,7 +821,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
     {
         return [
             'path' => implode(' → ', [$this->ReadPropertyString(self::MQTT_TOPIC), ...$route['hops'], $this->Translate('Coordinator')]),
-            'time' => \sprintf($this->Translate('Observed on %s'), date('d.m.Y H:i:s', intdiv($route['observed_at'], 1000)))
+            'time' => \sprintf($this->Translate('Observed on %s'), date('d.m.Y H:i:s', (int) ($route['observed_at'] / 1000)))
         ];
     }
 

@@ -76,7 +76,7 @@ trait PayloadProcessingHelper
     }
 
     /** Nur überlappende Meldungen puffern. Auch getrennte PHP-Ausführungen teilen den Instanzpuffer. */
-    private function RunOrderedMQTTReport(array $frame, int $received): void
+    private function RunOrderedMQTTReport(array $frame, int|float $received): void
     {
         $queue = 'Z2M_ReportQueue_' . $this->InstanceID;
         $worker = 'Z2M_ReportWorker_' . $this->InstanceID;
