@@ -91,7 +91,7 @@ trait DynamicListHelper
     }
 
     /** Nur in diesem Telegramm enthaltene Listen werden abgeschlossen. */
-    protected function ObserveDynamicLists(array $payload, string $rawPayload, bool $retained, array &$positions): ?array
+    protected function ObserveDynamicLists(array $payload, string $rawPayload, bool $retained, array &$positions, array &$snapshots): ?array
     {
         $lists = $this->ReportedListContexts($payload);
         if (!$lists) {
@@ -110,6 +110,9 @@ trait DynamicListHelper
             $report = $definition->Inspect($entries, $positions[$path]);
             if ($retained) {
                 $report = ['status' => 'unknown'];
+            } elseif ($report['status'] === 'reported') {
+                // Nur im aktuellen Durchlauf behalten. Die Rohstruktur unterscheidet leere Objekte von Listen.
+                $snapshots[$path] = $entries;
             }
             $report['scope'] = $scope;
             $report['source'] = $retained ? 'retained' : 'mqtt';
@@ -123,6 +126,20 @@ trait DynamicListHelper
             return null;
         }
         return $reports;
+    }
+
+    protected function PublishListSnapshot(string $path, array $report, array $entries): bool
+    {
+        if ($report !== ($this->StoredDynamicListReports()[$path] ?? null)
+            || $report['scope'] !== ($this->DynamicListContexts()[$path][1] ?? null)) {
+            return false;
+        }
+        $id = @IPS_GetObjectIDByIdent($path, $this->InstanceID);
+        if (!$id || !IPS_VariableExists($id) || IPS_GetVariable($id)['VariableType'] !== VARIABLETYPE_STRING) {
+            // Die Variablenauswahl und abweichende Altvariablen bleiben unangetastet.
+            return true;
+        }
+        return $this->WriteListSnapshot($path, $id, json_encode($entries, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     }
 
     /** Nur die bestehende direkte FP400-Abfrage kann einen Stand als bestätigt ausweisen. */

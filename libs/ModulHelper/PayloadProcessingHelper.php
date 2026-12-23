@@ -417,9 +417,9 @@ trait PayloadProcessingHelper
         }
 
         $this->lastPayload = $this->MergeLastPayload($this->lastPayload, $payload);
-        $positions = [];
+        $positions = $snapshots = [];
         $report = $this instanceof \Zigbee2MQTTDevice && $rawPayload !== null
-            ? $this->ObserveDynamicLists($payload, $rawPayload, $retained, $positions) : null;
+            ? $this->ObserveDynamicLists($payload, $rawPayload, $retained, $positions, $snapshots) : null;
         try {
             $failedLists = [];
             $failure = $this->processPayloadValues($payload, $positions, $failedLists);
@@ -433,6 +433,17 @@ trait PayloadProcessingHelper
             throw $error;
         }
         if ($report !== null) {
+            // Alle Positionsereignisse bleiben in MQTT-Reihenfolge vor den vollständigen Listen.
+            foreach (array_diff_key($snapshots, $failedLists) as $path => $entries) {
+                try {
+                    if (!$this->PublishListSnapshot($path, $report[$path], $entries)) {
+                        $failedLists[$path] = true;
+                    }
+                } catch (\Throwable $error) {
+                    $failedLists[$path] = true;
+                    $failure ??= $error;
+                }
+            }
             $this->CompleteDynamicListReport($report, $failedLists);
         }
         if ($failure !== null) {

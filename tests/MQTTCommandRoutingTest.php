@@ -163,6 +163,25 @@ final class MQTTCommandRoutingTest extends TestCase
         $this->assertSame($variable, IPS_GetObjectIDByIdent('state', $id));
     }
 
+    public function testGroupRouteFailureCannotConfirmOrRepeatAPublishedCommand(): void
+    {
+        $this->inventory([], [14 => 'Desk']);
+        $id = $this->target('Desk', true);
+        $this->receive($id, 'home/Desk', ['exposes' => [self::STATE], 'state' => 'OFF']);
+        $variable = IPS_GetObjectIDByIdent('state', $id);
+        $before = $this->backdate($variable);
+        $this->client->publications = [];
+        $group = IPS\InstanceManager::getInstanceInterface($id);
+        $this->assertTrue($group->SendSetCommand(['state' => 'ON']));
+        $this->assertSame(['state' => 'ON'], $this->payload(0));
+        $this->report('logging', ['level' => 'error', 'message' => 'Failed to send command to Desk: NWK_NO_ROUTE']);
+        $this->assertFalse(GetValue($variable));
+        $this->assertSame($before['VariableUpdated'], IPS_GetVariable($variable)['VariableUpdated']);
+        $this->receive($id, 'home/Desk', ['state' => 'ON']);
+        $this->assertTrue(GetValue($variable));
+        $this->assertSame(['home/Desk/set'], $this->topics());
+    }
+
     public static function availabilityNames(): iterable
     {
         foreach (self::targets() as $type => [$group]) {

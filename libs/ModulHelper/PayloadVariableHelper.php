@@ -57,6 +57,12 @@ trait PayloadVariableHelper
         return null;
     }
 
+    /** JSON ohne skalare Umrechnung oder Ersetzung durch Profilassoziationen schreiben. */
+    protected function WriteListSnapshot(string $path, int $id, string $json): bool
+    {
+        return $this->SetModuleValue($path, $id, $json);
+    }
+
     /**
      * processVariable
      *

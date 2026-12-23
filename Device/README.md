@@ -393,6 +393,14 @@ Das Modul liest `type: list` und `item_type` aus dem Expose. Eine Liste kann Zah
 
 Neue Positionsvariablen übernehmen Datentyp und Einheit aus dem Expose. Sie sind auch dann schreibgeschützt, wenn das Gerät vollständige Listen annimmt. Vorhandene Variablen behalten IDs, Typen, eigene Aktionen und Aktualisierungsreihenfolge. Eine bisher als Text gespeicherte Zahl bleibt Text. Fehlende Werte behalten ihren letzten Stand. Ein typgerechter Wert kann eine Position auch außerhalb der angegebenen Grenzen aktualisieren. Prüfe deshalb vor der Auswertung den Meldungsstatus.
 
+**Vollständige Liste empfangen**
+
+Die vorhandene Textvariable der Liste, etwa `schedule`, enthält nach einer vollständigen, gültigen MQTT-Meldung das gesamte JSON-Array. Eine kürzere Liste ersetzt die vorherige vollständig. Eine zulässige leere Liste ergibt `[]`. Reihenfolge, Wiederholungen und verschachtelte Objekte bleiben erhalten. Zum Lesen in PHP eignet sich `json_decode(GetValueString($listenID), true, 512, JSON_THROW_ON_ERROR)`. Prüfe vor dem ersten Lesen, ob die Variable bereits eine Liste enthält.
+
+Fehlt die Liste, ist sie unvollständig, ungültig oder `null`, bleibt der bisherige Text erhalten. Das gilt auch für Nachrichten mit Retain-Flag. Fehlende Hauptvariablen werden beim Empfang nicht nachträglich angelegt. Eine bestehende Variable mit anderem Typ bleibt unverändert. Für native FP400-Zonen gilt weiterhin der separate Ablauf im Zoneneditor.
+
+**Hinweis zum Update.** Auch identische gültige Meldungen aktualisieren jetzt die Hauptvariable. Prüfe vorhandene Ereignisse und die Archivierung dieser Variable. Ein Skript, das die Liste bei jeder Aktualisierung zurücksendet, kann eine Schleife auslösen. Der Empfang selbst sendet keinen Befehl.
+
 **Vollständige Liste senden**
 
 Verwende die Aktion der Hauptvariable der Liste. Gib dort ein JSON-Array als Text ein, zum Beispiel `[1.2,1.2,-1]` für eine Zahlenliste mit passendem Wertebereich. Für eine Liste namens `entries` mit den schreibbaren Feldern `mode` und `hour` kann ein Skript zwei Einträge so senden.
@@ -423,7 +431,7 @@ Der Versand aktualisiert weder Positionen noch Anzahl oder Meldungsstatus. Warte
 | Philips Hue – Farbverlauf | `gradient_report_status` | `gradient_count` |
 | HALO+ – ausgewählte Wetterwarnungen | `weather_alerts_interest_report_status` | `weather_alerts_interest_count` |
 
-**Für eine Automation wähle „Bei Aktualisierung“ am Meldungsstatus der gewünschten Liste.** Symcon schreibt zuerst die Positionswerte des Telegramms. Danach aktualisiert es für jede gemeldete Liste die Anzahl, falls sie sich geändert hat, und zuletzt den zugehörigen Status. Auch eine identische Meldung löst „Bei Aktualisierung“ aus. „Bei Änderung“ reagiert nur auf einen Statuswechsel.
+**Für eine Automation wähle „Bei Aktualisierung“ am Meldungsstatus der gewünschten Liste.** Symcon schreibt zuerst die Positionswerte des Telegramms und anschließend die vollständigen Listen in ihre Hauptvariablen. Danach aktualisiert es für jede gemeldete Liste die Anzahl, falls sie sich geändert hat, und zuletzt den zugehörigen Status. Auch eine identische Meldung löst „Bei Aktualisierung“ aus. „Bei Änderung“ reagiert nur auf einen Statuswechsel.
 
 **Beispiel mit zwei Listen.** Meldet ein Gerät `faults` und `alarms` gemeinsam, erhalten beide Listen ihren eigenen Status. Enthält das nächste Telegramm nur `faults`, bleiben `alarms_count` und `alarms_report_status` unverändert. Eine Automation am Alarmstatus wird dadurch nicht ausgelöst. Ist eine Liste ungültig, wird die andere weiterhin ausgewertet.
 
@@ -446,7 +454,7 @@ Bei `unknown` mit dem Anfangswert `0` liegt noch keine verlässliche Liste vor. 
 
 Das Modul verarbeitet überlappende Listenmeldungen je Gerät nacheinander. Bleibt die Verarbeitung länger als fünf Sekunden blockiert, verwirft das Modul die wartenden Listendaten und setzt den Status auf `unknown`. Unabhängige Messwerte derselben Meldung werden weiter verarbeitet. Wechselt das Gerät oder das MQTT-Topic, verliert die bisherige Meldung ihre Gültigkeit. Ein später gestartetes Skript kann bereits die Werte der nächsten Meldung lesen.
 
-Scheitert das Schreiben einer Listenposition, setzt das Modul den Meldungsstatus auf `unknown` und wartet auf eine neue Meldung. Die letzte Anzahl bleibt erhalten. Bei einem blockierten oder fehlgeschlagenen Schreibzugriff auf die optionalen Statusvariablen versucht das Modul die Aktualisierung nach zwei Sekunden lokal erneut. Dabei schreibt es die Positionswerte nicht erneut. Lässt sich der Timer nicht starten, prüft das Modul den Status beim nächsten Abgleich der Geräteeinstellungen. Solange Symcon den Status nicht schreiben kann, kann der vorherige Wert sichtbar bleiben.
+Scheitert das Schreiben einer Listenposition oder der vollständigen Liste, setzt das Modul den Meldungsstatus auf `unknown` und wartet auf eine neue Meldung. Die letzte Anzahl bleibt erhalten. Bei einem blockierten oder fehlgeschlagenen Schreibzugriff auf die optionalen Statusvariablen versucht das Modul die Aktualisierung nach zwei Sekunden lokal erneut. Positionswerte und Hauptvariable werden dabei nicht erneut geschrieben. Lässt sich der Timer nicht starten, prüft das Modul den Status beim nächsten Abgleich der Geräteeinstellungen. Solange Symcon den Status nicht schreiben kann, kann der vorherige Wert sichtbar bleiben.
 
 **Aqara FP400 – Status der nativen Sensorzonen**
 

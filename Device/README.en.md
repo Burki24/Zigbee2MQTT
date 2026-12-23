@@ -194,6 +194,14 @@ The module reads `type: list` and `item_type` from the expose. Elements can be n
 
 New positional variables use the exposed type and unit. They are read-only even when the device accepts a complete list. Existing variables keep their IDs, types, custom actions and update order. A number previously stored as text stays text. Missing values keep their last reading. A value of the correct type can still update a position outside the declared range. Check the report status before using the values.
 
+**Receiving a complete list**
+
+After a complete, valid MQTT report, the existing string variable for the list, such as `schedule`, holds the entire JSON array. A shorter list replaces the old one. An allowed empty list produces `[]`. Order, duplicates and nested objects are preserved. In PHP, first check that the variable already contains a list, then use `json_decode(GetValueString($listID), true, 512, JSON_THROW_ON_ERROR)`.
+
+A missing, incomplete, invalid or `null` list leaves the previous text intact. The same applies to messages with the retain flag. Receiving a list neither creates a missing main variable nor converts a variable of another type. Native FP400 zones continue to use the separate zone editor workflow.
+
+**Upgrade note.** Identical valid reports now update the main variable too. Review event triggers and logging for this variable. Sending the list back on every update can cause a feedback loop. Receiving a report by itself sends no command.
+
 **Sending a complete list**
 
 Use the action on the list’s main string variable. Enter a JSON array, such as `[1.2,1.2,-1]` for a numeric list whose range permits those values. For example, a script can send two entries to a list named `entries` if its writable fields are `mode` and `hour`.
@@ -224,7 +232,7 @@ Sending a list does not update its positions, count or report status. Wait for a
 | Philips Hue gradient | `gradient_report_status` | `gradient_count` |
 | HALO+ weather alert interests | `weather_alerts_interest_report_status` | `weather_alerts_interest_count` |
 
-**Trigger your automation using On update on the report status of the list you want to monitor.** Symcon first writes the positional values from the message. For each reported list, it then updates the count if it changed and writes that list’s status last. Identical reports still trigger **On update**. **On change** only fires when the status changes.
+**Trigger your automation using On update on the report status of the list you want to monitor.** Symcon writes the positional values from the message first, followed by the complete lists in their main variables. For each reported list, it then updates the count if it changed and writes that list’s status last. Identical reports still trigger **On update**. **On change** only fires when the status changes.
 
 **Example with two lists.** If a device reports `faults` and `alarms` together, each list receives its own status. If the next message contains only `faults`, both `alarms_count` and `alarms_report_status` stay unchanged. An automation monitoring the alarm status will not run. If one list is invalid, the other is still evaluated.
 
@@ -247,7 +255,7 @@ A status of `unknown` with the initial count of `0` means that no reliable list 
 
 The module processes overlapping list reports one at a time for each device. If processing stays blocked for more than five seconds, the module discards the waiting list data and sets the status to `unknown`. It still processes unrelated readings from the same message. A device or MQTT topic change invalidates the previous report. A script that starts later may already see values from the next report.
 
-If a positional write fails, the module sets the report status to `unknown` and waits for a new report. The previous count stays in place. If an optional status write is blocked or fails, the module retries locally after two seconds without rewriting the positions. If the timer cannot start, the module checks the status the next time it synchronizes the device settings. The previous status may remain visible while Symcon cannot write the variable.
+If writing a position or the complete list fails, the module sets the report status to `unknown` and waits for a new report. The previous count stays in place. If an optional status write is blocked or fails, the module retries locally after two seconds without rewriting the positions or the main variable. If the timer cannot start, the module checks the status the next time it synchronizes the device settings. The previous status may remain visible while Symcon cannot write the variable.
 
 **Aqara FP400 native zone status**
 

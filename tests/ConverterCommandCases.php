@@ -21,6 +21,7 @@ trait ConverterCommandCases
         RequestAction($id, '[1.2, 1.2, -1]');
         $this->assertPublish(['samples' => [1.2, 1.2, -1]]);
         $this->assertSame(0.1, GetValue($slot));
+        $this->assertSame('[0.1,0.2]', GetValue($id));
         $this->assertSame([], $this->device->writes);
         $this->assertSame([0.1, 0.2], $this->device->GetVariableMaintenanceInputs()['LastPayload']['samples']);
         $this->device->RequestAction('samples', [0, 2]);
@@ -97,6 +98,7 @@ trait ConverterCommandCases
         RequestAction($id, '["after restart"]');
         $this->assertPublish(['values' => ['after restart']]);
         $this->assertSame('My list', IPS_GetName($id));
+        $this->assertSame('["old"]', GetValue($id));
         $this->assertSame($position, $this->variable('values__0'));
         $this->assertSame('old', GetValue($position));
         $this->assertSame($script, IPS_GetVariable($position)['VariableCustomAction']);
@@ -112,6 +114,10 @@ trait ConverterCommandCases
         $parent = ['type' => 'composite', 'name' => 'settings', 'property' => 'settings', 'access' => 3, 'features' => [$list]];
         $this->install('Neutral', [$parent]);
         $id = $this->variable('settings__rows');
+        $this->receive(['settings' => ['rows' => [['label' => 'A', 'counter' => 1]]]]);
+        $this->assertSame('[{"label":"A","counter":1}]', GetValue($id));
+        RequestAction($id, GetValue($id));
+        $this->assertSilent();
         $this->assertTrue(HasAction($id));
         RequestAction($id, '[{"label":"A"}]');
         $this->assertPublish(['settings' => ['rows' => [['label' => 'A']]]]);

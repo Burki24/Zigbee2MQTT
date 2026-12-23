@@ -1,6 +1,6 @@
 # Dokumentations- und Migrationsnachweis / Verification
 
-Stand **22.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
+Stand **23.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
 
 **Aktueller Geltungsbereich.** Die [Regeln für Exposes und Bestandsvariablen](../tests/DeviceCompatibility.md) ersetzen ältere Modellprüfungen. Beschreibungen zu Firmwaregrenzen, zusätzlichen Enum-Werten, Kanalbeschränkungen, abgeleiteten Alarmen und modellgebundenen Listen gelten nur für die dort genannten früheren Stände. Hinweise zum Umstieg stehen in der [Gerätedokumentation](../Device/README.md#nach-einem-geräte--oder-converter-update).
 
@@ -40,7 +40,7 @@ Mit Build 2778 gab es weder Sensoränderungen noch eine Installation. Die erweit
 
 ### 19.8 · Ergänzende Prüfung nach dem Update
 
-Mit Modul 7.0 Build 2782 und Extension 6.19 auf der zugeordneten Bridge enthielt die zuletzt abgeschlossene direkte Antwort sowohl die Gerätezonen als auch alle drei Bereichsmasken. Die Revisionen stimmten mit den angezeigten Daten überein. Die gemeldeten Zellzahlen und die Überlagerung waren in der bereitgestellten Editoransicht nachvollziehbar. Die Prüfung dieses Ergebnisses löste keinen Schreibbefehl aus. Sicherung und Wiederherstellung im Format 2 am realen Sensor bleiben separat zu prüfen.
+Mit Modul 7.0 Build 2782 und Extension 6.19 auf der zugeordneten Bridge enthielt die zuletzt abgeschlossene direkte Antwort sowohl die Gerätezonen als auch alle drei Bereichsmasken. Die Revisionen stimmten mit den angezeigten Daten überein. Die gemeldeten Zellzahlen und die Überlagerung waren in der bereitgestellten Editoransicht nachvollziehbar. Die Prüfung dieses Ergebnisses löste keinen Schreibbefehl aus. Der spätere Sicherungsvergleich ist unter 19.8 dokumentiert.
 
 ### Gesamtansicht für Gerätezonen und Bereiche
 
@@ -71,7 +71,11 @@ Lokal trennt **Ansichten** die Bearbeitung von der Übersicht. In der Testkachel
 
 **Prüfgrenzen.** Die beiden Leseaufträge liefen über das installierte Modul. Die statische Vorschau belegt Darstellung und lokale Bedienung, keine laufenden Live-Aktualisierungen. Die Anzeigeprüfung änderte weder Sensorzonen noch Masken oder Automationen. Die Prüfung mit mehreren überlappenden Softwarezonen und gekreuzten Schraffuren erfolgte lokal mit synthetischen Daten.
 
-**Noch offen.** Für eine Sicherung samt Vergleich im Format 2 und die Gegenprüfung mit einer Sicherung im Format 1 fehlt der Praxisnachweis auf diesem Stand. Die Softwarezonen sind in keinem der beiden Formate enthalten. Die selektive Wiederherstellung von Masken am realen Sensor wurde nicht ausgeführt.
+### 19.8 · Sicherungen mit und ohne Bereichsmasken
+
+Mit Build 2824 und Extension 6.19 erzeugte der installierte Editor eine Sicherung im Format 2. Die Datei blieb gespeichert. Die Prüfung nach erneutem Einlesen bestätigte die Prüfsumme und Gerätezuordnung. Eine zweite, unabhängige Direktabfrage ergab keine Unterschiede bei Zonenmaske, Aktivierung, Namen, Montage, Ein- und Ausgängen, Störquellen oder ausgeschlossenem Rand.
+
+Zwei vorhandene gültige Sicherungen im Format 1 wurden mit derselben frischen Antwort durch den installierten Vergleichscode geprüft. Beide lieferten ausschließlich Zonenzeilen. Für diese Gegenprobe wurde die Auswahl zur Wiederherstellung nur im Arbeitsspeicher aufgefangen. Der Vergleich im Editor blieb unverändert. Softwarezonen gehören zu keinem der beiden Formate. Kein Schreibbefehl an den Sensor. Die reale Wiederherstellung von Masken war nicht Gegenstand der Prüfung.
 
 ## Vorprüfung für Arbeitspaket 18
 
@@ -185,11 +189,11 @@ Von 174 gespeicherten Interviewzuständen waren 173 erfolgreich (95 von 95 und 7
 - Bei reinem Rechteverlust läuft der Empfang weiter. Die bisherige Standardaktion und der zugehörige Variablenbefehl werden gesperrt. Eigene Aktionen bleiben eingetragen. Beim Rückwechsel kann der Sammelabruf eine zuvor ausgesetzte Modulaktion derselben ID wiederherstellen. Er erteilt keine erstmalige Freigabe. Die modellabhängigen Schutzregeln gelten weiterhin. Freie MQTT-Befehle und die Rückgabeverträge der Skriptfunktionen bleiben unverändert.
 - Bei unverändertem Typ behält der Sammelabruf die Darstellung. Der Einzelabruf kann Modulvorgaben wie Grenzen und Auswahlwerte aktualisieren. Eigene Darstellungen, Namen, Aktionen und Archivdaten wurden mit synthetischen Beispielen geprüft. Bei einem Downgrade auf ältere Modulversionen fehlt die neue Sperre. Vor einem solchen Wechsel Typkonflikte und Automationen klären.
 
-**18.6d · Lesende Bestandsprüfung.** Die drei bisherigen Variablen ließen sich zuordnen. Zwei ältere Schalt- bzw. Kalibrierfelder haben eigene Darstellungen und fehlen in den aktuellen Definitionen und gespeicherten Meldungen. Die aktuellen Funktionen sind separat vorhanden. Die ältere ganzzahlige Spannungsvariable empfängt weiterhin Werte. Ohne eindeutige Einheit nutzt das Modul die bisherige Umrechnung. Ein Ganzzahlfeld verliert dabei Nachkommastellen. Der synthetische Test prüft auch den späteren Eingang einer Gleitkommadefinition. Eine Umstellung erfordert eine bewusste Entscheidung über ID und Verweise.
+**18.6d · Lesende Bestandsprüfung.** Die drei bisherigen Variablen ließen sich zuordnen. Zwei ältere Schalt- bzw. Kalibrierfelder haben eigene Darstellungen und fehlen in den aktuellen Definitionen und gespeicherten Meldungen. Die aktuellen Funktionen sind separat vorhanden. Die ältere ganzzahlige Spannungsvariable empfing damals noch Werte. Ohne eindeutige Einheit nutzt das Modul die bisherige Umrechnung. Ein Ganzzahlfeld verliert dabei Nachkommastellen. Der synthetische Test prüft auch den späteren Eingang einer Gleitkommadefinition. Eine Umstellung erfordert eine bewusste Entscheidung über ID und Verweise.
 
 Die Symcon-Verwendungssuche, auslesbare Instanzreferenzen, Links, Variablenereignisse, Skripttreffer und die Archivprüfung ergaben keine direkte Nutzung. Zwei Instanzschnittstellen waren nicht verfügbar. Dynamisch ermittelte IDs und externe Aufrufe bleiben möglich. Keine Löschfreigabe. Keine Geräteaktualisierung, MQTT-Befehle oder Änderungen am Produktivsystem.
 
-**Prüfergebnis.** 36 gezielte Aktualisierungstests mit 704 Assertions. Gesamtlauf mit 1.304 PHP-Tests und 16.255 Assertions sowie 123 JavaScript-Tests bestanden. Für den PHP-Gesamtlauf war ein höheres Speicherlimit im Prüfprozess erforderlich. Die Geräteabnahme der neuen Schutzregeln folgt in 18.8.
+**Prüfergebnis.** 36 gezielte Aktualisierungstests mit 704 Assertions. Gesamtlauf mit 1.304 PHP-Tests und 16.255 Assertions sowie 123 JavaScript-Tests bestanden. Für den PHP-Gesamtlauf war ein höheres Speicherlimit im Prüfprozess erforderlich. Der spätere Praxisabgleich steht unter 18.8.
 
 ### Praxisprüfung des Bridge-Berichts und des Übersetzungsexports
 
@@ -209,7 +213,29 @@ Die [lokale Prüfung](../Bridge/Helper/BridgeVariableNameHelper.php) wertet best
 
 Die [Regressionstests](../tests/BridgeTest.php) prüften getrennte MQTT-Gateways und Basistopics, Gruppen, individuelle Namen, ältere Schreibweisen, zusammengesetzte Felder, eine Auswahl mit 160 nummerierten Einträgen, den bisherigen Einzelweg und getrennte JSON-Exporte. Veraltete Bestätigungen, geänderte Gerätezuordnungen und belegte Namen wurden abgefangen. Ein eigener Test deckt die Änderung der Großschreibung von „Cli“ zu „CLI“ ab.
 
-Lokal bestanden 9 gezielte Tests mit 296 Assertions und der Gesamtlauf mit 1.312 PHP-Tests, 16.530 Assertions und 123 JavaScript-Tests. Die Formularskripte zur Auswahl wurden zusätzlich mit synthetischen Listen ausgeführt. Eine native Prüfung des neuen Formulars und eine produktive Umbenennung stehen aus.
+Lokal bestanden 9 gezielte Tests mit 296 Assertions und der Gesamtlauf mit 1.312 PHP-Tests, 16.530 Assertions und 123 JavaScript-Tests. Die Formularskripte zur Auswahl wurden zusätzlich mit synthetischen Listen ausgeführt. Die spätere Prüfung der Namenssuche steht unter 18.8. Sie umfasste keine Bestätigung von Umbenennungen.
+
+### 18.6e bis 18.9 · Abschlussprüfung
+
+**18.6e · Listenempfang.** Der erste neue [Regressionstest](../tests/DynamicListTest.php) lieferte trotz gültiger Liste eine leere Hauptvariable. Jetzt stammen die Einträge aus dem dekodierten aktuellen Telegramm. Das erhält auch leere Objekte in verschachtelten Daten. Nach den Positionen folgen die vollständigen Listen, dann je Liste die geänderte Anzahl und der Meldungsstatus. Identische gültige Meldungen aktualisieren den JSON-Text erneut. Ein lokaler Statusversuch wiederholt diese Ereignisse nicht.
+
+- Fehlende, unvollständige, ungültige und als Retain zugestellte Listen behalten den letzten gültigen Text. Eine zulässige leere Liste schreibt `[]`. Eine fehlende oder typfremde Hauptvariable verhindert die Auswertung der Positionen nicht.
+- Fehler beim Schreiben einer Position oder der Hauptvariable verhindern den Abschluss der betroffenen Liste. Eine unabhängige Liste kann weiterhin abschließen. Getestet wurden auch Pufferverlust, überlappende Meldungen, Topicwechsel, eigene Aktionen und Neustart.
+- Die [Befehlstests](../tests/ConverterCommandCases.php) trennen Empfang und Versand. Empfangene Nur-Lese-Felder dürfen nicht ungeprüft zurückgesendet werden. Native FP400-Zonen bleiben beim Zoneneditor.
+
+**18.7a · Gesamtregression.** PHP 8.5.10 und PHPUnit 10.5.63 mit 512 MiB für den Prüfprozess. 1.360 Tests mit 17.372 Assertions bestanden. Darin enthalten sind 14 Struktur- und Modulprüfungen. Alle 124 JavaScript-Tests bestanden. PHP- und JavaScript-Syntax, JSON-Validierung und StylePHP einschließlich der zwei separat geprüften Payload-Helper waren fehlerfrei. Kein eigenständiges npm-, pnpm- oder Yarn-Projekt im Branch.
+
+**18.7b · Versionswechsel und Cache.** 573 gezielte Tests mit 5.143 Assertions aus dem Gesamtlauf. Der [Versionsvergleich](WORK_PLAN.md#berichte-und-versionsstand) wurde am 23.12. anhand von Paket- und Lockdateien bestätigt. Der [Wiederverbindungstest](../tests/MQTTReconnectTest.php) simuliert 2.14.4, 2.14.4-dev und Rückwechsel. Er umfasst abgebrochene Proben, verspätete Antworten, wieder zugestellte Bestände und Retain. Der [Gruppentest](../tests/MQTTCommandRoutingTest.php) trennt erfolgreichen MQTT-Versand, die Fehlermeldung `NWK_NO_ROUTE` und das spätere Zustandstelegramm. Ein Auftrag, keine Wiederholung, keine vorzeitige Änderung. Weitere Schwerpunkte waren Empfänger, Transaktionen, Teilfehler, Watchdog, RAW-Scan und Export. Kein Wechsel der produktiven Zigbee2MQTT-Version und kein ausgelöster Netzausfall.
+
+**18.7c · Dokumentation.** [Deutsch](../Device/README.md#49-variablenverwaltung) und [Englisch](../Device/README.en.md) erläutern die neue Aktualisierung, mögliche Rückkopplungen, Archivierung und Schreibrechte. Beide Changelogs, die [Regressionstabelle](../tests/DeviceCompatibility.md) und der [Arbeitsplan](WORK_PLAN.md) wurden abgeglichen.
+
+**18.8a und 18.8b · Installierter Stand.** Symcon 10.0, Modul 7.0 Build 2824, beide Bridges aktiv mit Extension 6.19, Zigbee2MQTT 2.14.4-dev, Herdsman 11.4.2 und Converter 26.145.0. Je ein regulärer Geräteabruf für FP400 und SP 240. Der Vorher-Nachher-Vergleich der gespeicherten Endpunkte und Reporting-Einträge, des Bridge-Caches, der Exposes sowie von IDs, Idents, Namen, Typen, Aktionen und eigenen Darstellungen ergab keine Abweichung. Der vorhandene Meldungsstatus der Zielliste blieb auf `reported`. Beide Namensprüfungen erzeugten neue Berichte ohne Fehler oder fehlende Schlüssel. Die 18 zuvor ergänzten Schlüssel waren bereits auf Build 2818 geprüft. Es gab keine Umbenennung und keinen Schaltbefehl. Die neue JSON-Aktualisierung aus 18.6e ist in 2824 noch nicht enthalten.
+
+Die Bestandsprüfung beider Bridges fand für die generische Listenverarbeitung eine passende Textvariable für `targets`. Keine direkte Verwendung, kein Variablenereignis, keine eigene Aktion und keine Archivierung gefunden. Dynamische Zugriffe bleiben möglich. Der produktive Nachweis nach dem Update soll nur Status, Zeitpunkte und die Übereinstimmung der Arraylänge mit der gemeldeten Anzahl auswerten. Keine Positionsdaten protokollieren.
+
+**18.9 · Einmalige Bestandskorrektur.** Verwendungssuche, Archivprüfung und Suche nach direkten Skriptverweisen ergaben keine Treffer. Dynamische und externe Zugriffe sind damit nicht ausgeschlossen. Zwei in Definition und gespeicherten Meldungen entfallene Felder wurden ausschließlich ausgeblendet. Werte, IDs, eigene Darstellungen und Aktionen blieben erhalten. Einblenden macht diese Änderung rückgängig.
+
+Die neue Spannungsdefinition liefert mV. Die bisherige Ganzzahlvariable war wegen des Typkonflikts bereits vor der Umstellung gesperrt. Sie behielt ID, Wert und Zeitstempel unter `voltage_legacy_integer`. Die normale Variablenauswahl legte `voltage` als schreibgeschützte Gleitkommavariable mit Einheit V an. ID-Verweise folgen weiterhin der alten Variable. Ident-basierte Zugriffe finden die neue. Keine Datenübernahme aus dem Cache, keine Löschung und keine automatische Migration anderer Installationen. Der [lokale Test](../tests/DeviceUpdateCases.php) bestätigte nach Neustart 2,875 V für 2.875 mV. Der erste reguläre Messwert nach der Umstellung ist noch zu prüfen.
 
 ## Abschluss von Arbeitspaket 17
 

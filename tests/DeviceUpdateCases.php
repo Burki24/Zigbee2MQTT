@@ -363,6 +363,33 @@ trait DeviceUpdateCases
         $this->assertSilent();
     }
 
+    public function testManualVoltageReplacementKeepsOldIdAndWaitsForANewMeasurement(): void
+    {
+        $this->install('TestMeter', [self::measurement('power', 'W', 1)]);
+        $old = IPS_CreateVariable(VARIABLETYPE_INTEGER);
+        IPS_SetParent($old, $this->id);
+        IPS_SetIdent($old, 'voltage');
+        $this->receive(['voltage' => 2750]);
+        $this->refresh([self::measurement('voltage', 'mV', 1)]);
+        $this->device->restartWithEmptyBuffers();
+        self::markConverterTimes($old);
+        IPS_SetIdent($old, 'voltage_legacy_integer');
+        $this->device->RequestAction('ToggleVariableCreation', 'voltage');
+        $new = $this->variable('voltage');
+        $this->assertNotSame($old, $new);
+        $this->assertSame(VARIABLETYPE_FLOAT, IPS_GetVariable($new)['VariableType']);
+        $this->assertSame('V', trim(IPS_GetVariable($new)['VariablePresentation']['SUFFIX']));
+        $this->assertSame(0, IPS_GetVariable($new)['VariableUpdated']);
+        $this->assertSame(0, IPS_GetVariable($new)['VariableAction']);
+        $this->device->restartWithEmptyBuffers();
+        $this->receive(['voltage' => 2875]);
+        $this->assertSame(2.875, GetValue($new));
+        $this->assertSame($old, $this->variable('voltage_legacy_integer'));
+        $this->assertSame(2, GetValue($old));
+        $this->assertSame(100, IPS_GetVariable($old)['VariableUpdated']);
+        $this->assertSilent();
+    }
+
     public function testDeviceUpdateLightPreservesExplicitTransition(): void
     {
         $this->install('WZ5_dim_2', [['type' => 'light', 'features' => [

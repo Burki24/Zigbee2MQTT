@@ -1,8 +1,8 @@
 # Arbeitsplan für die Arbeitspakete 18 und 19
 
-**Stand 22.12.2026 · `Symcon-9.1_MQTT5` · Modul 7.0 Build 2797 · Extension 6.19 für Zigbee2MQTT 2.x**
+**Stand 23.12.2026 · `Symcon-9.1_MQTT5` · Modul 7.0 · Praxisstand Build 2824 · Extension 6.19**
 
-**18.6a bis 18.6d sind abgeschlossen.** Der [Prüfnachweis](VERIFICATION.md#186--geräteaktualisierungen-und-automationen) beschreibt die allgemeinen Schutzregeln und die Grenzen der Bestandsprüfung. Als Nächstes folgt die Gesamtprüfung 18.7. Die endgültige Versionsabnahme setzt die nächste stabile Version voraus. Die Praxisprüfung der FP400-Sicherungen ist davon unabhängig.
+**18.1 bis 18.7 sind für den geprüften Entwicklungsstand abgeschlossen.** Der [Prüfnachweis](VERIFICATION.md#186e-bis-189--abschlussprüfung) trennt den lokalen Listenempfang vom installierten Stand der beiden Bridges. Die [FP400-Sicherungsprüfung](VERIFICATION.md#198--sicherungen-mit-und-ohne-bereichsmasken) ist abgeschlossen.
 
 **Leitlinie für die weitere Abnahme.** Hersteller, Modell und Firmware begründen keine eigenen Zugriffsregeln. Neue Fälle mit unterschiedlichen Gerätekennungen und identischen Exposes gegentesten. Bei einem geänderten Expose die betroffene Eigenschaft, Zustandsmeldungen, Verweise und [bestehende Automationen](../tests/DeviceCompatibility.md) prüfen. Converterfehler in Zigbee2MQTT klären. Der Zoneneditor des Aqara FP400 bleibt die einzige gerätespezifische Erweiterung. Die folgenden Rückblicke dokumentieren den jeweiligen damaligen Prüfstand.
 
@@ -11,13 +11,16 @@
 | Schritt | Auftrag | Wann ist der Schritt erledigt? |
 |---|---|---|
 | 18.5 · Auswirkungen | [Entwicklungsvergleich](#berichte-und-versionsstand) abgeschlossen. Allgemeine Datenformate, Gruppen und Ereignisse mit den bisherigen Tests abgeglichen. | [Ergebnisse und Grenzen](VERIFICATION.md#185--ergebnis-des-entwicklungsvergleichs) sind dokumentiert. Zur nächsten stabilen Version erneut abgleichen. |
-| 18.6 · Gezielte Prüfung | Gekoppelte Befehle, Referenzen, Aktualisierungswege und drei Bestandsvariablen geprüft. | Typkonflikte und entzogene Schreibrechte abgesichert. Praxisprüfung der Korrektur in 18.8. |
-| 18.7 · Gesamtprüfung | MQTT, Gruppen, Ereignisse und Versionswechsel für den Entwicklungsstand prüfen. Am stabilen Tag den endgültigen Umfang bestätigen. | Bestehende Automationen bleiben auch beim Rückwechsel geschützt. |
-| 18.8 · Praxis | Nach dem Update beide Bridges und repräsentative Fälle für die verbleibenden Risiken prüfen. | Auswirkungen und Prüfgrenzen sind dokumentiert. Eine Abnahme jedes neu unterstützten Modells ist nicht erforderlich. |
+| 18.6a–e · Bestand und Listen | Geräteaktualisierungen, ID-Schutz und Empfang vollständiger Listen lokal geprüft. | Abgeschlossen. Die bestehende Hauptvariable kann bei jeder gültigen Meldung ein Aktualisierungsereignis auslösen. |
+| 18.7a–c · Gesamtprüfung | Regression, Versionswechsel, Rückwechsel, MQTT-Caches und beide Sprachfassungen geprüft. | Für 2.14.4 und den geprüften Entwicklungsstand lokal abgeschlossen. |
+| 18.8a · Bridges | Modul, Extension, Gerätebestand und Namensprüfung auf beiden Bridges geprüft. | Auf Build 2824 abgeschlossen. |
+| 18.8b · Geräte und Listen | Zwei Geräteabrufe und die bestehende Listenverwaltung geprüft. | Nach Installation von 18.6e eine reguläre Listenmeldung beobachten. Hauptvariable, Positionen, Anzahl und Status im selben Durchlauf vergleichen. Kein künstliches MQTT-Telegramm. |
+| 18.9 · Altvariablen | Zwei ausgediente Felder ausgeblendet und die ganzzahlige Spannung unter eigener ID erhalten. Neue Gleitkommavariable über die Variablenauswahl angelegt. | Bei der nächsten Spannungsmeldung die Umrechnung von mV nach V sowie den unveränderten Altwert kontrollieren. |
+| 18.10 · Stabile Version | Bei Veröffentlichung die endgültigen Paketstände und seit dem Entwicklungsvergleich hinzugekommene Änderungen prüfen. | Die Freigabe erfordert einen neuen Abgleich mit dem veröffentlichten Tag einschließlich Rückwechsel. |
 
 ## 19 · Bereichsmasken des FP400
 
-**Umsetzung und Kachelprüfung abgeschlossen.** Beginn mit Build 2780. Die [Bedienung](../FP400ZoneEditor/README.md#bereichsmasken-bearbeiten) und der [Prüfstand mit Build 2794](VERIFICATION.md#praxisprüfung-der-beiden-übersichten) sind dokumentiert.
+**Umsetzung, Kachelprüfung und Sicherungsvergleich abgeschlossen.** Beginn mit Build 2780. Die [Bedienung](../FP400ZoneEditor/README.md#bereichsmasken-bearbeiten) und der [Prüfstand mit Build 2794](VERIFICATION.md#praxisprüfung-der-beiden-übersichten) sind dokumentiert.
 
 | Teilpaket | Stand |
 |---|---|
@@ -28,7 +31,7 @@
 | 19.7 | Lokale Regression und zweisprachige Dokumentation abgeschlossen. |
 | 19.8 | Gemeinsame Direktantwort ab Build 2782 mit Extension 6.19 bestätigt. Auf Build 2794 beide Übersichten in Raumansicht und Sensorraster mit ein- und ausgeblendeten Störquellen geprüft. |
 
-**Verbleibender Praxisnachweis für 19.8.** Nach Freigabe eine Sicherung im Format 2 anlegen und mit einer neuen Direktantwort vergleichen. Bei unverändertem Stand müssen Zonen und alle drei Masken übereinstimmen. Eine Sicherung im Format 1 darf keine Masken zur Wiederherstellung anbieten. Ein schreibender Test am Sensor erfordert eine getrennte Festlegung von Ziel, Ausgangssicherung, Umfang und Rückstellung.
+**19.8 abgeschlossen.** Eine neue Sicherung im Format 2 stimmte beim zweiten Direktabruf in allen Zonen und drei Masken überein. Zwei Sicherungen im Format 1 boten nur Zonen an. Die [Prüfung](VERIFICATION.md#198--sicherungen-mit-und-ohne-bereichsmasken) umfasste keinen schreibenden Wiederherstellungstest am Sensor.
 
 ## 18 · Versionsabnahme
 
@@ -46,7 +49,7 @@ Der ergänzende [Abgleich seit dem Morgenbericht vom 21.12.](https://github.com/
 | Bisheriges `dev` · `62eabeff` | [Paket](https://github.com/Koenkk/zigbee2mqtt/blob/62eabeff0240671ca6f56c4b0786bc71dad178d4/package.json) · [Lockdatei](https://github.com/Koenkk/zigbee2mqtt/blob/62eabeff0240671ca6f56c4b0786bc71dad178d4/pnpm-lock.yaml) | 11.4.2 | 26.144.0 |
 | Neues `dev` · `207afb2e` | [Paket](https://github.com/Koenkk/zigbee2mqtt/blob/207afb2e78730bb7b12a9c126b76974f9f80bcb2/package.json) · [Lockdatei](https://github.com/Koenkk/zigbee2mqtt/blob/207afb2e78730bb7b12a9c126b76974f9f80bcb2/pnpm-lock.yaml) | 11.4.2 | 26.145.0 |
 
-**Stabile Abnahme noch offen.** [2.15.0](https://github.com/Koenkk/zigbee2mqtt/pull/33886) ist ein Release-Vorschlag. Bei Veröffentlichung der nächsten stabilen Version die endgültigen Paket- und Lockdateien erneut prüfen. Der Upstream-Stand belegt keine Installation auf einer produktiven Bridge.
+**18.10 · Stabile Abnahme noch offen.** [2.15.0](https://github.com/Koenkk/zigbee2mqtt/pull/33886) ist ein Release-Vorschlag. Bei Veröffentlichung der nächsten stabilen Version die endgültigen Paket- und Lockdateien erneut prüfen. Die Versionsmeldungen der beiden Bridges sind in 18.8 dokumentiert. Sie belegen keinen konkreten Git-Commit.
 
 ### Prüffälle für den Entwicklungsvergleich
 
@@ -121,12 +124,13 @@ Der Bericht nennt einen möglichen Rückfall auf alte Endpunkte nach [Herdsman #
 | 18.7 · Gesamtprüfung | [MQTT und Wiederverbindung](VERIFICATION.md#wiederverbindung-und-versionswechsel) für 2.14.4, den geprüften Entwicklungsstand und den neuen Tag vergleichen. Namenskollisionen, Empfänger nach Umbenennung, Transaktionen, Teilfehler, Zeitüberschreitungen, verspätete Antworten, Retain, Watchdog, RAW-Scan und [Export](VERIFICATION.md#raw-export) prüfen. PHP- und JavaScript-Gesamtlauf, Stil, Syntax, JSON und beide Sprachfassungen abschließen. |
 | 18.8 · Praxis und Abschluss | Nach dem Update zuerst Modulversion, beide Bridges, Extension und Gerätebestand lesen. Vorher und nachher Endpunkte, Reporting, Variablen und Aktionen vergleichen. Fehlende Hardware als Prüfgrenze festhalten. Produktive Schreibtests nur mit festgelegtem Ziel, Umfang, Freigabe und Rückstellung. |
 
-**Ergebnisse 18.6a bis 18.6d**
+**Ergebnisse 18.6a bis 18.6e**
 
 - **18.6a.** Für eine vorgegebene Freigabe und Zusatzlaufzeit beide Werte gemeinsam senden. Keine automatische Ergänzung.
 - **18.6b.** Verweise und Ereignisse bei geänderten oder entfallenen Eigenschaften geprüft. Keine automatische Umleitung.
 - **18.6c.** Die [Aktualisierungstests](../tests/DeviceUpdateCases.php) sichern Einzelabruf, Sammelabruf, Neustart, Rückwechsel, eigene Darstellungen und Aktionen ab.
-- **18.6d.** Die drei Altvariablen bleiben erhalten. Die Ganzzahl-Spannung verliert Nachkommastellen. Eine spätere manuelle Umstellung muss Verweise und Historie berücksichtigen.
+- **18.6d.** Die drei Altvariablen bleiben erhalten. Die Ganzzahl-Spannung verliert Nachkommastellen. Die manuelle Umstellung nach der Verwendungsprüfung ist unter 18.9 dokumentiert.
+- **18.6e.** Der [Listenempfang](../Device/README.md#49-variablenverwaltung) nutzt die gültige MQTT-Liste einschließlich verschachtelter Objekte. Retain, Teilmeldungen und fehlende Positionen ersetzen den letzten gültigen JSON-Text nicht.
 - **Abgrenzung.** Für Standardfelder, eindeutige Endpunkte, Messintervalle und reine [Gerätezuordnungen](https://github.com/Koenkk/zigbee-herdsman-converters/pull/13916) ist aus diesem Vergleich keine weitere Einzelprüfung erforderlich. Die nachfolgenden Beobachtungen bleiben unabhängig davon vorgemerkt.
 
 **Beobachtung ohne aktuellen Änderungsauftrag.** Beim [MINI-ZB2GS-L](https://github.com/Koenkk/zigbee2mqtt/issues/33361#issuecomment-7908188079) gibt es einen Firmwarehinweis zu häufigen Meldungen. Bei [SNZB-02D](https://github.com/Koenkk/zigbee2mqtt/issues/33885) und [ZBMINIL2](https://github.com/Koenkk/zigbee-OTA/issues/1397) betreffen die Meldungen Anlernen bzw. OTA. Der [Develco-Fall](https://github.com/Koenkk/zigbee2mqtt/issues/33255#issuecomment-7890352239) wurde nach erfolgreicher Prüfung auf 2.14.4 geschlossen. Daraus folgen derzeit weder automatische Firmwareupdates noch neue Filter im Modul. Der separate Zemismart-Schreibtest aus Paket 9 bleibt zurückgestellt.
