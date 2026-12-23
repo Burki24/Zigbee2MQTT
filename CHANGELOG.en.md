@@ -74,6 +74,8 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## New
 
+- **Bridge.** **Check variable names** now appears under **Advanced administration → Variable maintenance** together with its results, rename actions and JSON export.
+
 - **Bridge.** Under **Check variable names**, each suggestion list now has its own **Apply all** button. The preview includes filtered rows. Names change only after confirmation.
 
 - **Devices.** The German catalog now recognizes 18 additional labels for battery voltage, countdowns L4 and L5, single-button mode, manual calibration and radar targets. Existing names stay unchanged until you confirm a rename in the Bridge.

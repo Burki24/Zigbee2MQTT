@@ -169,7 +169,7 @@ Die Oberfläche trennt häufig benötigte Funktionen von administrativen Werkzeu
 | Diagnose | Führt Health Check und Coordinator Check aus, fordert die Netzwerkkarte an und zeigt fehlende Router, nicht unterstützte Geräte, Interview-Probleme, Bridge-Events sowie Warnungen und Fehler an. |
 | Netzwerksicherheit | Verwaltet `blocklist` und `passlist` direkt über bekannte Zigbee2MQTT-Geräte oder manuelle IEEE-Adressen. |
 | OTA-Updates | Listet bekannte OTA-fähige Geräte, prüft einzelne Geräte auf Updates, plant Aktualisierungen für die nächste Geräteanfrage und startet genau ein aktives Update gleichzeitig. Geplante Updates können aufgehoben, laufende Updates abgebrochen und Fortschritt, Restzeit sowie Abschlussmeldungen zentral angezeigt werden. |
-| Variablen-Wartung | Sucht alte Zigbee2MQTT-Variablen, fasst den Prüfbedarf pro Geräte- oder Gruppeninstanz zusammen und öffnet die zuständige Instanz für die eigentliche Prüfung. |
+| Variablen-Wartung | Sucht verwaiste Variablen, zeigt den Prüfbedarf je Instanz und bietet Übersetzungen für die Namen bestehender Gerätevariablen an. |
 | Zigbee2MQTT-Wartung | Erstellt ein Zigbee2MQTT-Backup als ZIP-Datei auf dem Symcon-Server, sendet Zigbee-3.0-Install-Codes, bietet Touchlink-Scan, Identify und Factory-Reset an und kann dokumentierte Zigbee2MQTT-Expertenaktionen senden. |
 
 ### 5.1 Anlernen
@@ -266,15 +266,9 @@ In der lokalen Wartung bleiben archivierte oder von anderen Symcon-Objekten refe
 
 Bei OTA-fähigen Geräten bleiben stabile Update-Metadaten wie installierte Version, neueste Version und Status geschützt. Fortschritt und verbleibende Dauer sind hingegen temporäre Werte und werden nur berücksichtigt, solange Zigbee2MQTT sie im aktuellen Payload liefert. Dadurch bleiben bei Geräten ohne OTA-Fähigkeit keine historischen Update-Reste dauerhaft geschützt.
 
-### 5.6 Zigbee2MQTT-Wartung
-
-Der unter **Erweiterte Administration** einsortierte Bereich **Zigbee2MQTT-Wartung** stellt Werkzeuge für administrative Aufgaben bereit. Backups werden als ZIP-Datei auf dem Symcon-Server gespeichert. Zusätzlich können Zigbee-3.0-Install-Codes gesendet, Touchlink-Scan, Identify sowie Factory-Reset ausgeführt und dokumentierte Zigbee2MQTT-Expertenaktionen an `bridge/request/action` gesendet werden.
-
-Status, Version, Diagnose, Neustart und Datensicherung stehen über die vorhandene MQTT-Verbindung zur Verfügung. Unter **Auf neue Stable-Version prüfen** vergleicht Symcon die zuletzt gemeldete Version mit dem aktuellen Stable-Release von Zigbee2MQTT. Updates, Kanalwechsel und Wiederherstellungen erfolgen in der jeweiligen Installationsumgebung. [Zigbee2MQTT-Installations- und Updateanleitungen](https://www.zigbee2mqtt.io/guide/installation/)
-
 #### Variablennamen prüfen
 
-Mit **Variablennamen prüfen** durchsuchen Sie die vorhandenen Variablen der Geräteinstanzen am selben MQTT-Gateway und Basistopic. Die Prüfung funktioniert auch bei getrennter MQTT-Verbindung. Sie liest weder Geräte aus noch legt sie Variablen an. Gruppen sind ausgenommen. Der Bericht bleibt beim erneuten Öffnen erhalten. Starten Sie nach einer Änderung der Sprachdateien eine neue Prüfung.
+Unter **Erweiterte Administration → Variablen-Wartung → Variablennamen prüfen** durchsuchen Sie die vorhandenen Variablen der Geräteinstanzen am selben MQTT-Gateway und Basistopic. Die Prüfung funktioniert auch bei getrennter MQTT-Verbindung. Sie liest weder Geräte aus noch legt sie Variablen an. Gruppen sind ausgenommen. Der Bericht bleibt beim erneuten Öffnen erhalten. Starten Sie nach einer Änderung der Sprachdateien eine neue Prüfung.
 
 | Liste | Bedeutung |
 | --- | --- |
@@ -285,6 +279,12 @@ Mit **Variablennamen prüfen** durchsuchen Sie die vorhandenen Variablen der Ger
 Unter jeder gefüllten Vorschlagsliste öffnet **Alle übernehmen** die Vorschau für genau diese Liste. Sie umfasst auch Zeilen, die der Schnellfilter ausblendet. Häkchen in der anderen Liste haben darauf keinen Einfluss. Für eine eigene Auswahl markieren Sie die gewünschten Zeilen in einer oder beiden Listen und klicken auf **Auswahl prüfen**. Keine Zeile ist vorausgewählt.
 
 Prüfen Sie vor der Bestätigung, ob Skripte oder externe Anwendungen Namen verwenden. Selbst gewählte Namen können mit Standardnamen übereinstimmen. Erst **Aufgeführte Variablen umbenennen** übernimmt die Namen der Vorschau. Die Bridge prüft jede Zuordnung erneut, überspringt zwischenzeitlich geänderte oder belegte Namen und aktualisiert den Bericht. ID, Ident, Werte, Darstellung, Archivierung und Aktionen bleiben erhalten. Die Zahlen im Bericht zählen Variablen, auch wenn mehrere denselben Übersetzungsschlüssel verwenden.
+
+### 5.6 Zigbee2MQTT-Wartung
+
+Der unter **Erweiterte Administration** einsortierte Bereich **Zigbee2MQTT-Wartung** stellt Werkzeuge für administrative Aufgaben bereit. Backups werden als ZIP-Datei auf dem Symcon-Server gespeichert. Zusätzlich können Zigbee-3.0-Install-Codes gesendet, Touchlink-Scan, Identify sowie Factory-Reset ausgeführt und dokumentierte Zigbee2MQTT-Expertenaktionen an `bridge/request/action` gesendet werden.
+
+Status, Version, Diagnose, Neustart und Datensicherung stehen über die vorhandene MQTT-Verbindung zur Verfügung. Unter **Auf neue Stable-Version prüfen** vergleicht Symcon die zuletzt gemeldete Version mit dem aktuellen Stable-Release von Zigbee2MQTT. Updates, Kanalwechsel und Wiederherstellungen erfolgen in der jeweiligen Installationsumgebung. [Zigbee2MQTT-Installations- und Updateanleitungen](https://www.zigbee2mqtt.io/guide/installation/)
 
 #### Instanzen aktualisieren
 

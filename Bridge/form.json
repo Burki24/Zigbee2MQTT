@@ -1265,36 +1265,6 @@
                             "caption": "Open selected variable",
                             "objectID": 0,
                             "visible": false
-                        }
-                    ]
-                },
-                {
-                    "type": "ExpansionPanel",
-                    "name": "BridgeMaintenance",
-                    "caption": "Zigbee2MQTT maintenance",
-                    "expanded": false,
-                    "items": [
-                        {
-                            "type": "Label",
-                            "caption": "Create a Zigbee2MQTT data folder backup. The backup can take up to five minutes for large Zigbee2MQTT data folders and is saved on the Symcon server."
-                        },
-                        {
-                            "type": "Button",
-                            "caption": "Create backup file",
-                            "onClick": "IPS_RequestAction($id, 'CreateBackupFile', true);"
-                        },
-                        {
-                            "type": "Button",
-                            "name": "CheckZigbee2MQTTStableRelease",
-                            "caption": "Check for a newer stable release",
-                            "link": false,
-                            "onClick": "echo Z2M_UICheckZigbee2MQTTStableRelease($id);"
-                        },
-                        {
-                            "type": "Button",
-                            "caption": "Open Zigbee2MQTT installation and update guide",
-                            "link": true,
-                            "onClick": "echo 'https://www.zigbee2mqtt.io/guide/installation/';"
                         },
                         {
                             "type": "Button",
@@ -1509,6 +1479,36 @@
                             "visible": false,
                             "download": "locale_z2m_missing.json",
                             "onClick": "echo Z2M_UIExportVariableNameTranslations($id);"
+                        }
+                    ]
+                },
+                {
+                    "type": "ExpansionPanel",
+                    "name": "BridgeMaintenance",
+                    "caption": "Zigbee2MQTT maintenance",
+                    "expanded": false,
+                    "items": [
+                        {
+                            "type": "Label",
+                            "caption": "Create a Zigbee2MQTT data folder backup. The backup can take up to five minutes for large Zigbee2MQTT data folders and is saved on the Symcon server."
+                        },
+                        {
+                            "type": "Button",
+                            "caption": "Create backup file",
+                            "onClick": "IPS_RequestAction($id, 'CreateBackupFile', true);"
+                        },
+                        {
+                            "type": "Button",
+                            "name": "CheckZigbee2MQTTStableRelease",
+                            "caption": "Check for a newer stable release",
+                            "link": false,
+                            "onClick": "echo Z2M_UICheckZigbee2MQTTStableRelease($id);"
+                        },
+                        {
+                            "type": "Button",
+                            "caption": "Open Zigbee2MQTT installation and update guide",
+                            "link": true,
+                            "onClick": "echo 'https://www.zigbee2mqtt.io/guide/installation/';"
                         },
                         {
                             "type": "Button",

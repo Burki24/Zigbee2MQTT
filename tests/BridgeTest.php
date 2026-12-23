@@ -1175,6 +1175,26 @@ class BridgeTest extends TestCase
         $this->assertSame('', $bridge->UIExportVariableNameTranslations());
     }
 
+    public function testVariableNameScanIsGroupedUnderVariableMaintenance(): void
+    {
+        [$bridge] = $this->createVariableNameScanFixture();
+        $form = json_decode($bridge->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
+        $variables = $this->findFormField($form, 'VariableMaintenance');
+        $maintenance = $this->findFormField($form, 'BridgeMaintenance');
+        foreach ([
+            'ScanVariableNames', 'VariableNameStatus', 'VariableNameApplyHint',
+            'VariableNameExact', 'ReviewAllExactNames', 'VariableNameLegacy', 'ReviewAllLegacyNames',
+            'ReviewVariableNames', 'VariableNameMissing', 'ExportVariableNameTranslations'
+        ] as $field) {
+            $this->assertNotNull($this->findFormField($variables, $field), $field);
+            $this->assertNull($this->findFormField($maintenance, $field), $field);
+        }
+        foreach (['UpdateDeviceInstances', 'InstanceRefreshNames', 'InstanceRefreshTranslations', 'ExportInstanceTranslations'] as $field) {
+            $this->assertNotNull($this->findFormField($maintenance, $field), $field);
+            $this->assertNull($this->findFormField($variables, $field), $field);
+        }
+    }
+
     public function testVariableNameScanOffersApplyAllOnlyForItsOwnNonEmptyList(): void
     {
         [$bridge, $device] = $this->createVariableNameScanFixture();
@@ -1185,7 +1205,7 @@ class BridgeTest extends TestCase
             IPS_SetName($legacy, $hasLegacy ? 'Color_mode' : 'Farbmodus');
             $bridge->RequestAction('ScanVariableNames', true);
             $form = json_decode($bridge->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
-            $items = $this->findFormField($form, 'BridgeMaintenance')['items'];
+            $items = $this->findFormField($form, 'VariableMaintenance')['items'];
             $names = array_column($items, 'name');
             foreach (['Exact' => $hasExact, 'Legacy' => $hasLegacy] as $kind => $visible) {
                 $list = 'VariableName' . $kind;

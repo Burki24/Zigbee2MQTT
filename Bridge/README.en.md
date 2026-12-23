@@ -169,15 +169,9 @@ The Bridge checks OTA support using the stored device list once per scan. The li
 
 The Bridge never deletes another instance's variables. Deletion is local, requires confirmation for one clear candidate, and repeats ownership/reference/archive checks immediately before deletion. Archived or referenced variables are protected. Stable metadata of OTA-capable devices (installed/latest version and status) is protected; progress and remaining time are transient and are considered only while present in current payloads. Historical update fields do not imply that a non-OTA device is OTA-capable.
 
-### Backup
-
-**Advanced administration → Zigbee2MQTT maintenance → Create backup file** requests a ZIP backup of Zigbee2MQTT's data and stores it in `IPSZigbee2MQTT/backups` in the private Symcon data directory. Applying the bridge configuration moves existing module backups from `user/IPSZigbee2MQTT/backups`. The bridge keeps both files if their names collide and leaves a source file in place if the move fails. The popup shows the absolute destination path. Large backups may take up to five minutes. Temporary file-based processing avoids returning a large Base64 value through Symcon's output buffer. Create a separate full Symcon backup before a module migration.
-
-Status, version, diagnostics, restart and data backup use the existing MQTT connection. **Check for a newer stable release** compares the last reported version with the latest stable Zigbee2MQTT release. Perform updates, channel switches and restores in the installation environment. [Zigbee2MQTT installation and update guides](https://www.zigbee2mqtt.io/guide/installation/)
-
 #### Check variable names
 
-Choose **Check variable names** to scan existing variables on device instances using the same MQTT gateway and base topic. The check works while MQTT is offline. It does not query devices or create variables. Groups are excluded. The report remains available when you reopen the form. Run the check again after a translation catalog update.
+Choose **Advanced administration → Variable maintenance → Check variable names** to scan existing variables on device instances using the same MQTT gateway and base topic. The check works while MQTT is offline. It does not query devices or create variables. Groups are excluded. The report remains available when you reopen the form. Run the check again after a translation catalog update.
 
 | List | Meaning |
 | --- | --- |
@@ -188,6 +182,12 @@ Choose **Check variable names** to scan existing variables on device instances u
 Each nonempty suggestion list has its own **Apply all** button. It previews every row in that list, including rows hidden by the filter. Selections in the other list have no effect. To review a custom selection, check rows in either or both lists and choose **Review selection**. No rows are selected by default.
 
 Before confirming, check scripts and external tools that use names. Custom names may coincide with default names. **Rename listed variables** applies the names in the preview. The bridge checks each assignment again, skips changed or conflicting names and refreshes the report. IDs, idents, values, presentations, logging and actions stay unchanged. Counts refer to variables, even when several share a translation key.
+
+### Backup
+
+**Advanced administration → Zigbee2MQTT maintenance → Create backup file** requests a ZIP backup of Zigbee2MQTT's data and stores it in `IPSZigbee2MQTT/backups` in the private Symcon data directory. Applying the bridge configuration moves existing module backups from `user/IPSZigbee2MQTT/backups`. The bridge keeps both files if their names collide and leaves a source file in place if the move fails. The popup shows the absolute destination path. Large backups may take up to five minutes. Temporary file-based processing avoids returning a large Base64 value through Symcon's output buffer. Create a separate full Symcon backup before a module migration.
+
+Status, version, diagnostics, restart and data backup use the existing MQTT connection. **Check for a newer stable release** compares the last reported version with the latest stable Zigbee2MQTT release. Perform updates, channel switches and restores in the installation environment. [Zigbee2MQTT installation and update guides](https://www.zigbee2mqtt.io/guide/installation/)
 
 #### Update instances
 

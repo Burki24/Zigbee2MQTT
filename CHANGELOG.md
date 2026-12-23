@@ -75,6 +75,8 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## Neu
 
+- **Bridge.** Unter **Erweiterte Administration → Variablen-Wartung** können Sie jetzt Variablennamen prüfen, vorgeschlagene Übersetzungen übernehmen und fehlende Schlüssel als JSON herunterladen.
+
 - **Bridge.** Unter **Variablennamen prüfen** hat jede Vorschlagsliste einen eigenen Button **Alle übernehmen**. Die Vorschau enthält auch ausgefilterte Zeilen. Erst nach Bestätigung ändern sich die Namen.
 
 - **Geräte.** Der deutsche Sprachkatalog erkennt 18 weitere Bezeichnungen für Batteriespannung, Countdown L4 und L5, Ein-Tasten-Modus, manuelle Kalibrierung und Radarziele. Bestehende Namen bleiben bis zur Bestätigung in der Bridge erhalten.
