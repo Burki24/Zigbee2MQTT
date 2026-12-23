@@ -14,7 +14,8 @@ All module directories and `actions/` include German and English READMEs coverin
 ## Entwicklung und Nachweise / Development and evidence
 
 - [Prüfnachweis / Verification](VERIFICATION.md) – Geräteereignisse, Lichtgruppen, Szenen, Gerätekompatibilität, MQTT-Befehle, dynamische MQTT-Listen, FP400-Praxistests, Erkennen-Migration, Dokumentationsprüfung, Abgleich mit Beta 5.43 und Grenzen der Prüfungen.
-- [Arbeitsplan / Work plan](WORK_PLAN.md) – Gesamtprüfung 18.7, Praxisstand von Paket 19 und Ergebnisse der Pakete 10 bis 17.
+- [Arbeitsplan / Work plan](WORK_PLAN.md) – Prioritäten aus den Änderungsberichten, Versionsabnahme 18.10 und Ergebnisse der Pakete 10 bis 19.
+- [Praxisabschluss 18.8b und 18.9 / Live verification](VERIFICATION.md#praxisabschluss-188b-und-189) – Listenempfang, Ereignisreihenfolge und Spannungsumstellung auf Build 2826.
 - [Geräteaktualisierungen 18.6 / Device updates](VERIFICATION.md#186--geräteaktualisierungen-und-automationen) – gekoppelte Befehle, Typwechsel, Schreibrechte und Bestandsprüfung.
 - [Entwicklungsvergleich 18.5 / Development comparison](VERIFICATION.md#185--ergebnis-des-entwicklungsvergleichs) – Converter 26.145.0, Auswirkungen auf bestehende Automationen und Grenzen der lokalen Prüfung.
 - [Bereichsmasken / FP400 area masks](VERIFICATION.md#arbeitspaket-19--bereichsmasken-des-fp400) – Direktabfrage, Sicherungsformate und [Praxisprüfung beider Übersichten](VERIFICATION.md#praxisprüfung-der-beiden-übersichten) mit automatischer Beschriftung.
