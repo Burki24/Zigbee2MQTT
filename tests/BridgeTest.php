@@ -1097,9 +1097,15 @@ class BridgeTest extends TestCase
         [$bridge, $device] = $this->createVariableNameScanFixture();
         $labels = [
             'battery_voltage'                      => ['Battery Voltage', 'Batteriespannung'],
+            'double_click'                         => ['Double Click', 'Doppelklick'],
+            'external_temperature_problem'         => ['External Temperature Problem', 'Fehler bei der externen Temperaturmessung'],
+            'local_temperature_internal'           => ['Local Temperature Internal', 'Lokale Temperatur (intern)'],
+            'long_press'                           => ['Long Press', 'Langer Tastendruck'],
             'manual_calibration_compensation'      => ['Manual Calibration Compensation', 'Manuelle Kalibrierung: Zeitausgleich aktiv'],
             'manual_calibration_compensation_time' => ['Manual Calibration Compensation Time', 'Manuelle Kalibrierung: Ausgleichszeit'],
-            'single_switch_mode'                   => ['Single Switch Mode', 'Ein-Tasten-Modus']
+            'single_switch_mode'                   => ['Single Switch Mode', 'Ein-Tasten-Modus'],
+            'switch_off'                           => ['Switch Off', 'Ausschalten'],
+            'switch_on'                            => ['Switch On', 'Einschalten']
         ];
         foreach (['l4', 'l5'] as $channel) {
             $name = 'Countdown ' . strtoupper($channel);
@@ -1125,7 +1131,7 @@ class BridgeTest extends TestCase
         $this->assertSame([], json_decode($bridge->updatedFields['VariableNameMissing']['values'], true));
         $this->assertSame('', $bridge->UIExportVariableNameTranslations());
         $rows = json_decode($bridge->updatedFields['VariableNameExact']['values'], true);
-        $this->assertCount(16, $rows);
+        $this->assertCount(22, $rows);
         $this->assertEquals($expected, array_column($rows, 'target', 'ident'));
         foreach ($original as $id => $name) {
             $this->assertSame($name, IPS_GetName($id));
