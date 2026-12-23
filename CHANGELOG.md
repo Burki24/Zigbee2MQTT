@@ -110,6 +110,8 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## Fixes
 
+- Die Bridge ignoriert ungültige Werte für dauerhaftes `permit_join` sowie leere oder falsch typisierte `last_seen`-Angaben. Sie warnt pro MQTT-Netz nur bei neu aktiviertem `permit_join` oder einer Änderung auf ein anderes Format als `epoch`. Die Meldung zu `last_seen` nennt das MQTT-Topic und den gemeldeten Wert.
+
 - **Geräteaktualisierung.** Bei einem Typkonflikt bleibt die vorhandene Variable mit ihrer ID und ihren Einstellungen erhalten. Das Modul warnt im Protokoll und setzt Wertübernahme und Modulaktion für diese Variable aus. Entzieht ein Expose das Schreibrecht, bleibt die bisherige Standardaktion auch nach einem Sammelabruf gesperrt. Eigene Aktionen bleiben erhalten.
 
 - **Endpunkt-Cache.** Beim erneuten Lesen eines unveränderten Cache-Eintrags bleiben bestätigte Cluster, Bindings und Reportings erhalten. Eine gespeicherte Geräteliste kann nach einer Live-Meldung mit Interviewdaten auf derselben Verbindung keine entfernten Endpunkte mehr freigeben.

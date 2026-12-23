@@ -37,6 +37,7 @@ require_once __DIR__ . '/Helper/BridgeWatchdogHelper.php';
  * @property float  $actualExtensionVersion Erwartete Version der zur installierten zigbee-herdsman-Version passenden Symcon-Extension.
  * @property float  $installedZhVersion      Von Zigbee2MQTT gemeldete Version von zigbee-herdsman.
  * @property string $ExtensionFilename       Dateiname der in Zigbee2MQTT gefundenen Symcon-Extension.
+ * @property array  $ConfigSource            MQTT-Gateway und Info-Topic der gepufferten Konfiguration.
  * @property string $ConfigLastSeen          Aktuelle Zigbee2MQTT-Einstellung für `advanced.last_seen`.
  * @property bool   $ConfigPermitJoin        Aktuelle Zigbee2MQTT-Einstellung für dauerhaftes `permit_join`.
  * @property string $PermitJoinTarget        Zuletzt ausgewähltes Ziel für den Pairing-Modus.
@@ -915,13 +916,6 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
                 if (isset($Payload['version'])) {
                     $this->SetValue('version', $Payload['version']);
                 }
-                if (isset($Payload['config']['permit_join'])) {
-                    $this->ConfigPermitJoin = $Payload['config']['permit_join'];
-                    $this->TryUpdateFormField('PermitJoinOption', 'visible', $Payload['config']['permit_join']);
-                    if ($Payload['config']['permit_join']) {
-                        $this->LogMessage($this->Translate("Danger! In the Zigbee2MQTT configuration permit_join is activated.\r\nThis leads to a possible security risk!"), KL_ERROR);
-                    }
-                }
                 if (isset($Payload['zigbee_herdsman_converters']['version'])) {
                     $this->SetValue('zigbee_herdsman_converters', $Payload['zigbee_herdsman_converters']['version']);
                 }
@@ -929,18 +923,8 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
                     $this->installedZhVersion = $Payload['zigbee_herdsman']['version'];
                     $this->SetValue('zigbee_herdsman', $Payload['zigbee_herdsman']['version']);
                 }
-                if (isset($Payload['config']['advanced']['last_seen'])) {
-                    $this->ConfigLastSeen = $Payload['config']['advanced']['last_seen'];
-                    if ($Payload['config']['advanced']['last_seen'] == 'epoch') {
-                        $this->TryUpdateFormField('SetLastSeen', 'caption', $this->Translate('last_seen setting is correct'));
-                        $this->TryUpdateFormField('SetLastSeen', 'enabled', false);
-                    } else {
-                        $this->TryUpdateFormField('SetLastSeen', 'caption', $this->Translate('Set last_seen setting to epoch'));
-                        $this->TryUpdateFormField('SetLastSeen', 'enabled', true);
-                        $this->LogMessage($this->Translate('Wrong last_seen setting in Zigbee2MQTT. Please set last_seen to epoch.'), KL_ERROR);
-                    }
-                }
                 if (isset($Payload['config']) && \is_array($Payload['config'])) {
+                    $this->UpdateBridgeConfigWarnings($Payload['config'], $ReceiveTopic);
                     $networkLists = $this->TraceHelperCall(
                         'BridgeNetworkSecurityHelper',
                         'NormalizeNetworkSecurityDeviceList',
@@ -993,6 +977,50 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         return '';
     }
 
+    /** Vergleicht nur gültige Konfigurationswerte aus demselben MQTT-Netz. */
+    private function UpdateBridgeConfigWarnings(array $config, string $topic): void
+    {
+        $permitJoin = $config['permit_join'] ?? null;
+        $lastSeen = $config['advanced']['last_seen'] ?? null;
+        $lastSeen = \is_string($lastSeen) ? trim($lastSeen) : '';
+        if (!\is_bool($permitJoin) && $lastSeen === '') {
+            return;
+        }
+
+        $source = [$this->GetBridgeMqttGatewayID(), $topic];
+        if ($this->ConfigSource !== $source) {
+            $this->ConfigSource = $source;
+            $this->ConfigPermitJoin = false;
+            $this->ConfigLastSeen = 'epoch';
+        }
+
+        if (\is_bool($permitJoin)) {
+            $wasEnabled = $this->ConfigPermitJoin === true;
+            $this->ConfigPermitJoin = $permitJoin;
+            $this->TryUpdateFormField('PermitJoinOption', 'visible', $permitJoin);
+            if ($permitJoin && !$wasEnabled) {
+                $this->LogMessage($this->Translate("Danger! In the Zigbee2MQTT configuration permit_join is activated.\r\nThis leads to a possible security risk!"), KL_ERROR);
+            }
+        }
+
+        if ($lastSeen === '') {
+            return;
+        }
+        $previousLastSeen = $this->ConfigLastSeen;
+        $this->ConfigLastSeen = $lastSeen;
+        $correct = $lastSeen === 'epoch';
+        $this->TryUpdateFormField('SetLastSeen', 'caption', $this->Translate($correct ? 'last_seen setting is correct' : 'Set last_seen setting to epoch'));
+        $this->TryUpdateFormField('SetLastSeen', 'enabled', !$correct);
+        if (!$correct && $previousLastSeen !== $lastSeen) {
+            $context = $this->FormatDiagnosticValue($topic) . ', last_seen=' . $this->FormatDiagnosticValue($lastSeen);
+            $this->LogMessage(
+                $this->Translate('Wrong last_seen setting in Zigbee2MQTT. Please set last_seen to epoch.')
+                . ' [' . preg_replace('/[[:cntrl:]]/', ' ', $context) . ']',
+                KL_ERROR
+            );
+        }
+    }
+
     /**
      * Baut das Bridge-Formular nach Aktivierung des Reload-Schutzes auf.
      */
@@ -1008,11 +1036,11 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $this->SetBridgeFormField($Form, 'BridgeVersions', 'caption', $this->BuildBridgeVersionSummary());
         $this->SetBridgeFormField($Form, 'BridgeConnectionStatus', 'caption', $this->BuildBridgeConnectionStatus());
         $this->SetBridgeFormField($Form, 'BridgeMqttProtocols', 'caption', $this->BuildBridgeMqttProtocolsCaption());
-        if ($this->ConfigLastSeen == 'epoch') {
+        if ($this->ConfigLastSeen === 'epoch') {
             $this->SetBridgeFormField($Form, 'SetLastSeen', 'enabled', false);
             $this->SetBridgeFormField($Form, 'SetLastSeen', 'caption', $this->Translate('last_seen setting is correct'));
         }
-        if ($this->ConfigPermitJoin) {
+        if ($this->ConfigPermitJoin === true) {
             $this->SetBridgeFormField($Form, 'PermitJoinOption', 'visible', true);
         }
         return json_encode($this->TraceHelperCall(

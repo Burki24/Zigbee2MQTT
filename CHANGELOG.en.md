@@ -109,6 +109,8 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## Fixes
 
+- The bridge ignores invalid values for permanent `permit_join` and empty or non-string `last_seen` values. For each MQTT network, it warns only when permanent joining becomes enabled or `last_seen` changes to a format other than `epoch`. The `last_seen` warning includes the MQTT topic and reported value.
+
 - **Device updates.** A type conflict preserves the existing variable ID and settings. The module logs a warning and suspends value updates and module actions for that variable. When an expose loses write access, a bulk refresh also disables the previous default action. Custom actions remain intact.
 
 - **Endpoint cache.** Refreshing the cache preserves confirmed cluster, binding and reporting data when the cached entry has not changed. Replaying a retained device list after a live interview report on the same connection no longer restores removed endpoints.

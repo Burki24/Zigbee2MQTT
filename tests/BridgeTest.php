@@ -425,6 +425,126 @@ class BridgeTest extends TestCase
         $this->assertSame($summary, $this->findFormField(json_decode($bridge->GetConfigurationForm(), true), 'BridgeVersions')['caption']);
     }
 
+    public function testBridgeInfoConfigIgnoresInvalidValuesAndUnrelatedTopics(): void
+    {
+        $bridge = $this->createBridgeTestDouble(true);
+        $bridge->setBaseTopicForTest('test.z2m');
+        foreach (['testXz2m/bridge/info', 'test.z2m/bridge/info/extra', 'test.z2m/bridge/info/'] as $topic) {
+            $bridge->ReceiveData(json_encode([
+                'Topic'   => $topic,
+                'Payload' => json_encode(['config' => ['permit_join' => true, 'advanced' => ['last_seen' => 'disable']]])
+            ]));
+        }
+        foreach ([null, 'false', 'true', 0, 1, [], ['invalid']] as $value) {
+            $bridge->reportInfo(['config' => ['permit_join' => $value]]);
+        }
+        foreach ([null, false, true, 0, [], ['invalid'], '', " \t\n"] as $value) {
+            $bridge->reportInfo(['config' => ['advanced' => ['last_seen' => $value]]]);
+        }
+        $this->assertSame([], $bridge->logMessages);
+        $this->assertArrayNotHasKey('PermitJoinOption', $bridge->updatedFields);
+        $this->assertArrayNotHasKey('SetLastSeen', $bridge->updatedFields);
+        $this->assertFalse($bridge->ConfigPermitJoin);
+        $this->assertSame('epoch', $bridge->ConfigLastSeen);
+    }
+
+    public function testBridgeInfoConfigWarnsOncePerPermanentJoinActivation(): void
+    {
+        $bridge = $this->createBridgeTestDouble(true);
+        $bridge->setBaseTopicForTest('test.z2m');
+        $bridge->reportInfo(['permit_join' => true, 'config' => ['permit_join' => false]]);
+        $this->assertTrue($bridge->readPairingValue('permit_join'));
+        $this->assertFalse($bridge->updatedFields['PermitJoinOption']['visible']);
+        $this->assertSame([], $bridge->logMessages);
+
+        $enabled = ['config' => ['permit_join' => true]];
+        $bridge->reportInfo($enabled, true);
+        $bridge->reportInfo(['permit_join' => false, 'config' => ['permit_join' => 0]]);
+        $this->assertFalse($bridge->readPairingValue('permit_join'));
+        $this->assertTrue($bridge->updatedFields['PermitJoinOption']['visible']);
+        $bridge->reportInfo($enabled);
+        $this->assertCount(1, $bridge->logMessages);
+        $this->assertSame(KL_ERROR, $bridge->logMessages[0]['type']);
+        $this->assertStringContainsString('permit_join', $bridge->logMessages[0]['message']);
+
+        $bridge->reportInfo(['config' => ['permit_join' => false]]);
+        $this->assertFalse($bridge->updatedFields['PermitJoinOption']['visible']);
+        $bridge->reportInfo($enabled);
+        $this->assertCount(2, $bridge->logMessages);
+    }
+
+    public function testBridgeInfoConfigWarnsOnlyOnChangedNonEpochValues(): void
+    {
+        $bridge = $this->createBridgeTestDouble(true);
+        $bridge->setBaseTopicForTest('/test.z2m/sub/');
+        $report = static fn (string $value) => $bridge->reportInfo(['config' => ['advanced' => ['last_seen' => $value]]]);
+
+        $report(" epoch\t");
+        $this->assertSame([], $bridge->logMessages);
+        $this->assertFalse($bridge->updatedFields['SetLastSeen']['enabled']);
+        $this->assertSame('last_seen setting is correct', $bridge->updatedFields['SetLastSeen']['caption']);
+
+        $bridge->failFormUpdates = true;
+        $report(' disable ');
+        $bridge->failFormUpdates = false;
+        $report('');
+        $bridge->reportInfo(['config' => []]);
+        $report('disable');
+        $this->assertTrue($bridge->updatedFields['SetLastSeen']['enabled']);
+        $this->assertSame('Set last_seen setting to epoch', $bridge->updatedFields['SetLastSeen']['caption']);
+        $this->assertCount(1, $bridge->logMessages);
+        $this->assertSame(KL_ERROR, $bridge->logMessages[0]['type']);
+        $this->assertStringContainsString('test.z2m/sub/bridge/info', $bridge->logMessages[0]['message']);
+        $this->assertStringContainsString('last_seen=disable', $bridge->logMessages[0]['message']);
+
+        $report('ISO_8601');
+        $this->assertCount(2, $bridge->logMessages);
+        $this->assertStringContainsString('last_seen=ISO_8601', $bridge->logMessages[1]['message']);
+        $report('epoch');
+        $this->assertFalse($bridge->updatedFields['SetLastSeen']['enabled']);
+        $this->assertCount(2, $bridge->logMessages);
+        $report('ISO_8601');
+        $this->assertCount(3, $bridge->logMessages);
+    }
+
+    public function testBridgeInfoConfigWarningsAreSpecificToTheMqttNetwork(): void
+    {
+        $id = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
+        IPS_ConnectInstance($id, IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID));
+        $bridge = $this->createBridgeTestDouble(true, $id);
+        $config = ['config' => ['permit_join' => true, 'advanced' => ['last_seen' => 'disable']]];
+        $bridge->setBaseTopicForTest('first');
+        $bridge->ApplyChanges();
+        $bridge->reportInfo($config);
+        $bridge->ApplyChanges();
+        $bridge->reportInfo($config, true);
+        $this->assertCount(2, $bridge->logMessages);
+
+        $bridge->setBaseTopicForTest('second');
+        $bridge->ApplyChanges();
+        $bridge->reportInfo($config);
+        $this->assertCount(4, $bridge->logMessages);
+        $this->assertStringContainsString('second/bridge/info', $bridge->logMessages[3]['message']);
+
+        IPS_DisconnectInstance($id);
+        IPS_ConnectInstance($id, IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID));
+        $bridge->MessageSink(time(), $id, FM_CONNECT, []);
+        $bridge->reportInfo($config);
+        $this->assertCount(6, $bridge->logMessages);
+    }
+
+    public function testBridgeInfoConfigLimitsUntrustedLogDetails(): void
+    {
+        $bridge = $this->createBridgeTestDouble(true);
+        $bridge->setBaseTopicForTest('test.z2m');
+        $bridge->reportInfo(['config' => ['advanced' => ['last_seen' => "bad\r\nvalue" . str_repeat('x', 500)]]]);
+        $this->assertCount(1, $bridge->logMessages);
+        $message = $bridge->logMessages[0]['message'];
+        $this->assertStringContainsString('last_seen=bad', $message);
+        $this->assertDoesNotMatchRegularExpression('/[\r\n]/', $message);
+        $this->assertStringNotContainsString(str_repeat('x', 250), $message);
+    }
+
     public function testRepeatedBridgeInfoOnlyUpdatesChangedVersionCaption(): void
     {
         $bridge = $this->createBridgeTestDouble(true);
@@ -3215,6 +3335,7 @@ class BridgeTest extends TestCase
             public array $updatedFields = [];
             public array $formFieldCalls = [];
             public array $debugMessages = [];
+            public array $logMessages = [];
             public bool $failFormUpdates = false;
             private string $testBaseTopic = '';
             private array $testValues = [];
@@ -3288,6 +3409,21 @@ class BridgeTest extends TestCase
                 $this->testValues['zigbee_herdsman'] = $herdsman;
                 $this->testValues['version'] = $version;
                 $this->testValues['state'] = $online;
+            }
+
+            public function reportInfo(array $payload, bool $retained = false): void
+            {
+                $this->ReceiveData(json_encode([
+                    'Topic'   => $this->MQTTBaseTopic() . '/bridge/info',
+                    'Payload' => json_encode($payload),
+                    'Retain'  => $retained
+                ]));
+            }
+
+            protected function LogMessage(string $Message, int $Type): bool
+            {
+                $this->logMessages[] = ['message' => $Message, 'type' => $Type];
+                return true;
             }
 
             public function readPairingValue(string $ident): mixed
