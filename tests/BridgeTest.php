@@ -972,6 +972,46 @@ class BridgeTest extends TestCase
         $this->assertContains('New Radar Mode', array_column($translations, 'key'));
     }
 
+    public function testVariableNameScanRecognizesTranslatedDeviceFieldsAndNeutralCountdowns(): void
+    {
+        [$bridge, $device] = $this->createVariableNameScanFixture();
+        $labels = [
+            'battery_voltage'                      => ['Battery Voltage', 'Batteriespannung'],
+            'manual_calibration_compensation'      => ['Manual Calibration Compensation', 'Manuelle Kalibrierung: Zeitausgleich aktiv'],
+            'manual_calibration_compensation_time' => ['Manual Calibration Compensation Time', 'Manuelle Kalibrierung: Ausgleichszeit'],
+            'single_switch_mode'                   => ['Single Switch Mode', 'Ein-Tasten-Modus']
+        ];
+        foreach (['l4', 'l5'] as $channel) {
+            $name = 'Countdown ' . strtoupper($channel);
+            $labels['countdown_' . $channel] = [$name, $name];
+        }
+        foreach ([0, 1, 2] as $index) {
+            foreach (['Id' => 'ID', 'X' => 'X-Koordinate', 'Y' => 'Y-Koordinate', 'Zone' => 'Zone'] as $key => $field) {
+                $labels['targets__' . $index . '__' . strtolower($key)] = [
+                    'Targets ' . $index . ' ' . $key, 'Zieleintrag ' . ($index + 1) . ': ' . $field
+                ];
+            }
+        }
+        $original = [];
+        $expected = [];
+        foreach ($labels as $ident => [$source, $target]) {
+            $id = $this->createCustomProfileTestVariable($device, $ident, $source);
+            $original[$id] = $source;
+            if ($source !== $target) {
+                $expected[$ident] = $target;
+            }
+        }
+        $bridge->RequestAction('ScanVariableNames', true);
+        $this->assertSame([], json_decode($bridge->updatedFields['VariableNameMissing']['values'], true));
+        $this->assertSame('', $bridge->UIExportVariableNameTranslations());
+        $rows = json_decode($bridge->updatedFields['VariableNameExact']['values'], true);
+        $this->assertCount(16, $rows);
+        $this->assertEquals($expected, array_column($rows, 'target', 'ident'));
+        foreach ($original as $id => $name) {
+            $this->assertSame($name, IPS_GetName($id));
+        }
+    }
+
     public function testVariableNameScanUsesOnlyLocalDeviceChildrenAndExportsMissingKeys(): void
     {
         [$bridge, $device, $gateway] = $this->createVariableNameScanFixture();

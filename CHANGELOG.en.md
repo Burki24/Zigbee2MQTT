@@ -74,6 +74,8 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## New
 
+- **Devices.** The German catalog now recognizes 18 additional labels for battery voltage, countdowns L4 and L5, single-button mode, manual calibration and radar targets. Existing names stay unchanged until you confirm a rename in the Bridge.
+
 - **Bridge.** **Check variable names** finds exact and possible translations locally, including older and dynamically created variables. Review and confirm several names together and download missing keys as JSON.
 
 - **Bridge.** After **Update instances**, you can review and confirm translations of existing English default names individually. Custom names are preserved.

@@ -75,6 +75,8 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## Neu
 
+- **Geräte.** Der deutsche Sprachkatalog erkennt 18 weitere Bezeichnungen für Batteriespannung, Countdown L4 und L5, Ein-Tasten-Modus, manuelle Kalibrierung und Radarziele. Bestehende Namen bleiben bis zur Bestätigung in der Bridge erhalten.
+
 - **Bridge.** **Variablennamen prüfen** findet lokal verfügbare und mögliche Übersetzungen auch für ältere oder dynamisch angelegte Variablen. Sie können mehrere Namen gemeinsam prüfen und bestätigen sowie fehlende Schlüssel als JSON herunterladen.
 
 - **Bridge.** Nach **Instanzen aktualisieren** können Sie vorhandene englische Standardnamen einzeln prüfen und die Übersetzung ausdrücklich bestätigen. Eigene Bezeichnungen bleiben erhalten.
