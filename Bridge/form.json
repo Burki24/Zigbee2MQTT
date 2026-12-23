@@ -1117,368 +1117,392 @@
                     "expanded": false,
                     "items": [
                         {
-                            "type": "Label",
-                            "caption": "Find Zigbee2MQTT variables that are no longer backed by current exposes or payload data. Archived or referenced variables are protected."
-                        },
-                        {
-                            "type": "RowLayout",
+                            "type": "ExpansionPanel",
+                            "name": "StaleVariablesPanel",
+                            "caption": "Stale variables",
+                            "expanded": false,
                             "items": [
                                 {
-                                    "type": "Button",
-                                    "caption": "Scan stale variables",
-                                    "onClick": "IPS_RequestAction($id, 'ScanStaleVariables', true);"
+                                    "type": "Label",
+                                    "caption": "Find Zigbee2MQTT variables that are no longer backed by current exposes or payload data. Archived or referenced variables are protected."
+                                },
+                                {
+                                    "type": "RowLayout",
+                                    "items": [
+                                        {
+                                            "type": "Button",
+                                            "caption": "Scan stale variables",
+                                            "onClick": "IPS_RequestAction($id, 'ScanStaleVariables', true);"
+                                        },
+                                        {
+                                            "type": "Label",
+                                            "name": "StaleVariableStatus",
+                                            "caption": "No scan has been run yet."
+                                        }
+                                    ]
                                 },
                                 {
                                     "type": "Label",
-                                    "name": "StaleVariableStatus",
-                                    "caption": "No scan has been run yet."
+                                    "caption": "The bridge provides a compact overview. Review and delete candidates in the owning device or group instance."
+                                },
+                                {
+                                    "type": "List",
+                                    "name": "StaleVariableInstanceSummary",
+                                    "caption": "Instances requiring attention",
+                                    "add": false,
+                                    "delete": false,
+                                    "rowCount": 3,
+                                    "loadValuesFromConfiguration": false,
+                                    "columns": [
+                                        {
+                                            "caption": "Instance",
+                                            "name": "instance",
+                                            "width": "auto",
+                                            "quickFilter": true
+                                        },
+                                        {
+                                            "caption": "Clear candidates",
+                                            "name": "clear_count",
+                                            "width": "140px",
+                                            "align": "center"
+                                        },
+                                        {
+                                            "caption": "Review candidates",
+                                            "name": "review_count",
+                                            "width": "150px",
+                                            "align": "center"
+                                        },
+                                        {
+                                            "caption": "Scan hints",
+                                            "name": "hint_count",
+                                            "width": "120px",
+                                            "align": "center"
+                                        },
+                                        {
+                                            "caption": "Action",
+                                            "name": "action",
+                                            "width": "100px",
+                                            "align": "center",
+                                            "onClick": "IPS_RequestAction($id, 'SelectStaleVariableMaintenanceInstance', json_encode(['instance_id' => $StaleVariableInstanceSummary['instance_id']]));"
+                                        }
+                                    ],
+                                    "values": []
+                                },
+                                {
+                                    "type": "OpenObjectButton",
+                                    "name": "StaleVariableOpenInstance",
+                                    "caption": "Open selected instance",
+                                    "objectID": 0,
+                                    "visible": false
                                 }
                             ]
                         },
                         {
-                            "type": "Label",
-                            "caption": "The bridge provides a compact overview. Review and delete candidates in the owning device or group instance."
-                        },
-                        {
-                            "type": "List",
-                            "name": "StaleVariableInstanceSummary",
-                            "caption": "Instances requiring attention",
-                            "add": false,
-                            "delete": false,
-                            "rowCount": 3,
-                            "loadValuesFromConfiguration": false,
-                            "columns": [
+                            "type": "ExpansionPanel",
+                            "name": "CustomProfilesPanel",
+                            "caption": "Custom profiles and presentations",
+                            "expanded": false,
+                            "items": [
                                 {
-                                    "caption": "Instance",
-                                    "name": "instance",
-                                    "width": "auto",
-                                    "quickFilter": true
+                                    "type": "Label",
+                                    "caption": "Find variables with a custom profile or custom presentation in the device and group instances assigned to this bridge."
                                 },
                                 {
-                                    "caption": "Clear candidates",
-                                    "name": "clear_count",
-                                    "width": "140px",
-                                    "align": "center"
+                                    "type": "RowLayout",
+                                    "items": [
+                                        {
+                                            "type": "Button",
+                                            "caption": "Scan custom profiles",
+                                            "onClick": "IPS_RequestAction($id, 'ScanCustomProfiles', true);"
+                                        },
+                                        {
+                                            "type": "Label",
+                                            "name": "CustomProfileStatus",
+                                            "caption": "No custom profile scan has been run yet."
+                                        }
+                                    ]
                                 },
                                 {
-                                    "caption": "Review candidates",
-                                    "name": "review_count",
-                                    "width": "150px",
-                                    "align": "center"
+                                    "type": "List",
+                                    "name": "CustomProfileList",
+                                    "caption": "Variables with custom configuration",
+                                    "add": false,
+                                    "delete": false,
+                                    "rowCount": 3,
+                                    "loadValuesFromConfiguration": false,
+                                    "columns": [
+                                        {
+                                            "caption": "Instance",
+                                            "name": "instance",
+                                            "width": "auto",
+                                            "quickFilter": true
+                                        },
+                                        {
+                                            "caption": "Variable",
+                                            "name": "variable",
+                                            "width": "180px",
+                                            "quickFilter": true
+                                        },
+                                        {
+                                            "caption": "Ident",
+                                            "name": "ident",
+                                            "width": "160px"
+                                        },
+                                        {
+                                            "caption": "Standard profile",
+                                            "name": "standard_profile",
+                                            "width": "150px"
+                                        },
+                                        {
+                                            "caption": "Custom profile",
+                                            "name": "custom_profile",
+                                            "width": "150px"
+                                        },
+                                        {
+                                            "caption": "Custom presentation",
+                                            "name": "custom_presentation",
+                                            "width": "220px"
+                                        },
+                                        {
+                                            "caption": "Action",
+                                            "name": "action",
+                                            "width": "100px",
+                                            "align": "center",
+                                            "onClick": "IPS_RequestAction($id, 'SelectCustomProfileVariable', json_encode(['variable_id' => $CustomProfileList['variable_id']]));"
+                                        }
+                                    ],
+                                    "values": []
                                 },
                                 {
-                                    "caption": "Scan hints",
-                                    "name": "hint_count",
-                                    "width": "120px",
-                                    "align": "center"
-                                },
-                                {
-                                    "caption": "Action",
-                                    "name": "action",
-                                    "width": "100px",
-                                    "align": "center",
-                                    "onClick": "IPS_RequestAction($id, 'SelectStaleVariableMaintenanceInstance', json_encode(['instance_id' => $StaleVariableInstanceSummary['instance_id']]));"
+                                    "type": "OpenObjectButton",
+                                    "name": "CustomProfileOpenVariable",
+                                    "caption": "Open selected variable",
+                                    "objectID": 0,
+                                    "visible": false
                                 }
-                            ],
-                            "values": []
+                            ]
                         },
                         {
-                            "type": "OpenObjectButton",
-                            "name": "StaleVariableOpenInstance",
-                            "caption": "Open selected instance",
-                            "objectID": 0,
-                            "visible": false
-                        },
-                        {
-                            "type": "Label",
-                            "caption": "Find variables with a custom profile or custom presentation in the device and group instances assigned to this bridge."
-                        },
-                        {
-                            "type": "RowLayout",
+                            "type": "ExpansionPanel",
+                            "name": "VariableNamesPanel",
+                            "caption": "Variable names and translations",
+                            "expanded": false,
                             "items": [
                                 {
                                     "type": "Button",
-                                    "caption": "Scan custom profiles",
-                                    "onClick": "IPS_RequestAction($id, 'ScanCustomProfiles', true);"
+                                    "name": "ScanVariableNames",
+                                    "caption": "Check variable names",
+                                    "onClick": "IPS_RequestAction($id, 'ScanVariableNames', true);"
                                 },
                                 {
                                     "type": "Label",
-                                    "name": "CustomProfileStatus",
-                                    "caption": "No custom profile scan has been run yet."
-                                }
-                            ]
-                        },
-                        {
-                            "type": "List",
-                            "name": "CustomProfileList",
-                            "caption": "Variables with custom configuration",
-                            "add": false,
-                            "delete": false,
-                            "rowCount": 3,
-                            "loadValuesFromConfiguration": false,
-                            "columns": [
-                                {
-                                    "caption": "Instance",
-                                    "name": "instance",
-                                    "width": "auto",
-                                    "quickFilter": true
+                                    "name": "VariableNameStatus",
+                                    "caption": "Check existing device variable names locally without MQTT requests."
                                 },
                                 {
-                                    "caption": "Variable",
-                                    "name": "variable",
-                                    "width": "180px",
-                                    "quickFilter": true
-                                },
-                                {
-                                    "caption": "Ident",
-                                    "name": "ident",
-                                    "width": "160px"
-                                },
-                                {
-                                    "caption": "Standard profile",
-                                    "name": "standard_profile",
-                                    "width": "150px"
-                                },
-                                {
-                                    "caption": "Custom profile",
-                                    "name": "custom_profile",
-                                    "width": "150px"
-                                },
-                                {
-                                    "caption": "Custom presentation",
-                                    "name": "custom_presentation",
-                                    "width": "220px"
-                                },
-                                {
-                                    "caption": "Action",
-                                    "name": "action",
-                                    "width": "100px",
-                                    "align": "center",
-                                    "onClick": "IPS_RequestAction($id, 'SelectCustomProfileVariable', json_encode(['variable_id' => $CustomProfileList['variable_id']]));"
-                                }
-                            ],
-                            "values": []
-                        },
-                        {
-                            "type": "OpenObjectButton",
-                            "name": "CustomProfileOpenVariable",
-                            "caption": "Open selected variable",
-                            "objectID": 0,
-                            "visible": false
-                        },
-                        {
-                            "type": "Button",
-                            "name": "ScanVariableNames",
-                            "caption": "Check variable names",
-                            "onClick": "IPS_RequestAction($id, 'ScanVariableNames', true);"
-                        },
-                        {
-                            "type": "Label",
-                            "name": "VariableNameStatus",
-                            "caption": "Check existing device variable names locally without MQTT requests."
-                        },
-                        {
-                            "type": "Label",
-                            "name": "VariableNameApplyHint",
-                            "visible": false,
-                            "caption": "Apply all previews the entire list above the button, including rows hidden by the filter."
-                        },
-                        {
-                            "type": "List",
-                            "name": "VariableNameExact",
-                            "caption": "Available translations",
-                            "visible": false,
-                            "add": false,
-                            "delete": false,
-                            "rowCount": 7,
-                            "loadValuesFromConfiguration": false,
-                            "columns": [
-                                {
-                                    "caption": "Select",
-                                    "name": "selected",
-                                    "width": "88px",
-                                    "save": false,
-                                    "edit": {
-                                        "type": "CheckBox"
-                                    }
-                                },
-                                {
-                                    "caption": "Internal ID",
-                                    "name": "token",
+                                    "type": "Label",
+                                    "name": "VariableNameApplyHint",
                                     "visible": false,
-                                    "width": "1px",
-                                    "save": false
+                                    "caption": "Apply all previews the entire list above the button, including rows hidden by the filter."
                                 },
                                 {
-                                    "caption": "Instance",
-                                    "name": "device",
-                                    "width": "auto",
-                                    "quickFilter": true
-                                },
-                                {
-                                    "caption": "Variable ID",
-                                    "name": "variableID",
-                                    "width": "112px",
-                                    "quickFilter": true
-                                },
-                                {
-                                    "caption": "Ident",
-                                    "name": "ident",
-                                    "width": "190px",
-                                    "quickFilter": true
-                                },
-                                {
-                                    "caption": "Current name",
-                                    "name": "source",
-                                    "width": "195px",
-                                    "quickFilter": true
-                                },
-                                {
-                                    "caption": "Suggested name",
-                                    "name": "target",
-                                    "width": "230px",
-                                    "quickFilter": true
-                                }
-                            ],
-                            "values": []
-                        },
-                        {
-                            "type": "Button",
-                            "name": "ReviewAllExactNames",
-                            "caption": "Apply all",
-                            "visible": false,
-                            "onClick": [
-                                "$tokens = [];",
-                                "foreach ($VariableNameExact ?? [] as $row) { $tokens[] = $row['token']; }",
-                                "IPS_RequestAction($id, 'ReviewVariableNames', json_encode($tokens));"
-                            ]
-                        },
-                        {
-                            "type": "List",
-                            "name": "VariableNameLegacy",
-                            "caption": "Possible translations (older spellings)",
-                            "visible": false,
-                            "add": false,
-                            "delete": false,
-                            "rowCount": 7,
-                            "loadValuesFromConfiguration": false,
-                            "columns": [
-                                {
-                                    "caption": "Select",
-                                    "name": "selected",
-                                    "width": "88px",
-                                    "save": false,
-                                    "edit": {
-                                        "type": "CheckBox"
-                                    }
-                                },
-                                {
-                                    "caption": "Internal ID",
-                                    "name": "token",
+                                    "type": "List",
+                                    "name": "VariableNameExact",
+                                    "caption": "Available translations",
                                     "visible": false,
-                                    "width": "1px",
-                                    "save": false
+                                    "add": false,
+                                    "delete": false,
+                                    "rowCount": 7,
+                                    "loadValuesFromConfiguration": false,
+                                    "columns": [
+                                        {
+                                            "caption": "Select",
+                                            "name": "selected",
+                                            "width": "88px",
+                                            "save": false,
+                                            "edit": {
+                                                "type": "CheckBox"
+                                            }
+                                        },
+                                        {
+                                            "caption": "Internal ID",
+                                            "name": "token",
+                                            "visible": false,
+                                            "width": "1px",
+                                            "save": false
+                                        },
+                                        {
+                                            "caption": "Instance",
+                                            "name": "device",
+                                            "width": "auto",
+                                            "quickFilter": true
+                                        },
+                                        {
+                                            "caption": "Variable ID",
+                                            "name": "variableID",
+                                            "width": "112px",
+                                            "quickFilter": true
+                                        },
+                                        {
+                                            "caption": "Ident",
+                                            "name": "ident",
+                                            "width": "190px",
+                                            "quickFilter": true
+                                        },
+                                        {
+                                            "caption": "Current name",
+                                            "name": "source",
+                                            "width": "195px",
+                                            "quickFilter": true
+                                        },
+                                        {
+                                            "caption": "Suggested name",
+                                            "name": "target",
+                                            "width": "230px",
+                                            "quickFilter": true
+                                        }
+                                    ],
+                                    "values": []
                                 },
                                 {
-                                    "caption": "Instance",
-                                    "name": "device",
-                                    "width": "auto",
-                                    "quickFilter": true
+                                    "type": "Button",
+                                    "name": "ReviewAllExactNames",
+                                    "caption": "Apply all",
+                                    "visible": false,
+                                    "onClick": [
+                                        "$tokens = [];",
+                                        "foreach ($VariableNameExact ?? [] as $row) { $tokens[] = $row['token']; }",
+                                        "IPS_RequestAction($id, 'ReviewVariableNames', json_encode($tokens));"
+                                    ]
                                 },
                                 {
-                                    "caption": "Variable ID",
-                                    "name": "variableID",
-                                    "width": "112px",
-                                    "quickFilter": true
+                                    "type": "List",
+                                    "name": "VariableNameLegacy",
+                                    "caption": "Possible translations (older spellings)",
+                                    "visible": false,
+                                    "add": false,
+                                    "delete": false,
+                                    "rowCount": 7,
+                                    "loadValuesFromConfiguration": false,
+                                    "columns": [
+                                        {
+                                            "caption": "Select",
+                                            "name": "selected",
+                                            "width": "88px",
+                                            "save": false,
+                                            "edit": {
+                                                "type": "CheckBox"
+                                            }
+                                        },
+                                        {
+                                            "caption": "Internal ID",
+                                            "name": "token",
+                                            "visible": false,
+                                            "width": "1px",
+                                            "save": false
+                                        },
+                                        {
+                                            "caption": "Instance",
+                                            "name": "device",
+                                            "width": "auto",
+                                            "quickFilter": true
+                                        },
+                                        {
+                                            "caption": "Variable ID",
+                                            "name": "variableID",
+                                            "width": "112px",
+                                            "quickFilter": true
+                                        },
+                                        {
+                                            "caption": "Ident",
+                                            "name": "ident",
+                                            "width": "190px",
+                                            "quickFilter": true
+                                        },
+                                        {
+                                            "caption": "Current name",
+                                            "name": "source",
+                                            "width": "195px",
+                                            "quickFilter": true
+                                        },
+                                        {
+                                            "caption": "Suggested name",
+                                            "name": "target",
+                                            "width": "230px",
+                                            "quickFilter": true
+                                        }
+                                    ],
+                                    "values": []
                                 },
                                 {
-                                    "caption": "Ident",
-                                    "name": "ident",
-                                    "width": "190px",
-                                    "quickFilter": true
+                                    "type": "Button",
+                                    "name": "ReviewAllLegacyNames",
+                                    "caption": "Apply all",
+                                    "visible": false,
+                                    "onClick": [
+                                        "$tokens = [];",
+                                        "foreach ($VariableNameLegacy ?? [] as $row) { $tokens[] = $row['token']; }",
+                                        "IPS_RequestAction($id, 'ReviewVariableNames', json_encode($tokens));"
+                                    ]
                                 },
                                 {
-                                    "caption": "Current name",
-                                    "name": "source",
-                                    "width": "195px",
-                                    "quickFilter": true
+                                    "type": "Button",
+                                    "name": "ReviewVariableNames",
+                                    "caption": "Review selection",
+                                    "visible": false,
+                                    "onClick": [
+                                        "$tokens = [];",
+                                        "foreach ($VariableNameExact ?? [] as $row) { if (!empty($row['selected'])) { $tokens[] = $row['token']; } }",
+                                        "foreach ($VariableNameLegacy ?? [] as $row) { if (!empty($row['selected'])) { $tokens[] = $row['token']; } }",
+                                        "IPS_RequestAction($id, 'ReviewVariableNames', json_encode($tokens));"
+                                    ]
                                 },
                                 {
-                                    "caption": "Suggested name",
-                                    "name": "target",
-                                    "width": "230px",
-                                    "quickFilter": true
+                                    "type": "List",
+                                    "name": "VariableNameMissing",
+                                    "caption": "Missing translations for existing variable names",
+                                    "visible": false,
+                                    "add": false,
+                                    "delete": false,
+                                    "rowCount": 7,
+                                    "loadValuesFromConfiguration": false,
+                                    "columns": [
+                                        {
+                                            "caption": "Instance",
+                                            "name": "device",
+                                            "width": "auto",
+                                            "quickFilter": true
+                                        },
+                                        {
+                                            "caption": "Variable ID",
+                                            "name": "variableID",
+                                            "width": "112px",
+                                            "quickFilter": true
+                                        },
+                                        {
+                                            "caption": "Ident",
+                                            "name": "ident",
+                                            "width": "190px",
+                                            "quickFilter": true
+                                        },
+                                        {
+                                            "caption": "Translation key",
+                                            "name": "key",
+                                            "width": "250px",
+                                            "quickFilter": true
+                                        }
+                                    ],
+                                    "values": []
+                                },
+                                {
+                                    "type": "Button",
+                                    "name": "ExportVariableNameTranslations",
+                                    "caption": "Download missing variable names (JSON)",
+                                    "visible": false,
+                                    "download": "locale_z2m_missing.json",
+                                    "onClick": "echo Z2M_UIExportVariableNameTranslations($id);"
                                 }
-                            ],
-                            "values": []
-                        },
-                        {
-                            "type": "Button",
-                            "name": "ReviewAllLegacyNames",
-                            "caption": "Apply all",
-                            "visible": false,
-                            "onClick": [
-                                "$tokens = [];",
-                                "foreach ($VariableNameLegacy ?? [] as $row) { $tokens[] = $row['token']; }",
-                                "IPS_RequestAction($id, 'ReviewVariableNames', json_encode($tokens));"
                             ]
-                        },
-                        {
-                            "type": "Button",
-                            "name": "ReviewVariableNames",
-                            "caption": "Review selection",
-                            "visible": false,
-                            "onClick": [
-                                "$tokens = [];",
-                                "foreach ($VariableNameExact ?? [] as $row) { if (!empty($row['selected'])) { $tokens[] = $row['token']; } }",
-                                "foreach ($VariableNameLegacy ?? [] as $row) { if (!empty($row['selected'])) { $tokens[] = $row['token']; } }",
-                                "IPS_RequestAction($id, 'ReviewVariableNames', json_encode($tokens));"
-                            ]
-                        },
-                        {
-                            "type": "List",
-                            "name": "VariableNameMissing",
-                            "caption": "Missing translations for existing variable names",
-                            "visible": false,
-                            "add": false,
-                            "delete": false,
-                            "rowCount": 7,
-                            "loadValuesFromConfiguration": false,
-                            "columns": [
-                                {
-                                    "caption": "Instance",
-                                    "name": "device",
-                                    "width": "auto",
-                                    "quickFilter": true
-                                },
-                                {
-                                    "caption": "Variable ID",
-                                    "name": "variableID",
-                                    "width": "112px",
-                                    "quickFilter": true
-                                },
-                                {
-                                    "caption": "Ident",
-                                    "name": "ident",
-                                    "width": "190px",
-                                    "quickFilter": true
-                                },
-                                {
-                                    "caption": "Translation key",
-                                    "name": "key",
-                                    "width": "250px",
-                                    "quickFilter": true
-                                }
-                            ],
-                            "values": []
-                        },
-                        {
-                            "type": "Button",
-                            "name": "ExportVariableNameTranslations",
-                            "caption": "Download missing variable names (JSON)",
-                            "visible": false,
-                            "download": "locale_z2m_missing.json",
-                            "onClick": "echo Z2M_UIExportVariableNameTranslations($id);"
                         }
                     ]
                 },

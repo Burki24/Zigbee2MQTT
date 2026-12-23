@@ -159,9 +159,13 @@ With QoS 1 or 2 and a MQTT 5 Client that supports per-publication confirmations,
 
 ### Variable maintenance
 
+Under **Advanced administration → Variable maintenance**, expand each of the three sections independently to see its controls and results. All three are collapsed by default.
+
+#### Stale variables
+
 ![Variable maintenance](imgs/variable-maintenance.png)
 
-Under **Advanced administration → Variable maintenance**, search for stale variables in Device and Group instances on this MQTT splitter and base topic. The summary groups clear deletion candidates, review candidates and search notes by instance. **Open selected instance** opens that instance's **Expert tools → Variable maintenance**.
+Select **Scan stale variables** to search for stale variables in Device and Group instances on this MQTT splitter and base topic. The summary groups clear deletion candidates, review candidates and search notes by instance. **Open selected instance** opens that instance's **Expert tools → Variable maintenance**.
 
 Missing or unconfirmed fields in supported dynamic lists count as protected **Review candidates**. The [Device instance](../Device/README.en.md) shows the reason for each affected variable. Run the scan again after a new list report to refresh the summary.
 
@@ -169,9 +173,13 @@ The Bridge checks OTA support using the stored device list once per scan. The li
 
 The Bridge never deletes another instance's variables. Deletion is local, requires confirmation for one clear candidate, and repeats ownership/reference/archive checks immediately before deletion. Archived or referenced variables are protected. Stable metadata of OTA-capable devices (installed/latest version and status) is protected; progress and remaining time are transient and are considered only while present in current payloads. Historical update fields do not imply that a non-OTA device is OTA-capable.
 
-#### Check variable names
+#### Custom profiles and presentations
 
-Choose **Advanced administration → Variable maintenance → Check variable names** to scan existing variables on device instances using the same MQTT gateway and base topic. The check works while MQTT is offline. It does not query devices or create variables. Groups are excluded. The report remains available when you reopen the form. Run the check again after a translation catalog update.
+Select **Scan custom profiles** to find variables with a custom profile or presentation in the assigned Device and Group instances. Select a row and choose **Open selected variable** to review its settings.
+
+#### Variable names and translations
+
+Choose **Check variable names** to scan existing variables on device instances using the same MQTT gateway and base topic. The check works while MQTT is offline. It does not query devices or create variables. Groups are excluded. The report remains available when you reopen the form. Run the check again after a translation catalog update.
 
 | List | Meaning |
 | --- | --- |

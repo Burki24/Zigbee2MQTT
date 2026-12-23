@@ -169,7 +169,7 @@ Die Oberfläche trennt häufig benötigte Funktionen von administrativen Werkzeu
 | Diagnose | Führt Health Check und Coordinator Check aus, fordert die Netzwerkkarte an und zeigt fehlende Router, nicht unterstützte Geräte, Interview-Probleme, Bridge-Events sowie Warnungen und Fehler an. |
 | Netzwerksicherheit | Verwaltet `blocklist` und `passlist` direkt über bekannte Zigbee2MQTT-Geräte oder manuelle IEEE-Adressen. |
 | OTA-Updates | Listet bekannte OTA-fähige Geräte, prüft einzelne Geräte auf Updates, plant Aktualisierungen für die nächste Geräteanfrage und startet genau ein aktives Update gleichzeitig. Geplante Updates können aufgehoben, laufende Updates abgebrochen und Fortschritt, Restzeit sowie Abschlussmeldungen zentral angezeigt werden. |
-| Variablen-Wartung | Sucht verwaiste Variablen, zeigt den Prüfbedarf je Instanz und bietet Übersetzungen für die Namen bestehender Gerätevariablen an. |
+| Variablen-Wartung | Sucht verwaiste Variablen, zeigt eigene Profile und Darstellungen und bietet Übersetzungen für bestehende Variablennamen an. |
 | Zigbee2MQTT-Wartung | Erstellt ein Zigbee2MQTT-Backup als ZIP-Datei auf dem Symcon-Server, sendet Zigbee-3.0-Install-Codes, bietet Touchlink-Scan, Identify und Factory-Reset an und kann dokumentierte Zigbee2MQTT-Expertenaktionen senden. |
 
 ### 5.1 Anlernen
@@ -252,7 +252,11 @@ Bei QoS 1 oder 2 und einem MQTT 5 Client mit auftragsbezogenen Bestätigungen ze
 
 ### 5.5 Variablen-Wartung
 
-Die Variablen-Wartung befindet sich unter **Erweiterte Administration** und dient als kompakte, zentrale Übersicht. Über **Verwaiste Variablen suchen** prüft die Bridge ausschließlich Zigbee2MQTT-Geräte- und Gruppeninstanzen, die mit demselben MQTT-Splitter verbunden sind und dasselbe MQTT-Basistopic verwenden. Das Ergebnis wird nach Instanzen zusammengefasst und zeigt je Instanz die Anzahl klarer Löschkandidaten, Review-Kandidaten und Suchlauf-Hinweise.
+Unter **Erweiterte Administration → Variablen-Wartung** lassen sich drei Bereiche unabhängig voneinander aufklappen. Jeder Bereich enthält die zugehörigen Schaltflächen und Ergebnisse. Beim Öffnen sind alle drei eingeklappt.
+
+#### Verwaiste Variablen
+
+Über **Verwaiste Variablen suchen** prüft die Bridge ausschließlich Zigbee2MQTT-Geräte- und Gruppeninstanzen, die mit demselben MQTT-Splitter verbunden sind und dasselbe MQTT-Basistopic verwenden. Das Ergebnis wird nach Instanzen zusammengefasst und zeigt je Instanz die Anzahl klarer Löschkandidaten, Review-Kandidaten und Suchlauf-Hinweise.
 
 ![Variablen-Wartung](imgs/variable-maintenance.png)
 
@@ -266,9 +270,13 @@ In der lokalen Wartung bleiben archivierte oder von anderen Symcon-Objekten refe
 
 Bei OTA-fähigen Geräten bleiben stabile Update-Metadaten wie installierte Version, neueste Version und Status geschützt. Fortschritt und verbleibende Dauer sind hingegen temporäre Werte und werden nur berücksichtigt, solange Zigbee2MQTT sie im aktuellen Payload liefert. Dadurch bleiben bei Geräten ohne OTA-Fähigkeit keine historischen Update-Reste dauerhaft geschützt.
 
-#### Variablennamen prüfen
+#### Eigene Profile und Darstellungen
 
-Unter **Erweiterte Administration → Variablen-Wartung → Variablennamen prüfen** durchsuchen Sie die vorhandenen Variablen der Geräteinstanzen am selben MQTT-Gateway und Basistopic. Die Prüfung funktioniert auch bei getrennter MQTT-Verbindung. Sie liest weder Geräte aus noch legt sie Variablen an. Gruppen sind ausgenommen. Der Bericht bleibt beim erneuten Öffnen erhalten. Starten Sie nach einer Änderung der Sprachdateien eine neue Prüfung.
+Mit **Custom-Profile suchen** finden Sie Variablen mit einem eigenen Profil oder einer eigenen Darstellung in den zugeordneten Geräte- und Gruppeninstanzen. Markieren Sie eine Zeile und wählen Sie **Ausgewählte Variable öffnen**, um die Einstellungen zu prüfen.
+
+#### Variablennamen und Übersetzungen
+
+Mit **Variablennamen prüfen** durchsuchen Sie die vorhandenen Variablen der Geräteinstanzen am selben MQTT-Gateway und Basistopic. Die Prüfung funktioniert auch bei getrennter MQTT-Verbindung. Sie liest weder Geräte aus noch legt sie Variablen an. Gruppen sind ausgenommen. Der Bericht bleibt beim erneuten Öffnen erhalten. Starten Sie nach einer Änderung der Sprachdateien eine neue Prüfung.
 
 | Liste | Bedeutung |
 | --- | --- |

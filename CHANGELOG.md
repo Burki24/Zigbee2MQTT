@@ -11,6 +11,8 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## 7.0 gegenüber dev_V6
 
+- Die Variablen-Wartung der Bridge hat drei einzeln aufklappbare Bereiche für verwaiste Variablen, eigene Profile und Darstellungen sowie Variablennamen und Übersetzungen.
+
 - Der deutsche Sprachkatalog ergänzt Doppelklick, langen Tastendruck, Ein- und Ausschalten sowie Bezeichnungen für die interne Temperatur und Fehler bei der externen Temperaturmessung.
 
 - **32-Bit-Systeme.** Geräte und Gruppen verarbeiten MQTT-Meldungen wieder. Bridge-Diagnosen, FP400-Zonen und MQTT-Anfragen berücksichtigen auch Zeitwerte und Transaktionsnummern oberhalb der 32-Bit-Grenze.

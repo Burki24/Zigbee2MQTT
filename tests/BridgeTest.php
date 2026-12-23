@@ -1181,6 +1181,30 @@ class BridgeTest extends TestCase
         $this->assertSame('', $bridge->UIExportVariableNameTranslations());
     }
 
+    public function testVariableMaintenanceSeparatesScansIntoCollapsedPanels(): void
+    {
+        [$bridge] = $this->createVariableNameScanFixture();
+        $form = json_decode($bridge->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
+        $maintenance = $this->findFormField($form, 'VariableMaintenance');
+        $panels = $maintenance['items'];
+        $expected = [
+            'StaleVariablesPanel' => ['StaleVariableStatus', 'StaleVariableInstanceSummary', 'StaleVariableOpenInstance'],
+            'CustomProfilesPanel' => ['CustomProfileStatus', 'CustomProfileList', 'CustomProfileOpenVariable'],
+            'VariableNamesPanel'  => ['ScanVariableNames', 'VariableNameStatus', 'VariableNameExact', 'VariableNameLegacy', 'VariableNameMissing', 'ExportVariableNameTranslations']
+        ];
+        $this->assertSame(array_keys($expected), array_column($panels, 'name'));
+        $this->assertCount(3, $panels);
+        $translations = json_decode(file_get_contents(__DIR__ . '/../Bridge/locale.json'), true, flags: JSON_THROW_ON_ERROR)['translations']['de'];
+        foreach ($panels as $panel) {
+            $this->assertSame('ExpansionPanel', $panel['type']);
+            $this->assertFalse($panel['expanded']);
+            $this->assertNotEmpty($translations[$panel['caption']]);
+            foreach ($expected[$panel['name']] as $field) {
+                $this->assertNotNull($this->findFormField($panel, $field), $field);
+            }
+        }
+    }
+
     public function testVariableNameScanIsGroupedUnderVariableMaintenance(): void
     {
         [$bridge] = $this->createVariableNameScanFixture();
@@ -1211,7 +1235,7 @@ class BridgeTest extends TestCase
             IPS_SetName($legacy, $hasLegacy ? 'Color_mode' : 'Farbmodus');
             $bridge->RequestAction('ScanVariableNames', true);
             $form = json_decode($bridge->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
-            $items = $this->findFormField($form, 'VariableMaintenance')['items'];
+            $items = $this->findFormField($form, 'VariableNamesPanel')['items'];
             $names = array_column($items, 'name');
             foreach (['Exact' => $hasExact, 'Legacy' => $hasLegacy] as $kind => $visible) {
                 $list = 'VariableName' . $kind;
