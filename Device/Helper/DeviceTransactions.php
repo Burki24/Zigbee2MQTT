@@ -44,6 +44,10 @@ trait DeviceTransactions
         if ($payload === [] || array_is_list($payload) || $timeout <= 0) {
             return ['status' => 'invalid', 'data' => []];
         }
+        if ($operation === 'set' && (array_key_exists('pin_code', $payload) || array_key_exists('rfid_code', $payload))
+            && !$this->ValidUserCodeCommand($payload)) {
+            return ['status' => 'invalid', 'data' => []];
+        }
         $policy = $this->DevicePolicy();
         if (($reason = DeviceCompatibility::RejectReason($policy, $operation, $payload)) !== null) {
             $this->SendDebug(__FUNCTION__, $reason, 0);

@@ -93,7 +93,7 @@ trait DeviceCompatibilityState
         $fields = $policy['fields'];
         $lock = !empty($fields['state']['lock']);
         if ($lock) {
-            unset($payload['code'], $payload['pin'], $payload['pin_code'], $payload['pincode'], $payload['action_code']);
+            unset($payload['code'], $payload['pin'], $payload['pin_code'], $payload['rfid_code'], $payload['pincode'], $payload['action_code']);
         }
         if ($retained) {
             unset($payload['action']);
@@ -315,7 +315,7 @@ trait DeviceCompatibilityState
                     unset($record['suspended'][$ident]);
                     continue;
                 }
-                if ((($variables[$ident]['access'] ?? 0) & 2) && !$this->HasVariableTypeConflict($ident, $child)
+                if (!DeviceCompatibility::IsUserCode($ident) && (($variables[$ident]['access'] ?? 0) & 2) && !$this->HasVariableTypeConflict($ident, $child)
                     && ($variables[$ident]['type'] !== 'list' || $this->ListCommand($ident))) {
                     $this->EnableAction($ident);
                     unset($record['suspended'][$ident]);

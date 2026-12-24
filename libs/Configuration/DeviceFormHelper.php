@@ -2951,7 +2951,7 @@ trait DeviceFormHelper
      */
     private function ShouldSkipDeviceOption(string $name): bool
     {
-        return \in_array($name, ['friendly_name'], true);
+        return \in_array($name, ['friendly_name', 'integration_code'], true);
     }
 
     /**

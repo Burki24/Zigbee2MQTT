@@ -12,6 +12,7 @@ require_once __DIR__ . '/Helper/FP400SoftwareZones.php';
 require_once __DIR__ . '/Helper/DeviceTransactions.php';
 require_once __DIR__ . '/Helper/DeviceCompatibilityState.php';
 require_once __DIR__ . '/Helper/SecurityState.php';
+require_once __DIR__ . '/Helper/UserCodes.php';
 require_once __DIR__ . '/Helper/CompatibilityDecisions.php';
 
 /**
@@ -28,6 +29,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
     use \Zigbee2MQTT\DeviceTransactions;
     use \Zigbee2MQTT\DeviceCompatibilityState;
     use \Zigbee2MQTT\SecurityState;
+    use \Zigbee2MQTT\UserCodes;
     use \Zigbee2MQTT\CompatibilityDecisions;
 
     private const DEVICE_ROUTING_TABLE = 'DeviceRoutingTable';
@@ -182,6 +184,11 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
     public function RequestAction(string $ident, mixed $value): void
     {
         switch ($ident) {
+            case 'SetUserCode':
+            case 'DeleteUserCode':
+                $this->HandleUserCodeForm($ident, $value);
+                return;
+
             case 'ConfirmLockActions':
             case 'ConfirmChildLockRegular':
             case 'ConfirmChildLockInverted':
@@ -685,6 +692,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
     private function ApplyCurrentExposes(array $Result, bool $refreshEndpoints): void
     {
         $deviceOptions = \is_array($Result['options'] ?? null) ? $Result['options'] : [];
+        unset($deviceOptions['integration_code']);
         $definitionOptions = \is_array($Result['definition_options'] ?? null) ? $Result['definition_options'] : [];
         $filteredAttributes = \is_array($deviceOptions['filtered_attributes'] ?? null)
             ? $deviceOptions['filtered_attributes']
@@ -722,6 +730,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
         $form = $this->BuildDeviceConfigurationForm(json_decode(file_get_contents(__DIR__ . '/form.json'), true));
         $this->RefreshBridgeAssignmentWarning($form);
         $this->AddCompatibilityDecisions($form);
+        $this->AddUserCodeControls($form);
         $this->PopulateObservedRouteForm($form);
         $target = $this->GetDeviceRoutingTableTarget();
         if ($target !== null) {

@@ -11,6 +11,8 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## 7.0 gegenüber dev_V6
 
+- **Zugangscodes am Türschloss.** Benutzerplatz und PIN oder RFID gemeinsam im [Geräteformular](Device/README.md) eingeben. Zum Löschen den Platz erneut bestätigen. Das Modul maskiert den Auftrag im Debug und deaktiviert die Einzelaktionen. Bestehende Skripte prüfen.
+
 - Die Variablen-Wartung der Bridge hat drei einzeln aufklappbare Bereiche für verwaiste Variablen, eigene Profile und Darstellungen sowie Variablennamen und Übersetzungen.
 
 - Der deutsche Sprachkatalog ergänzt Doppelklick, langen Tastendruck, Ein- und Ausschalten sowie Bezeichnungen für die interne Temperatur und Fehler bei der externen Temperaturmessung.

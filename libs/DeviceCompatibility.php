@@ -85,6 +85,12 @@ final class DeviceCompatibility
         return $paths;
     }
 
+    /** Einzelaktionen dürfen niemals einen unvollständigen Benutzerauftrag erzeugen. */
+    public static function IsUserCode(string $ident): bool
+    {
+        return \in_array(explode('__', $ident, 2)[0], ['pin_code', 'rfid_code'], true);
+    }
+
     public static function ProtectedIdent(array $policy, string $ident): bool
     {
         $root = explode('__', $ident, 2)[0];

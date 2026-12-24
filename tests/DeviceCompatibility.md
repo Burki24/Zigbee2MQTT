@@ -27,6 +27,7 @@ phpunit -c tests/phpunit.xml --do-not-cache-result --fail-on-warning --fail-on-n
 | Positionsvariablen | Dezimalwerte, Einheit, binäre Zuordnung, gleiche Werte, geänderte Reihenfolge und Teilmeldungen prüfen. Alte String-Variablen, eigene Aktionen und IDs erhalten. Kein SET für Einzelpositionen. |
 | Unabhängige Exposes | Wiederholte Enum-Werte und IDs sind zulässig. Keine Hex-Prüfung für Text. `alarm_active` allein löst kein Listenereignis aus. |
 | Mehrere Listen am selben Gerät | Beliebige Property-Namen, Funktionsgruppen, verschachtelte Listen und Objekte gemeinsam prüfen. Teilmeldungen und lokale Wiederholungen dürfen keine Ereignisse anderer Listen auslösen. Mehrdeutige Properties und fehlende Positionen bleiben vor der Löschung geschützt. |
+| Zugangscodes | Mit `--filter UserCode` die gemeinsame Übergabe von Platz und Code, Bestätigung beim Löschen, die Maskierung und den Schutz alter Einzelvariablen prüfen. Nur synthetische Eingaben und den Testclient verwenden. |
 | Gesamt- und Einzelschalter | Bei gemeinsamem binärem `state` mit `ON`/`OFF` und getrennten Kanälen senden die Gesamttasten explizite Befehle unabhängig vom letzten Gesamtwert. |
 
 Die [früheren Prüfungen](../docs/VERIFICATION.md#gerätekompatibilität-und-bestehende-automationen) zeigen, wie die damaligen Modellregeln entstanden. Für neue Fälle sind die aktuellen [Hinweise zur Migration](../Device/README.md#nach-einem-geräte--oder-converter-update) maßgeblich.

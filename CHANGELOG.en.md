@@ -11,6 +11,8 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## 7.0 compared with dev_V6
 
+- **Door lock access codes.** Submit the slot and PIN or RFID together in the [device form](Device/README.en.md). Deleting a user requires re-entering the slot. The module masks the command in debug output and disables individual code actions. Review existing scripts.
+
 - Variable maintenance in the Bridge now has three independently collapsible sections for stale variables, custom profiles and presentations, and variable names and translations.
 
 - Added German labels for double click, long press, switch on and off, internal temperature and external temperature measurement errors.

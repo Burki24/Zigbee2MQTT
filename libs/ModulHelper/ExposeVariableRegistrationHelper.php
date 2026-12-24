@@ -1573,6 +1573,10 @@ trait ExposeVariableRegistrationHelper
      */
     private function synchronizeVariableAction(string $ident, ?array $feature = null, bool $forceEnable = false): void
     {
+        if (DeviceCompatibility::IsUserCode($ident)) {
+            $this->DisableAction($ident);
+            return;
+        }
         if ($this->PreserveDeviceAction($ident, $feature, $forceEnable)) {
             return;
         }

@@ -47,6 +47,12 @@ After creation, check the IEEE address/topic/model, refresh the information if t
 
 **Type conflicts and lost write access.** If a field now requires a different Symcon type, its last value remains visible. The log identifies the variable by ident and ID. Check scripts, events and archived values before any manual migration. Reports resume when the type matches again. If only write access is lost, the variable still receives reports. The module suspends the previous default action and can restore it when the type and write access match again. Review custom scripts and raw MQTT commands separately. References to renamed properties remain attached to the old ID.
 
+**Door lock access codes.** Select **Refresh device information** and reopen the form. **Access codes** appears for a verified lock that exposes a user slot and a text code together. Check the IEEE address and select PIN or RFID. Enter the slot and the code together. **Save or replace code** can overwrite an existing credential. Leading zeros are preserved.
+
+- **Deleting a user** revokes access. Select **Delete user…**, enter the same slot again and select **Delete user permanently**. An empty code never triggers deletion. Check the result at the lock. The sent message confirms handoff to the MQTT client only.
+- Existing variables retain their IDs. The module disables individual PIN and RFID actions. Review custom actions and scripts. On the owning device, submit a complete entry with e.g. `Z2M_SendSetCommand($id, ['pin_code' => ['user' => $slot, 'pin_code' => $pin]])` using an integer slot and a string PIN. Empty codes and partial commands are rejected.
+- The module masks these commands in debug output. The MQTT broker and Zigbee2MQTT receive the credentials. Restrict MQTT access and keep credentials out of shared logs. Configure the integration code directly in Zigbee2MQTT.
+
 **Related settings.** If a MINI-ZBRBS exposes both fields, sending only the time can disable compensation when the current state is unknown. To specify both values, send them together, e.g. `Z2M_SendSetCommand($id, ['manual_calibration_compensation' => 'ON', 'manual_calibration_compensation_time' => 2.5])`. Check the device report afterwards.
 
 ## Visualization

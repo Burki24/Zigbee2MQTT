@@ -38,6 +38,9 @@ trait DeviceActionHelper
      */
     private function handleRequestAction(string $ident, mixed $value): bool
     {
+        if (DeviceCompatibility::IsUserCode($ident)) {
+            return false;
+        }
         $maintenanceResult = $this->HandleLocalVariableMaintenanceAction($ident, $value);
         if ($maintenanceResult !== null) {
             return $maintenanceResult;

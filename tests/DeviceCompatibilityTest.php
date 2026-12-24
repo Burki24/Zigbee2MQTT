@@ -8,6 +8,7 @@ require_once __DIR__ . '/ImouCompatibilityCases.php';
 require_once __DIR__ . '/ConverterCompatibilityCases.php';
 require_once __DIR__ . '/ConverterCommandCases.php';
 require_once __DIR__ . '/DeviceUpdateCases.php';
+require_once __DIR__ . '/UserCodeCases.php';
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
@@ -19,6 +20,8 @@ final class CompatibilityDevice extends Zigbee2MQTTDevice
 {
     public array $definition = [];
     public array $writes = [];
+    public ?array $debugLog = null;
+
     public ?Closure $afterWrite = null;
     public ?Closure $duringInfoRequest = null;
     public bool $interruptAfterExposes = false;
@@ -79,6 +82,14 @@ final class CompatibilityDevice extends Zigbee2MQTTDevice
         return $this->ReadAttributeArray(self::ATTRIBUTE_DEVICE_ENDPOINTS);
     }
 
+    protected function SendDebug(string $Message, string $Data, int $Format): bool
+    {
+        if ($this->debugLog !== null) {
+            $this->debugLog[] = $Message . ' ' . $Data;
+        }
+        return parent::SendDebug($Message, $Data, $Format);
+    }
+
     protected function DownloadDeviceIcon(string $url): ?string
     {
         $this->iconRequests++;
@@ -135,6 +146,7 @@ final class DeviceCompatibilityTest extends TestCase
     use ConverterCompatibilityCases;
     use ConverterCommandCases;
     use DeviceUpdateCases;
+    use UserCodeCases;
 
     private const IEEE = '0x00124b0000000001';
     private int $id;

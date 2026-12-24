@@ -293,6 +293,13 @@ trait SendData
         }
     }
 
+    /** Ein leerer Code darf nur aus dem bestätigten Löschdialog stammen. */
+    protected function SendUserCodeCommand(array $payload, string $revision, bool $remove): bool
+    {
+        $topic = $this->BuildConfiguredMQTTTopic(self::MQTT_TOPIC, 'set');
+        return $topic !== null && $this->SendDataInternal($topic, $payload, 0, true, userCodeRevision: $revision, removeCode: $remove) === true;
+    }
+
     private function RegisterTransactionCounter(): void
     {
         $this->RegisterAttributeInteger(self::ATTRIBUTE_TRANSACTION_ID_HIGH_WATER_MARK, 0);
@@ -344,16 +351,38 @@ trait SendData
         }
     }
 
-    /**
-     * Sendet eine MQTT-Nachricht an den Parent und wartet optional auf die Antwort.
-     */
-    private function SendDataInternal(string $Topic, array $Payload, int $Timeout, bool $Sensitive, bool $trackPublication = false, ?string $DeviceResponseTopic = null, ?\Closure $canPublish = null): array|bool
-    {
+    /** Sendet eine MQTT-Nachricht an den Parent und wartet optional auf die Antwort. */
+    private function SendDataInternal(
+        string $Topic,
+        array $Payload,
+        int $Timeout,
+        bool $Sensitive,
+        bool $trackPublication = false,
+        ?string $DeviceResponseTopic = null,
+        ?\Closure $canPublish = null,
+        ?string $userCodeRevision = null,
+        bool $removeCode = false
+    ): array|bool {
         // Auch beim Warten auf die Instanzschnittstelle kann ein Interview den Empfänger ändern.
         if (str_starts_with(ltrim($Topic, '/'), 'bridge/request/')) {
             $operation = strtolower(substr(ltrim($Topic, '/'), \strlen('bridge/request/')));
             $beforeBridgePublish = $canPublish;
             $canPublish = fn (): bool => ($beforeBridgePublish === null || $beforeBridgePublish()) && $this->ValidateBridgeEndpoints($operation, $Payload);
+        }
+        // Teilaufträge über /set/<property> dürfen die Prüfung des vollständigen Objekts nicht umgehen.
+        if (preg_match('~/set/(?:pin_code|rfid_code)(?:/|$)~D', $Topic)) {
+            return false;
+        }
+        if (array_key_exists('pin_code', $Payload) || array_key_exists('rfid_code', $Payload)) {
+            $Sensitive = true;
+            if (preg_match('~/set(?:/|$)~', $Topic)) {
+                if (!$this instanceof \Zigbee2MQTTDevice) {
+                    return false;
+                }
+                $beforeCode = $canPublish;
+                $canPublish = fn (): bool => ($beforeCode === null || $beforeCode())
+                    && $this->ValidUserCodeCommand($Payload, $Topic, $userCodeRevision, $removeCode);
+            }
         }
         // Die ursprüngliche Nutzlast prüfen, bevor das Transportfeld transaction ergänzt wird.
         if (preg_match('~/(?:set|get)(?:/|$)~', $Topic) && ($Payload !== [] || $DeviceResponseTopic === null)) {
@@ -375,7 +404,8 @@ trait SendData
             }
         }
 
-        $Sensitive = $Sensitive || isset($Payload['state']['code']) || isset($Payload['code']);
+        $Sensitive = $Sensitive || isset($Payload['state']['code']) || isset($Payload['code'])
+            || isset($Payload['options']['integration_code']) || isset($Payload['integration_code']);
         $DebugMethod = $Sensitive ? 'SendSensitiveData' : 'SendData';
         $this->SendDebug($DebugMethod . ':Topic', $Topic, 0);
         $this->SendLimitedDebug($DebugMethod . ':Payload', $Sensitive ? '[redacted]' : json_encode($Payload), 0);
@@ -406,6 +436,7 @@ trait SendData
             $tracked = \is_array($publication);
             $silent = false;
             $Result = $this->WaitForTransactionEnd($TransactionId, $Timeout, $Deadline, $tracked ? $publication : null, $brokerReason, $silent);
+            $Sensitive = $Sensitive || isset($Result['options']['integration_code']) || isset($Result['data']['options']['integration_code']);
             $this->SendLimitedDebug($DebugMethod . ' :Result', $Sensitive ? '[redacted]' : json_encode($Result), 0);
             if ($Result === false) {
                 $this->ReportMqttRequestFailure($tracked ? $configuredTopic : $Topic, $tracked, $brokerReason);
