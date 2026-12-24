@@ -27,6 +27,89 @@ class BridgeTest extends TestCase
         parent::setUp();
     }
 
+    public function testBridgeConflictPreviewOnlyChecksDraftOnCurrentGateway(): void
+    {
+        $gateway = IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID);
+        IPS\InstanceManager::setStatus($gateway, IS_INACTIVE);
+        foreach (['mine', 'home'] as $base) {
+            $ids[$base] = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
+            IPS_SetProperty($ids[$base], 'MQTTBaseTopic', $base);
+            IPS_ApplyChanges($ids[$base]);
+            IPS_ConnectInstance($ids[$base], $gateway);
+        }
+        $bridge = $this->createBridgeTestDouble(true, $ids['mine']);
+        $bridge->setBaseTopicForTest('mine');
+        $form = json_decode(file_get_contents(__DIR__ . '/../Bridge/form.json'), true);
+        $this->assertStringContainsString('PreviewBridgeAssignment', array_column($form['elements'], 'onChange', 'name')['MQTTBaseTopic'] ?? '');
+        foreach (['/home/' => true, 'Home' => false, 'home' => true, '/mine' => false, '/' => false] as $draft => $conflict) {
+            $bridge->RequestAction('PreviewBridgeAssignment', $draft);
+            $field = $bridge->updatedFields['BridgeAssignmentPreview'];
+            $this->assertSame($conflict, $field['visible']);
+            if ($conflict) {
+                $this->assertStringContainsString('#' . $ids['home'], $field['caption']);
+                $this->assertStringNotContainsString('#' . $ids['mine'], $field['caption']);
+            }
+        }
+        $bridge->RequestAction('PreviewBridgeAssignment', 'home');
+        IPS_DisconnectInstance($ids['mine']);
+        $bridge->MessageSink(time(), $ids['mine'], FM_DISCONNECT, []);
+        $this->assertFalse($bridge->updatedFields['BridgeAssignmentPreview']['visible']);
+        $this->assertSame([], $bridge->logMessages);
+        $this->assertSame('mine', IPS_GetProperty($ids['mine'], 'MQTTBaseTopic'));
+    }
+
+    public function testBridgeConflictLogsOnceAndFollowsGatewayAndSettingsChanges(): void
+    {
+        $gateway = IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID);
+        $otherGateway = IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID);
+        // Die Zuordnung bleibt auch bei einem offline geschalteten Gateway maßgeblich.
+        IPS\InstanceManager::setStatus($gateway, IS_INACTIVE);
+        $ids = [IPS_CreateInstance(self::BRIDGE_MODULE_ID), IPS_CreateInstance(self::BRIDGE_MODULE_ID)];
+        sort($ids, SORT_NUMERIC);
+        [$first, $second] = $ids;
+        foreach ($ids as $id) {
+            IPS_SetProperty($id, 'MQTTBaseTopic', 'home');
+            IPS_ApplyChanges($id);
+            IPS_ConnectInstance($id, $id === $first ? $gateway : $otherGateway);
+        }
+        $owner = $this->createBridgeTestDouble(true, $first);
+        $peer = $this->createBridgeTestDouble(true, $second);
+        foreach ([$owner, $peer] as $bridge) {
+            $bridge->setBaseTopicForTest('home');
+            $bridge->ApplyChanges();
+            $this->assertSame([], $bridge->logMessages);
+        }
+        $this->assertContains([$gateway, FM_CHILDADDED], $owner->registeredMessages);
+        IPS_DisconnectInstance($second);
+        IPS_ConnectInstance($second, $gateway);
+        $peer->MessageSink(time(), $second, FM_CONNECT, []);
+        $owner->MessageSink(time(), $gateway, FM_CHILDADDED, [$second]);
+        $this->assertContains([$second, IM_CHANGESETTINGS], $owner->registeredMessages);
+        $this->assertTrue($owner->updatedFields['BridgeAssignmentWarning']['visible']);
+        $this->assertTrue($peer->updatedFields['BridgeAssignmentWarning']['visible']);
+        IPS_SetName($second, 'Second floor');
+        $owner->MessageSink(time(), $second, OM_CHANGENAME, []);
+        $this->assertStringContainsString('Second floor', $owner->updatedFields['BridgeAssignmentWarning']['caption']);
+        $owner->ApplyChanges();
+        $owner->MessageSink(time(), 0, IPS_KERNELMESSAGE, [KR_READY]);
+        $this->assertSame([], $peer->logMessages);
+        $this->assertCount(1, $owner->logMessages);
+        $this->assertSame(KL_WARNING, $owner->logMessages[0]['type']);
+        $this->assertStringNotContainsString('Second floor', $owner->logMessages[0]['message']);
+        IPS_SetProperty($second, 'MQTTBaseTopic', 'other');
+        IPS_ApplyChanges($second);
+        $owner->MessageSink(time(), $second, IM_CHANGESETTINGS, []);
+        $this->assertFalse($owner->updatedFields['BridgeAssignmentWarning']['visible']);
+        IPS_SetProperty($second, 'MQTTBaseTopic', 'home/');
+        IPS_ApplyChanges($second);
+        $owner->MessageSink(time(), $second, IM_CHANGESETTINGS, []);
+        $this->assertCount(2, $owner->logMessages);
+        IPS_DisconnectInstance($second);
+        $owner->MessageSink(time(), $gateway, FM_CHILDREMOVED, [$second]);
+        $this->assertFalse($owner->updatedFields['BridgeAssignmentWarning']['visible']);
+        $this->assertContains([$second, IM_CHANGESETTINGS], $owner->unregisteredMessages);
+    }
+
     public function testDisconnectedParentOverridesRetainedOnlineStateWithoutChangingVersions(): void
     {
         $id = IPS_CreateInstance(self::BRIDGE_MODULE_ID);

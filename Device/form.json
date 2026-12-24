@@ -44,6 +44,12 @@
             "onClick": "IPS_RequestAction($id, 'UpdateInfo', true);"
         },
         {
+            "type": "Label",
+            "name": "BridgeAssignmentWarning",
+            "caption": "",
+            "visible": false
+        },
+        {
             "type": "ExpansionPanel",
             "name": "DeviceObservedRoutePanel",
             "caption": "Path to the coordinator",

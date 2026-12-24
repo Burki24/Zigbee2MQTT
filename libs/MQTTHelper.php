@@ -7,6 +7,7 @@ namespace Zigbee2MQTT;
 require_once __DIR__ . '/ModuleUpdateGuard.php';
 
 require_once __DIR__ . '/ModuleConstants.php';
+require_once __DIR__ . '/MQTTAssignment.php';
 require_once __DIR__ . '/MQTTNameHelper.php';
 require_once __DIR__ . '/DeviceInterview.php';
 require_once __DIR__ . '/MQTTRoutingHelper.php';
@@ -21,6 +22,7 @@ require_once __DIR__ . '/DeviceCompatibility.php';
 trait SendData
 {
     use Constants;
+    use MQTTAssignment;
     use MQTTNameHelper;
     use MQTTRoutingHelper;
 
@@ -218,15 +220,6 @@ trait SendData
         return true;
     }
 
-    /** Nur die Konfiguration wie beim Versand behandeln. Empfangene Topics bleiben exakt. */
-    protected function MQTTBaseTopic(?int $instanceID = null): string
-    {
-        $base = $instanceID === null
-            ? $this->ReadPropertyString(self::MQTT_BASE_TOPIC)
-            : @IPS_GetProperty($instanceID, self::MQTT_BASE_TOPIC);
-        return \is_string($base) ? trim($base, '/') : '';
-    }
-
     protected function FindMatchingBridgeInstanceID(): int|false
     {
         return $this->ResolveMQTTBridge() ?? false;
@@ -310,21 +303,8 @@ trait SendData
     private function ResolveMQTTBridge(): int|false|null
     {
         $splitterID = IPS_InstanceExists($this->InstanceID) ? IPS_GetInstance($this->InstanceID)['ConnectionID'] : 0;
-        $baseTopic = $this->MQTTBaseTopic();
-        if ($baseTopic === '') {
-            return false;
-        }
-        $match = false;
-        foreach (IPS_GetInstanceListByModuleID(self::GUID_MODULE_BRIDGE) as $bridgeID) {
-            if (IPS_InstanceExists($bridgeID) && IPS_GetInstance($bridgeID)['ConnectionID'] === $splitterID
-                && $this->MQTTBaseTopic($bridgeID) === $baseTopic) {
-                if ($match !== false) {
-                    return null;
-                }
-                $match = $bridgeID;
-            }
-        }
-        return $match;
+        $matches = $this->MatchingMQTTBridges($splitterID, $this->MQTTBaseTopic());
+        return \count($matches) > 1 ? null : ($matches[0] ?? false);
     }
 
     /** Nur ID-lose Bridge- und Extension-Antworten dürfen über das Topic zugeordnet werden. */

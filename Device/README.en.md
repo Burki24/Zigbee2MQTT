@@ -381,6 +381,8 @@ Both functions take a JSON object or array encoded as a string. Invalid JSON, sc
 
 **Multiple Bridges.** Check the [MQTT network assignment](../Bridge/README.en.md). On the same gateway, `home` and `home/` count as the same base topic. If several Bridges match, the module blocks switching commands and ignores new state reports.
 
+The form warning lists the gateway ID, base topic and the names and IDs of the affected Bridges. Variables show the last accepted values. Correcting the Bridge assignment clears the warning and allows the next valid report through.
+
 **After a rename.** The module checks the configured topic and IEEE address against the last known Bridge lists. It stops sending if the device is missing from an available device list or the topic now belongs to a different target. Reports from a replacement leave existing variables untouched. Verify the IEEE address and update the topic on the existing instance. Without a device list or configured IEEE address, ownership changes may go undetected.
 
 A relative command such as `right/set` can address an endpoint on the configured device. The module rejects it if the full path names a different device or group. You can still use `Z2M_CommandExt` to explicitly address another recipient. For requests using an IEEE topic, the module expects the reply under the current friendly name if known. Otherwise it uses the configured topic. The outgoing topic stays unchanged.

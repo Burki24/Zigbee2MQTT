@@ -82,6 +82,10 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## Neu
 
+- **Discovery und Konfigurator.** Die Discovery erkennt vorhandene Konfiguratoren auch bei äußeren Schrägstrichen im Basistopic. Bei mehreren Treffern entfällt das Angebot zur Neuanlage oder zum Umzug für dieses Ziel. Der Konfigurator zeigt die zugehörige Bridge mit Name und ID. Die Bridge warnt schon vor dem Speichern eines doppelt verwendeten Basistopics am selben Gateway.
+
+- **Bridge, Geräte und Gruppen.** Die Formulare warnen bei mehrfacher Zuordnung desselben MQTT-Gateways und Basistopics. Die betroffenen Bridges erscheinen mit Name und ID. Symcon protokolliert jeden Konflikt einmal. Der Empfängerschutz bleibt unverändert.
+
 - **Bridge.** Unter **Erweiterte Administration → Variablen-Wartung** können Sie jetzt Variablennamen prüfen, vorgeschlagene Übersetzungen übernehmen und fehlende Schlüssel als JSON herunterladen.
 
 - **Bridge.** Unter **Variablennamen prüfen** hat jede Vorschlagsliste einen eigenen Button **Alle übernehmen**. Die Vorschau enthält auch ausgefilterte Zeilen. Erst nach Bestätigung ändern sich die Namen.

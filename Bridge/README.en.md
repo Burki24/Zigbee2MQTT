@@ -31,7 +31,13 @@ The Bridge recognizes the MQTT 5 Client from MQTT5Klient and the original Mosqui
 
 **Matching an MQTT network.** Use one Bridge per MQTT gateway and base topic. The module ignores leading and trailing slashes in the configured base topic when sending, receiving and checking recipients. For example, `home`, `/home` and `home/` all use `home/Lamp/set`. Saved settings stay unchanged. Letter case and internal slashes remain significant. Incoming MQTT topics must match exactly.
 
+When you edit the base topic, the Bridge warns you before saving if another Bridge on the current gateway already uses that topic. When you switch gateways, the check runs as soon as Symcon reports the new connection. The preview sends no MQTT messages and leaves assignments unchanged.
+
 If several Bridges match the same network, the module blocks device and group switching commands, scenes and name changes. Devices and groups ignore new state reports until the assignment is unique. Check each Bridge’s MQTT connection and base topic. Installations without a Bridge remain usable. Without inventory lists, protection against reassigned names is limited.
+
+**Duplicate Bridge warning.** The affected Bridge, device and group forms show the gateway ID, base topic and the name and instance ID of each matching Bridge. The Bridge with the lowest ID logs one warning per conflict. Compare the assignments with your Zigbee2MQTT configuration and correct the misassigned Bridge. You can keep your existing devices and groups.
+
+You can still inspect incoming messages in the MQTT gateway debug view. Variables keep their last accepted values because even an update with an unchanged value can trigger an automation. Once the assignment is unique, the warning clears automatically and the next valid report is processed. The module does not replay discarded messages.
 
 **Device and group lists.** The Bridge checks each report on `bridge/devices` and `bridge/groups` before updating its cache. If the JSON is malformed, the payload is an object such as `{}` or an entry is unusable, the Bridge keeps the last valid list and its original reception time. This also applies to retained MQTT messages. An empty list `[]` clears only the corresponding inventory.
 

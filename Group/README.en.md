@@ -107,6 +107,8 @@ Both free commands require a JSON object or array encoded as a string. Invalid J
 
 **Multiple Bridges.** Check the [MQTT network assignment](../Bridge/README.en.md). On the same gateway, `home` and `home/` count as the same base topic. If several Bridges match, the module blocks switching commands and ignores new state reports.
 
+The form warning lists the gateway ID, base topic and the names and IDs of the affected Bridges. Variables show the last accepted values. Correcting the Bridge assignment clears the warning and allows the next valid report through.
+
 **After a rename.** Check the group ID and update the topic on the existing instance. If the last Bridge lists show a missing or conflicting assignment, the instance blocks switch commands and ignores state reports from a different owner. Without a group list or group ID, a change of recipient may go undetected. You can still use `Z2M_CommandExt` to address another target explicitly. A removed subpath cannot redirect a command to its entire parent group.
 
 The group instance processes overlapping state reports in order. A partial report updates only the values it contains. Repeated values can still trigger update events.

@@ -606,6 +606,8 @@ Beide freien Befehle erwarten ein JSON-Objekt oder JSON-Array als Zeichenfolge. 
 
 **Bei mehreren Bridges.** Prüfen Sie die [Zuordnung zum MQTT-Netz](../Bridge/README.md). Auf demselben Splitter zählen `home` und `home/` als dasselbe Basistopic. Passen mehrere Bridges, bleiben Schaltbefehle und die Übernahme neuer Zustandsmeldungen gesperrt.
 
+Die Warnung im Formular zeigt die Gateway-ID, das Basistopic sowie Namen und IDs der betroffenen Bridges. Die Werte zeigen den letzten übernommenen Stand. Nach der Korrektur der Bridge-Zuordnung verschwindet die Warnung und die nächste gültige Meldung wird wieder verarbeitet.
+
 **Nach einer Umbenennung.** Das Modul prüft das konfigurierte Topic mit der IEEE-Adresse anhand der zuletzt bekannten Bridge-Listen. Fehlt das Gerät in der vorliegenden Geräteliste oder gehört das Topic inzwischen einem anderen Ziel, stoppt der Versand. Fremde Zustandsmeldungen lösen keine Aktualisierung der bisherigen Variablen aus. Prüfen Sie die IEEE-Adresse und passen Sie das Topic in der bestehenden Instanz an. Ohne Geräteliste oder hinterlegte IEEE-Adresse lassen sich Besitzerwechsel nur eingeschränkt erkennen.
 
 Ein relativer Befehl wie `right/set` darf den Endpunkt des konfigurierten Geräts ansprechen. Gibt es unter dem vollständigen Pfad ein anderes Gerät oder eine Gruppe, wird der Befehl abgelehnt. Mit `Z2M_CommandExt` können Sie weiterhin gezielt andere Empfänger ansprechen. Bei Anfragen über ein IEEE-Topic erwartet das Modul die Antwort unter dem aktuell zugeordneten Gerätenamen, sofern dieser bekannt ist. Sonst verwendet es dafür das konfigurierte Topic. Das ausgehende Topic bleibt unverändert.

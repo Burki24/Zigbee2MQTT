@@ -74,7 +74,6 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
         }
         $this->RegisterRoutingTableRefresh();
         $this->RegisterMessage($this->InstanceID, IM_CHANGEATTRIBUTE);
-        $this->RegisterMessage($this->InstanceID, FM_DISCONNECT);
     }
 
     /**
@@ -721,6 +720,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
     private function GetConfigurationFormWithAvailableInstanceInterface(): string
     {
         $form = $this->BuildDeviceConfigurationForm(json_decode(file_get_contents(__DIR__ . '/form.json'), true));
+        $this->RefreshBridgeAssignmentWarning($form);
         $this->AddCompatibilityDecisions($form);
         $this->PopulateObservedRouteForm($form);
         $target = $this->GetDeviceRoutingTableTarget();

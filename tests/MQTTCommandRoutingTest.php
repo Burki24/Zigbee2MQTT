@@ -439,6 +439,56 @@ final class MQTTCommandRoutingTest extends TestCase
         $this->assertSame(['home/Desk/set'], $this->topics());
     }
 
+    public function testBridgeConflictWarnsBothBridgesDeviceAndGroupWithoutChangingValues(): void
+    {
+        $this->inventory([self::A => 'Desk'], [14 => 'Lights']);
+        $device = $this->target('Desk');
+        $group = $this->target('Lights', true);
+        $warning = static function (int $id): array
+        {
+            $form = json_decode(IPS\InstanceManager::getInstanceInterface($id)->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
+            return array_column($form['elements'], null, 'name')['BridgeAssignmentWarning'];
+        };
+        IPS_SetName($this->bridge, 'Office & Hall');
+        $this->assertFalse($warning($device)['visible']);
+        $this->receive($device, 'home/Desk', ['exposes' => [self::STATE], 'state' => 'OFF']);
+        $this->receive($group, 'home/Lights', ['exposes' => [self::STATE], 'state' => 'OFF']);
+        $this->receive($device, 'home/Desk/availability', ['state' => 'online']);
+        $variable = IPS_GetObjectIDByIdent('state', $device);
+        $groupState = IPS_GetObjectIDByIdent('state', $group);
+        $availability = IPS_GetObjectIDByIdent('device_status', $device);
+        $before = $this->backdate($variable);
+        $previousGroup = $this->backdate($groupState);
+        $previousAvailability = $this->backdate($availability);
+        $second = $this->instance(self::BRIDGE, base: '/home/');
+        IPS_SetName($second, 'Second bridge');
+        foreach ([$this->bridge, $second, $device, $group] as $id) {
+            $field = $warning($id);
+            $this->assertTrue($field['visible']);
+            foreach (['Office & Hall', 'Second bridge', '#' . $this->bridge, '#' . $second, '#' . $this->gateway, 'home'] as $part) {
+                $this->assertStringContainsString($part, $field['caption']);
+            }
+        }
+        $this->receive($device, 'home/Desk', ['state' => 'OFF']);
+        $this->receive($device, 'home/Desk', ['state' => 'ON'], true);
+        $this->receive($group, 'home/Lights', ['state' => 'ON']);
+        $this->receive($device, 'home/Desk/availability', ['state' => 'offline']);
+        $this->assertFalse(GetValue($variable));
+        $this->assertSame($before, IPS_GetVariable($variable));
+        $this->assertSame($previousGroup, IPS_GetVariable($groupState));
+        $this->assertSame($previousAvailability, IPS_GetVariable($availability));
+
+        IPS_SetProperty($second, 'MQTTBaseTopic', 'Home');
+        IPS_ApplyChanges($second);
+        foreach ([$this->bridge, $second, $device, $group] as $id) {
+            $this->assertFalse($warning($id)['visible']);
+        }
+        $this->receive($device, 'home/Desk', ['state' => 'ON']);
+        $this->receive($group, 'home/Lights', ['state' => 'ON']);
+        $this->assertTrue(GetValue($groupState));
+        $this->assertTrue(GetValue($variable));
+    }
+
     public function testBaseAliasConfiguratorKeepsTheOriginalInstances(): void
     {
         $device = $this->instance(self::DEVICE, ['MQTTTopic' => 'Desk', 'IEEE' => self::A], 'home/');

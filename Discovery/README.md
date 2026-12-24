@@ -59,7 +59,9 @@ Benutzername und Passwort sind von dieser Auswahl unabhängig. Leere Zugangsdate
 
 Die Zertifikatsprüfung betrifft ausschließlich die direkte Suche der Discovery an externen MQTT-Brokern. Bereits konfigurierte Zigbee2MQTT-Instanzen kommunizieren weiterhin über ihren vorhandenen Symcon-MQTT-Splitter.
 
-Wird eine Zeile selektiert und die Schaltfläche `Erstellen` betätigt, so wird automatisch eine [Konfigurator](../Configurator/README.md)-Instanz, und bei Angabe eines externen Brokern auch der benötigten MQTT-Client mit  Client Socket, in Symcon angelegt.  
+Die Discovery erkennt vorhandene [Konfiguratoren](../Configurator/README.md) am MQTT-Gateway und Basistopic. Am selben Gateway gelten `home`, `/home` und `home/` als gleich. Groß- und Kleinschreibung und innere Schrägstriche bleiben relevant. Bei mehreren Treffern zeigt die Discovery die Namen und IDs an. Für dieses Ziel bietet sie weder eine Neuanlage noch einen Umzug an.
+
+Mit **Erstellen** legen Sie einen fehlenden Konfigurator und bei einem externen Broker den benötigten MQTT-Client mit Client Socket an. Eine Bridge wird dabei nicht angelegt.
 
 Über den Button `Konfigurieren` wird die weitere Konfiguration in der [Konfigurator](../Configurator/README.md)-Instanz fortgesetzt.  
 

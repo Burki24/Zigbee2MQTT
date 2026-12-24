@@ -5,6 +5,7 @@ require_once dirname(__DIR__) . '/libs/BufferHelper.php';
 require_once dirname(__DIR__) . '/libs/InstanceConnectionHelper.php';
 require_once dirname(__DIR__) . '/libs/SemaphoreHelper.php';
 require_once dirname(__DIR__) . '/libs/MQTTHelper.php';
+require_once dirname(__DIR__) . '/libs/BridgeAssignmentWarning.php';
 require_once dirname(__DIR__) . '/libs/AttributeArrayHelper.php';
 require_once dirname(__DIR__) . '/libs/Maintenance/StaleVariableCleanupHelper.php';
 require_once __DIR__ . '/Helper/BridgeRequestHelper.php';
@@ -79,6 +80,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
     use \Zigbee2MQTT\InstanceConnectionHelper;
     use \Zigbee2MQTT\Semaphore;
     use \Zigbee2MQTT\SendData;
+    use \Zigbee2MQTT\BridgeAssignmentWarning;
     use \Zigbee2MQTT\AttributeArrayHelper;
 
     /**
@@ -159,6 +161,8 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         //Never delete this line!
         parent::Create();
         $this->RegisterTransactionCounter();
+        $this->RegisterAttributeString('LoggedBridgeConflict', '');
+        $this->RegisterMessage(0, IPS_KERNELMESSAGE);
         $this->RegisterAttributeArray(self::ATTRIBUTE_REPORTED_MQTT_PROTOCOL, []);
         $this->RegisterPropertyString(self::MQTT_BASE_TOPIC, '');
         $this->RegisterPropertyInteger(self::MQTT_PUBLISH_QOS, 0);
@@ -264,6 +268,8 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         }
 
         $this->SetSummary($BaseTopic);
+        $this->TryUpdateFormField('BridgeAssignmentPreview', 'visible', false);
+        $this->RefreshBridgeAssignmentWarning();
 
         $restartPresentation = $this->BuildBridgeEnumerationPresentation([
             $this->BuildBridgeEnumerationOption(0, 'Restart', 0xFF0000),
@@ -340,6 +346,10 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
      */
     public function MessageSink(int $TimeStamp, int $SenderID, int $Message, array $Data): void
     {
+        $this->HandleBridgeAssignmentMessage($SenderID, $Message, $Data);
+        if ($SenderID === $this->InstanceID && \in_array($Message, [FM_CONNECT, FM_DISCONNECT], true)) {
+            $this->TryUpdateFormField('BridgeAssignmentPreview', 'visible', false);
+        }
         if (($SenderID === $this->InstanceID && \in_array($Message, [FM_CONNECT, FM_DISCONNECT], true))
             || ($SenderID === $this->ReadAttributeInteger('ConnectionStatusParentID') && $SenderID > 0 && $Message === IM_CHANGESTATUS)
         ) {
@@ -432,6 +442,10 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
      */
     public function RequestAction(string $ident, mixed $value): void
     {
+        if ($ident === 'PreviewBridgeAssignment') {
+            $this->PreviewBridgeAssignment(\is_string($value) ? $value : '');
+            return;
+        }
         $helper = match ($ident) {
             'permit_join', 'StopPairing', 'log_level', 'restart_request'       => 'BridgeConfigurationCommandHelper',
             'StartPairing', 'UpdatePermitJoinStatus'                           => 'BridgePairingHelper',
@@ -1027,6 +1041,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
     private function GetConfigurationFormWithAvailableInstanceInterface(): string
     {
         $Form = json_decode(file_get_contents(__DIR__ . '/form.json'), true);
+        $this->RefreshBridgeAssignmentWarning($Form);
         $mqtt5 = $this->GetMqtt5GatewayID() !== 0;
         $this->SetBridgeFormField($Form, self::MQTT_PUBLISH_QOS, 'visible', $mqtt5);
         $this->SetBridgeFormField($Form, self::MQTT_PUBLISH_EXPIRY, 'visible', $mqtt5 && \function_exists('MOSQ5_Publish'));
@@ -1490,6 +1505,19 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         }
 
         return $updated && $warning === null;
+    }
+
+    /** Entwürfe nur im Formular prüfen, ohne Logeintrag oder Änderung der aktiven Zuordnung. */
+    private function PreviewBridgeAssignment(string $topic): void
+    {
+        $gateway = IPS_InstanceExists($this->InstanceID) ? IPS_GetInstance($this->InstanceID)['ConnectionID'] : 0;
+        $base = self::NormalizeMQTTBaseTopic($topic);
+        $matches = $gateway && $base !== '' && $base !== $this->MQTTBaseTopic()
+            ? array_diff($this->MatchingMQTTBridges($gateway, $base), [$this->InstanceID]) : [];
+        $caption = $matches ? sprintf($this->Translate('Another Bridge already uses this base topic on MQTT gateway #%d. Check the assignment before saving.'), $gateway)
+            . "\n" . $this->MQTTAssignmentNames($matches) : '';
+        $this->TryUpdateFormField('BridgeAssignmentPreview', 'caption', $caption);
+        $this->TryUpdateFormField('BridgeAssignmentPreview', 'visible', $caption !== '');
     }
 
     /**

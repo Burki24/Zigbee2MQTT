@@ -210,6 +210,23 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
         return time();
     }
 
+    /** Zeigt die gespeicherte Zuordnung unabhängig von der Erreichbarkeit des Brokers. */
+    private function BridgeAssignmentCaption(): string
+    {
+        $gateway = IPS_InstanceExists($this->InstanceID) ? IPS_GetInstance($this->InstanceID)['ConnectionID'] : 0;
+        $base = $this->MQTTBaseTopic();
+        if (!$gateway || $base === '') {
+            return $this->Translate('Select an MQTT gateway and base topic to check the Bridge assignment.');
+        }
+        $matches = $this->MatchingMQTTBridges($gateway, $base);
+        $message = match (\count($matches)) {
+            0       => $this->Translate('No Bridge for MQTT gateway #%d and base topic "%s". Check the assignment before creating a Bridge.'),
+            1       => $this->Translate('Bridge for MQTT gateway #%d and base topic "%s"'),
+            default => $this->Translate('Multiple Bridges for MQTT gateway #%d and base topic "%s". Check the assignment. Switching commands are blocked.')
+        };
+        return sprintf($message, $gateway, $base) . ($matches ? "\n" . $this->MQTTAssignmentNames($matches) : '');
+    }
+
     /**
      * Baut das Configurator-Formular nach Aktivierung des Reload-Schutzes auf.
      */
@@ -219,6 +236,7 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
         if (($this->GetStatus() == IS_CREATING) || (IPS_GetKernelRunlevel() != KR_READY)) {
             return json_encode($Form);
         }
+        $Form['elements'][] = ['type' => 'Label', 'name' => 'BridgeAssignment', 'caption' => $this->BridgeAssignmentCaption()];
         if (!$this->HasActiveParent()) {
             $Form['actions'][0]['expanded'] = false;
             $Form['actions'][1]['expanded'] = false;
@@ -792,59 +810,16 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
     private function GetIPSInstancesByBaseTopic(string $GUID, string $BaseTopic): array
     {
         $Devices = [];
-        $InstanceIDList = array_filter(IPS_GetInstanceListByModuleID($GUID), [$this, 'FilterInstancesByConnection']);
+        $gateway = IPS_GetInstance($this->InstanceID)['ConnectionID'];
+        $InstanceIDList = $this->MatchingMQTTInstances(IPS_GetInstanceListByModuleID($GUID), $gateway, $BaseTopic);
         foreach ($InstanceIDList as $InstanceID) {
-            if ($this->MQTTBaseTopic($InstanceID) === $BaseTopic) {
-                $Devices[$InstanceID] = @IPS_GetProperty($InstanceID, self::MQTT_TOPIC);
-            }
+            $Devices[$InstanceID] = @IPS_GetProperty($InstanceID, self::MQTT_TOPIC);
         }
         return $Devices;
     }
 
-    /**
-     * FilterInstances
-     *
-     * @param  int $InstanceID
-     *
-     * @return bool
-     *
-     * @uses Zigbee2MQTTConfigurator::FilterInstancesByConnection()
-     * @uses Zigbee2MQTTConfigurator::FilterInstancesByBaseTopic()
-     */
     private function FilterInstances(int $InstanceID): bool
     {
-        return
-            $this->FilterInstancesByConnection($InstanceID)
-         && (
-             $this->FilterInstancesByBaseTopic($InstanceID)
-         );
-    }
-
-    /**
-     * FilterInstancesByConnection
-     *
-     * @param  int $InstanceID
-     *
-     * @return bool
-     *
-     * @uses IPS_GetInstance()
-     */
-    private function FilterInstancesByConnection(int $InstanceID): bool
-    {
-        return IPS_GetInstance($InstanceID)['ConnectionID'] == IPS_GetInstance($this->InstanceID)['ConnectionID'];
-    }
-
-    /**
-     * FilterInstancesByBaseTopic
-     *
-     * @param  int $InstanceID
-     *
-     * @return bool
-     *
-     * @uses IPS_GetProperty()
-     */
-    private function FilterInstancesByBaseTopic(int $InstanceID): bool
-    {
-        return $this->MQTTBaseTopic($InstanceID) === $this->MQTTBaseTopic();
+        return $this->MatchesMQTTAssignment($InstanceID, IPS_GetInstance($this->InstanceID)['ConnectionID'], $this->MQTTBaseTopic());
     }
 }

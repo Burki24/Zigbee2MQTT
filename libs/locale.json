@@ -1,6 +1,8 @@
 {
     "translations": {
         "de": {
+            "Warning: Multiple Bridges use MQTT gateway #%d and base topic \"%s\".": "Warnung: Mehrere Bridges verwenden das MQTT-Gateway #%d und das Basistopic „%s“.",
+            "New device and group states and switching commands are blocked. Check each Bridge. Assign only one Bridge per gateway and base topic.": "Geräte und Gruppen behalten ihren letzten Zustand. Schaltbefehle sind gesperrt. Prüfen Sie die Zuordnung. Verwenden Sie pro Gateway und Basistopic nur eine Bridge.",
             "Ambiguous MQTT name \"%s\". Choose a different friendly name in Zigbee2MQTT.": "Der MQTT-Name „%s“ ist mehrdeutig. Bitte in Zigbee2MQTT einen anderen Namen wählen.",
             "Invalid or reserved MQTT name. Choose a different friendly name.": "Der MQTT-Name ist ungültig oder reserviert. Bitte einen anderen Namen wählen.",
             "MQTT name conflicts with an existing device or group. Choose a different friendly name.": "Der MQTT-Name kollidiert mit einem vorhandenen Gerät oder einer Gruppe. Bitte einen anderen Namen wählen.",

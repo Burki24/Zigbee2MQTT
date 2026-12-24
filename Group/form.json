@@ -23,6 +23,12 @@
             "onClick": "IPS_RequestAction($id, 'RefreshGroupInfo', true);"
         },
         {
+            "type": "Label",
+            "name": "BridgeAssignmentWarning",
+            "caption": "",
+            "visible": false
+        },
+        {
             "type": "ExpansionPanel",
             "name": "GroupMembersSettings",
             "caption": "Group members",

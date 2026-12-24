@@ -81,6 +81,10 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## New
 
+- **Discovery and configurator.** Discovery recognizes existing configurators even with leading or trailing slashes in the base topic. If several match, creation and migration are unavailable for that target. The configurator shows the matching Bridge name and ID. The Bridge warns before saving a base topic already used on the same gateway.
+
+- **Bridge, devices and groups.** Configuration forms warn when multiple Bridges share the same MQTT gateway and base topic. They list the matching Bridges by name and ID. Symcon logs each conflict once. Existing recipient checks remain in effect.
+
 - **Bridge.** **Check variable names** now appears under **Advanced administration → Variable maintenance** together with its results, rename actions and JSON export.
 
 - **Bridge.** Under **Check variable names**, each suggestion list now has its own **Apply all** button. The preview includes filtered rows. Names change only after confirmation.

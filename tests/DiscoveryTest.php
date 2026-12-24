@@ -258,6 +258,33 @@ class DiscoveryTest extends DumpInclude
         $this->assertSame(0, IPS_GetInstance($configs[0])['ConnectionID']);
     }
 
+    public function testDiscoveryDropsPendingMoveWhenTargetBecomesAmbiguous(): void
+    {
+        $gateway = IPS_CreateInstance('{6179ED6A-FC31-413C-BB8E-1204150CF376}');
+        IPS_ConnectInstance($gateway, IPS_CreateInstance('{6179ED6A-FC31-413C-BB8E-1204150CF376}'));
+        $source = IPS_CreateInstance('{D30BADA8-F261-4D9F-89A9-2E9961AF021F}');
+        IPS_SetProperty($source, 'MQTTBaseTopic', '/home/');
+        IPS_ApplyChanges($source);
+        $discovery = $this->createMoveDiscovery([$gateway => ['home']]);
+        $form = json_decode($discovery->GetConfigurationForm(), true);
+        $move = array_column($form['actions'], null, 'name')['ConfiguratorMove'];
+        $discovery->RequestAction('SelectConfiguratorMove', $move['options'][1]['value']);
+        $form = json_decode($discovery->GetConfigurationForm(), true);
+        $this->assertSame($source, $form['actions'][1]['values'][0]['instanceID']);
+        $this->assertSame('/home/', $form['actions'][1]['values'][0]['create'][0]['configuration']['MQTTBaseTopic']);
+        foreach (['home', '/home'] as $topic) {
+            $id = IPS_CreateInstance('{D30BADA8-F261-4D9F-89A9-2E9961AF021F}');
+            IPS_SetProperty($id, 'MQTTBaseTopic', $topic);
+            IPS_ConnectInstance($id, $gateway);
+            IPS_ApplyChanges($id);
+        }
+        $form = json_decode($discovery->GetConfigurationForm(), true);
+        $this->assertSame('', array_column($form['actions'], null, 'name')['ConfiguratorMove']['value']);
+        $this->assertSame([$source], array_column($form['actions'][1]['values'], 'instanceID'));
+        $this->assertSame([], array_column($form['actions'][1]['values'], 'create'));
+        $this->assertSame(0, IPS_GetInstance($source)['ConnectionID']);
+    }
+
     public function testManualBrokerCanExplicitlyReuseExistingConfigurator(): void
     {
         $config = IPS_CreateInstance('{D30BADA8-F261-4D9F-89A9-2E9961AF021F}');
@@ -274,6 +301,39 @@ class DiscoveryTest extends DumpInclude
         $this->assertSame($config, $form['actions'][1]['values'][0]['instanceID']);
         $this->assertSame('broker.test', $form['actions'][1]['values'][0]['create'][2]['configuration']['Host']);
         $this->assertSame(0, IPS_GetInstance($config)['ConnectionID']);
+    }
+
+    public function testDiscoveryPreventsDuplicateConfiguratorOffersOnSameGateway(): void
+    {
+        $gateway = IPS_CreateInstance('{6179ED6A-FC31-413C-BB8E-1204150CF376}');
+        IPS_ConnectInstance($gateway, IPS_CreateInstance('{6179ED6A-FC31-413C-BB8E-1204150CF376}'));
+        $discovery = $this->createMoveDiscovery([$gateway => ['home', '/home/', 'Home', '0', '///']]);
+        $ids = [];
+        foreach (['/home/', 'home'] as $topic) {
+            $id = IPS_CreateInstance('{D30BADA8-F261-4D9F-89A9-2E9961AF021F}');
+            $ids[] = $id;
+            IPS_SetProperty($id, 'MQTTBaseTopic', $topic);
+            IPS_ConnectInstance($id, $gateway);
+            IPS_ApplyChanges($id);
+            $form = json_decode($discovery->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
+            $rows = array_column($form['actions'][1]['values'], null, 'topic');
+            $this->assertSame(['Home', '0'], array_column(array_filter($form['actions'][1]['values'], static fn ($row) => !$row['instanceID']), 'topic'));
+            if (\count($ids) === 1) {
+                $this->assertSame($id, $rows['home']['instanceID']);
+                $this->assertSame($topic, $rows['home']['create'][0]['configuration']['MQTTBaseTopic']);
+            } else {
+                $this->assertArrayNotHasKey('home', $rows);
+                $warning = implode(' ', array_column($form['elements'], 'caption'));
+                foreach ([$gateway, ...$ids] as $existingID) {
+                    $this->assertStringContainsString('#' . $existingID, $warning);
+                }
+                $this->assertFalse(array_column($form['actions'], null, 'name')['ConfiguratorMove']['visible']);
+            }
+        }
+        IPS_DisconnectInstance($id);
+        $form = json_decode($discovery->GetConfigurationForm(), true);
+        $this->assertSame($ids[0], $form['actions'][1]['values'][0]['instanceID']);
+        $this->assertSame([], $form['elements']);
     }
 
     public function testManualBrokerDuplicatesUseBrokerIdentityAndTopic(): void
@@ -328,6 +388,20 @@ class DiscoveryTest extends DumpInclude
         $discovery->ManuelTopics = ['other/z2m'];
         $form = json_decode($discovery->GetConfigurationForm(), true);
         $this->assertSame(['zigbee2mqtt', 'other/z2m'], array_column($form['actions'][1]['values'], 'topic'));
+
+        $manual = $this->createMoveDiscovery([]);
+        $manual->ManuelBrokerConfig = $broker;
+        $manual->ManuelTopics = ['/zigbee2mqtt/', 'zigbee2mqtt'];
+        $form = json_decode($manual->GetConfigurationForm(), true);
+        $this->assertSame([$config], array_column($form['actions'][1]['values'], 'instanceID'));
+        $second = IPS_CreateInstance('{D30BADA8-F261-4D9F-89A9-2E9961AF021F}');
+        IPS_SetProperty($second, 'MQTTBaseTopic', 'zigbee2mqtt/');
+        IPS_ConnectInstance($second, $splitter);
+        IPS_ApplyChanges($second);
+        $form = json_decode($manual->GetConfigurationForm(), true);
+        $this->assertSame([], $form['actions'][1]['values']);
+        $this->assertStringContainsString('#' . $second, $form['elements'][0]['caption']);
+        $this->assertStringNotContainsString('secret', json_encode($form['elements']));
     }
 
     public function testDiscoveryMatchesSameBaseTopicBySplitter(): void
@@ -364,11 +438,11 @@ class DiscoveryTest extends DumpInclude
             }
         };
         $discovery->Create();
-        $matcher = new \ReflectionMethod($discovery, 'FindConfigurator');
+        $matcher = new \ReflectionMethod($discovery, 'MatchingConfigurators');
         $known = array_fill_keys($configs, 'shared/z2m');
-        $this->assertFalse($matcher->invoke($discovery, 'shared/z2m', $known, 0));
-        $this->assertFalse($matcher->invoke($discovery, 'other/z2m', $known, $servers[0]));
-        $this->assertFalse($matcher->invoke($discovery, 'shared/z2m', $known));
+        $this->assertSame([], $matcher->invoke($discovery, 'shared/z2m', $known, 0));
+        $this->assertSame([], $matcher->invoke($discovery, 'other/z2m', $known, $servers[0]));
+        $this->assertSame([], $matcher->invoke($discovery, 'shared/z2m', $known));
         $discovery->RequestAction('RefreshDiscoveryCache', true);
         $form = json_decode($discovery->GetConfigurationForm(), true);
         $this->assertSame(array_reverse($configs), array_column($form['actions'][1]['values'], 'instanceID'));

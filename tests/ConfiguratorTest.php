@@ -15,6 +15,49 @@ class ConfiguratorTest extends DumpInclude
     private const GROUP_MODULE_ID = '{11BF3773-E940-469B-9DD7-FB9ACD7199A2}';
     private const VIRTUAL_IO_MODULE_ID = '{6179ED6A-FC31-413C-BB8E-1204150CF376}';
 
+    public function testConfiguratorShowsBridgeAssignmentEvenWhenOffline(): void
+    {
+        $gateway = IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID);
+        $id = IPS_CreateInstance(self::CONFIGURATOR_MODULE_ID);
+        IPS_SetProperty($id, 'MQTTBaseTopic', '/home');
+        IPS_ConnectInstance($id, $gateway);
+        IPS_ApplyChanges($id);
+        $configurator = new class($id) extends Zigbee2MQTTConfigurator {
+            protected function HasActiveParent(): bool
+            {
+                return false;
+            }
+
+            protected function ReadPropertyString(string $Name): string
+            {
+                return IPS_GetProperty($this->InstanceID, $Name);
+            }
+        };
+        $configurator->Create();
+        $assignment = static function () use ($configurator): string
+        {
+            $form = json_decode($configurator->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
+            return array_column($form['elements'], 'caption', 'name')['BridgeAssignment'] ?? '';
+        };
+        $this->assertStringContainsString('No Bridge', $assignment());
+        foreach (['home/', 'home'] as $index => $base) {
+            $bridge = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
+            IPS_SetName($bridge, 'Bridge ' . $index);
+            IPS_SetProperty($bridge, 'MQTTBaseTopic', $base);
+            IPS_ApplyChanges($bridge);
+            IPS_ConnectInstance($bridge, $gateway);
+            $caption = $assignment();
+            $this->assertStringContainsString('#' . $gateway, $caption);
+            $this->assertStringContainsString('#' . $bridge, $caption);
+            $this->assertStringContainsString('Bridge 0', $caption);
+        }
+        $this->assertStringContainsString('Multiple Bridges', $caption);
+        IPS_DisconnectInstance($bridge);
+        IPS_ConnectInstance($bridge, IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID));
+        $this->assertStringNotContainsString('Bridge 1', $assignment());
+        $this->assertSame('/home', IPS_GetProperty($id, 'MQTTBaseTopic'));
+    }
+
     public function testAmbiguousFriendlyNamesAreListedWithoutChangingExistingAssignments(): void
     {
         $splitter = IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID);

@@ -50,7 +50,9 @@ Das Modul benennt nichts automatisch um. Ändere betroffene Namen bei Bedarf man
 
 Der Konfigurator liest die von Zigbee2MQTT bereitgestellten Geräte und Gruppen aus und gleicht sie mit den vorhandenen Symcon-Instanzen ab. Voraussetzung ist eine passende [Bridge-Instanz](../Bridge/README.md) mit gleicher MQTT-Verbindung und gleichem MQTT-Basistopic.
 
-Richten Sie die Bridge bei der Ersteinrichtung als eigene Instanz im Symcon-Objektbaum ein. Installieren oder aktualisieren Sie anschließend in der Bridge-Konfiguration die [Symcon-Erweiterung in Zigbee2MQTT](../README.md).
+Unter dem Basistopic zeigt der Konfigurator die passende Bridge mit Name und Instanz-ID an, auch bei inaktivem Gateway. Fehlt die Bridge oder passen mehrere, prüfen Sie zuerst Gateway und Basistopic der vorhandenen Instanzen. Der Konfigurator erstellt keine Bridge.
+
+Nur wenn für dieses Netz noch keine Bridge vorhanden ist, legen Sie sie als eigene Instanz im Symcon-Objektbaum an. Installieren oder aktualisieren Sie anschließend in der Bridge-Konfiguration die [Symcon-Erweiterung in Zigbee2MQTT](../README.md).
 
 Ist die Erweiterung verfügbar, werden die in Zigbee2MQTT bekannten Geräte und Gruppen sowie die dazugehörigen Symcon-Instanzen aufgelistet. Bereits vorhandene Geräte- und Gruppeninstanzen derselben MQTT-Verbindung und desselben Basistopics bleiben auch bei einer leeren Zigbee2MQTT-Geräteliste sichtbar.
 

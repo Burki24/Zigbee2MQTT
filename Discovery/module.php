@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 require_once dirname(__DIR__) . '/libs/ModuleConstants.php';
+require_once dirname(__DIR__) . '/libs/MQTTAssignment.php';
 require_once dirname(__DIR__) . '/libs/BufferHelper.php';
 require_once dirname(__DIR__) . '/libs/ModuleUpdateGuard.php';
 require_once dirname(__DIR__) . '/libs/phpMQTT.php';
@@ -19,6 +20,7 @@ require_once dirname(__DIR__) . '/libs/phpMQTT.php';
 class Zigbee2MQTTDiscovery extends IPSModuleStrict
 {
     use Zigbee2MQTT\Constants;
+    use Zigbee2MQTT\MQTTAssignment;
     use Zigbee2MQTT\BufferHelper;
 
     private const ATTRIBUTE_DISCOVERY_CACHE = 'DiscoveryCache';
@@ -464,13 +466,14 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
                 if (!IPS_InstanceExists((int) $SplitterId)) {
                     continue;
                 }
-                foreach ($Topics as $key => $Topic) {
-                    if ($this->IsManualBrokerSplitter((int) $SplitterId)) {
+                $manualBroker = $this->IsManualBrokerSplitter((int) $SplitterId);
+                foreach ($this->UniqueDiscoveryTopics($Topics) as $Topic) {
+                    if ($manualBroker) {
                         $KnownManualTopics[] = $Topic;
                     }
-                    $instanceID = $this->FindConfigurator($Topic, $IPSConfigurators, (int) $SplitterId);
-                    if ($instanceID) {
-                        unset($IPSConfigurators[$instanceID]);
+                    $instanceID = $this->ResolveDiscoveredConfigurator($Form, $IPSConfigurators, $Topic, (int) $SplitterId);
+                    if ($instanceID === null) {
+                        continue;
                     }
                     // Konfigeintrag mit Kette zu SplitterId
                     $value = []; //Array leeren
@@ -488,7 +491,7 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
                         [
                             'moduleID'      => self::GUID_MODULE_CONFIGURATOR,
                             'configuration' => [
-                                self::MQTT_BASE_TOPIC    => $Topic
+                                self::MQTT_BASE_TOPIC    => $instanceID ? IPS_GetProperty($instanceID, self::MQTT_BASE_TOPIC) : $Topic
                             ]
                         ],
                         [
@@ -509,14 +512,14 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
                 }
             }
         }
-        foreach ($this->ManuelTopics as $Topic) {
+        foreach ($this->UniqueDiscoveryTopics($this->ManuelTopics) as $Topic) {
             if (in_array($Topic, $KnownManualTopics, true)) {
                 //skip found topics
                 continue;
             }
-            $instanceID = $this->FindConfigurator($Topic, $IPSConfigurators);
-            if ($instanceID) {
-                unset($IPSConfigurators[$instanceID]);
+            $instanceID = $this->ResolveDiscoveredConfigurator($Form, $IPSConfigurators, $Topic);
+            if ($instanceID === null) {
+                continue;
             }
             // Konfigeintrag mit Kette für neuen MQTT-Client an externe Broker
             $value = []; //Array leeren
@@ -535,7 +538,7 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
                 [
                     'moduleID'      => self::GUID_MODULE_CONFIGURATOR,
                     'configuration' => [
-                        self::MQTT_BASE_TOPIC    => $Topic
+                        self::MQTT_BASE_TOPIC    => $instanceID ? IPS_GetProperty($instanceID, self::MQTT_BASE_TOPIC) : $Topic
                     ]
                 ],
                 [
@@ -579,6 +582,7 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
             $Candidate = $MoveCandidates[$Selection];
             $Values[$Candidate['row']]['instanceID'] = $Candidate['id'];
             $Values[$Candidate['row']]['name'] = IPS_GetName($Candidate['id']);
+            $Values[$Candidate['row']]['create'][0]['configuration'][self::MQTT_BASE_TOPIC] = IPS_GetProperty($Candidate['id'], self::MQTT_BASE_TOPIC);
             unset($IPSConfigurators[$Candidate['id']]);
         }
         foreach ($Form['actions'] as &$Action) {
@@ -753,28 +757,48 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
             || time() - (int) $cache['timestamp'] >= self::DISCOVERY_CACHE_TTL_SECONDS;
     }
 
-    /**
-     * Matches configurators only within the discovered MQTT connection.
-     */
-    private function FindConfigurator(string $topic, array $configurators, ?int $splitterID = null): int|false
+    private function UniqueDiscoveryTopics(array $topics): array
     {
+        $normalized = array_map(self::NormalizeMQTTBaseTopic(...), $topics);
+        return array_unique(array_diff($normalized, ['']));
+    }
+
+    /** Mehrdeutige Treffer weder neu anlegen noch als Verschiebeziel oder -quelle anbieten. */
+    private function ResolveDiscoveredConfigurator(array &$form, array &$available, string $topic, ?int $gateway = null): ?int
+    {
+        $matches = $this->MatchingConfigurators($topic, $available, $gateway);
+        foreach ($matches as $id) {
+            unset($available[$id]);
+        }
+        if (\count($matches) <= 1) {
+            return $matches[0] ?? 0;
+        }
+        $connection = $gateway === null ? $this->Translate('External broker') : $this->FormatGateway($gateway) . ' (#' . $gateway . ')';
+        $form['elements'][] = [
+            'type'    => 'Label',
+            'caption' => sprintf($this->Translate('Multiple configurators for %s and base topic "%s". Check the existing instances before creating another one.'), $connection, $topic)
+                . "\n" . $this->MQTTAssignmentNames($matches)
+        ];
+        return null;
+    }
+
+    private function MatchingConfigurators(string $topic, array $configurators, ?int $splitterID = null): array
+    {
+        if ($splitterID !== null) {
+            return $this->MatchingMQTTInstances(array_keys($configurators, $topic, true), $splitterID, $topic);
+        }
+        // Für einen externen Broker gibt es noch keine ausgewählte Gateway-ID.
         $matches = [];
         foreach ($configurators as $instanceID => $baseTopic) {
-            if ($baseTopic !== $topic) {
+            if ($baseTopic !== $topic || !IPS_InstanceExists($instanceID)) {
                 continue;
             }
             $parentID = IPS_GetInstance($instanceID)['ConnectionID'];
-            if ($splitterID !== null) {
-                if ($parentID === $splitterID) {
-                    $matches[] = $instanceID;
-                }
-                continue;
-            }
             if ($this->IsManualBrokerSplitter($parentID)) {
                 $matches[] = $instanceID;
             }
         }
-        return \count($matches) === 1 ? $matches[0] : false;
+        return $matches;
     }
 
     /**
@@ -824,7 +848,7 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
         $ConfiguratorList = [];
         $InstanceIDList = IPS_GetInstanceListByModuleID(self::GUID_MODULE_CONFIGURATOR);
         foreach ($InstanceIDList as $InstanceID) {
-            $ConfiguratorList[$InstanceID] = @IPS_GetProperty($InstanceID, self::MQTT_BASE_TOPIC);
+            $ConfiguratorList[$InstanceID] = $this->MQTTBaseTopic($InstanceID);
         }
         return $ConfiguratorList;
     }

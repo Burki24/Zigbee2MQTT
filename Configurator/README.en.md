@@ -43,7 +43,9 @@ The module never renames anything automatically. If needed, rename affected devi
 
 The Devices list is initially expanded; Groups is initially collapsed. Technical columns such as network address, description and power source are hidden by default. The screenshot shows both lists expanded for explanation. The row colors follow the [standard Symcon configurator conventions](https://www.symcon.de/en/service/documentation/basics/instances/configurators/).
 
-During initial setup, create the Bridge as a separate instance in the Symcon object tree and use it to install or update the Symcon extension. Then refresh the configurator lists.
+Below the base topic, the configurator shows the matching Bridge name and instance ID even when the gateway is inactive. If no Bridge or several Bridges match, check the gateway and base topic of the existing instances first. The configurator does not create Bridges.
+
+Only create a separate Bridge in the Symcon object tree if this network has none. Use the Bridge to install or update the Symcon extension. Then refresh the configurator lists.
 
 ### Topic hierarchy
 

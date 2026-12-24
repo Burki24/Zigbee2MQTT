@@ -22,6 +22,7 @@ require_once __DIR__ . '/Visualization/TileHelpers/SecurityTileHelper.php';
 require_once __DIR__ . '/Visualization/TileHelpers/WindowHandleTileHelper.php';
 require_once __DIR__ . '/Visualization/TileHelpers/ActionTileHelper.php';
 require_once __DIR__ . '/MQTTHelper.php';
+require_once __DIR__ . '/BridgeAssignmentWarning.php';
 require_once __DIR__ . '/ColorHelper.php';
 require_once __DIR__ . '/ModulHelper/DeviceCommandHelper.php';
 require_once __DIR__ . '/ModulHelper/PayloadStructureHelper.php';
@@ -90,6 +91,7 @@ abstract class ModulBase extends \IPSModuleStrict
     use WindowHandleTileHelper;
     use ActionTileHelper;
     use SendData;
+    use BridgeAssignmentWarning;
     private const MINIMAL_MODUL_VERSION = 5.1;
 
     /**
@@ -536,6 +538,7 @@ abstract class ModulBase extends \IPSModuleStrict
 
         $this->RegisterMessage($this->InstanceID, IM_CHANGESTATUS);
         $this->RegisterMessage($this->InstanceID, FM_CONNECT);
+        $this->RegisterMessage($this->InstanceID, FM_DISCONNECT);
     }
 
     /**
@@ -559,6 +562,7 @@ abstract class ModulBase extends \IPSModuleStrict
         parent::ApplyChanges();
 
         $BaseTopic = $this->MQTTBaseTopic();
+        $this->RefreshBridgeAssignmentWarning();
         $MQTTTopic = $this->ReadPropertyString(self::MQTT_TOPIC);
         $this->TraceHelperCall('MQTTHelper', 'ClearTransactionData', fn (): mixed => $this->ClearTransactionData());
         if ($BaseTopic === '' || $MQTTTopic === '') {
@@ -623,6 +627,7 @@ abstract class ModulBase extends \IPSModuleStrict
     public function MessageSink(int $Time, int $SenderID, int $Message, array $Data): void
     {
         parent::MessageSink($Time, $SenderID, $Message, $Data);
+        $this->HandleBridgeAssignmentMessage($SenderID, $Message, $Data);
         if ($SenderID != $this->InstanceID) {
             return;
         }

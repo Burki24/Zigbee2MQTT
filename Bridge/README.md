@@ -80,7 +80,13 @@ Die Bridge erkennt den MQTT 5 Client aus MQTT5Klient und aus dem früheren Mosqu
 
 **Zuordnung zum MQTT-Netz.** Verwenden Sie pro MQTT-Splitter und Basistopic eine Bridge. Beim Senden, beim Empfang und bei der Empfängerprüfung ignoriert das Modul äußere Schrägstriche in der Konfiguration. So verwenden `home`, `/home` und `home/` das Topic `home/Lampe/set`. Die gespeicherten Einstellungen bleiben erhalten. Groß- und Kleinschreibung und innere Schrägstriche bleiben relevant. Eingehende MQTT-Topics müssen genau passen.
 
+Beim Ändern des Basistopics warnt die Bridge vor dem Speichern, wenn eine andere Bridge am aktuellen Gateway dieses Topic bereits verwendet. Beim Wechsel des Gateways erfolgt die Prüfung, sobald Symcon die neue Verbindung meldet. Die Vorschau sendet keine MQTT-Nachricht und ändert keine Zuordnung.
+
 Passen mehrere Bridges zum selben Netz, sperrt das Modul Geräte- und Gruppenschaltbefehle, Szenen und Namensänderungen. Geräte und Gruppen übernehmen in diesem Fall keine neuen Zustandsmeldungen. Prüfen Sie die MQTT-Verbindung und das Basistopic jeder Bridge. Installationen ohne Bridge bleiben nutzbar. Ohne Bestandslisten ist der Schutz vor einer Neubelegung von Namen eingeschränkt.
+
+**Warnung bei doppelter Zuordnung.** Die Formulare der betroffenen Bridges, Geräte und Gruppen zeigen die Gateway-ID, das Basistopic und alle passenden Bridges mit Namen und Instanz-ID. Die Bridge mit der kleinsten ID schreibt einmal pro Konflikt eine Warnung ins Meldungsfenster. Vergleichen Sie die Zuordnung mit Ihrer Zigbee2MQTT-Konfiguration und korrigieren Sie die falsch zugeordnete Bridge. Bestehende Geräte und Gruppen müssen Sie dafür nicht neu anlegen.
+
+Im MQTT-Debug des Gateways können Sie eingehende Meldungen weiterhin prüfen. Die angezeigten Variablen behalten den letzten übernommenen Stand. Auch eine Aktualisierung mit demselben Wert könnte eine Automation auslösen. Sobald die Zuordnung eindeutig ist, verschwindet die Warnung automatisch. Die nächste gültige Meldung wird wieder verarbeitet. Während des Konflikts verworfene Meldungen werden nicht nachträglich eingespielt.
 
 **Geräte- und Gruppenlisten.** Die Bridge prüft jede Meldung auf `bridge/devices` und `bridge/groups` vor der Übernahme. Bei fehlerhaftem JSON, einem Objekt wie `{}` oder einem unbrauchbaren Eintrag behält sie die letzte gültige Liste samt Empfangszeitpunkt. Das gilt auch für gespeicherte MQTT-Meldungen mit Retain-Flag. Eine leere Liste `[]` leert gezielt den jeweiligen Bestand.
 

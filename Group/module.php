@@ -403,6 +403,7 @@ class Zigbee2MQTTGroup extends \Zigbee2MQTT\ModulBase
     private function GetConfigurationFormWithAvailableInstanceInterface(): string
     {
         $Form = json_decode(file_get_contents(__DIR__ . '/form.json'), true);
+        $this->RefreshBridgeAssignmentWarning($Form);
         return json_encode($this->PrepareLocalVariableMaintenanceForm($this->BuildGroupConfigurationForm($Form)));
     }
 

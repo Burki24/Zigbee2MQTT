@@ -52,6 +52,8 @@ Discovery never automatically falls back from a failed TLS connection to unencry
 
 ## Reusing an existing configurator
 
+Discovery matches configurators by MQTT gateway and base topic. On the same gateway, `home`, `/home` and `home/` match. Letter case and internal slashes remain significant. If several configurators match, Discovery shows their names and IDs and offers neither creation nor a move to this target. Creating a configurator does not create a Bridge.
+
 When moving an installation to another MQTT connection, **Reuse existing configurator (optional)** lets you explicitly select an existing configurator with the same base topic, including a disconnected configurator. Its configuration is offered for the chosen target. Selecting a candidate alone does not change a connection; you must deliberately apply the proposed configuration. Where several source or target connections exist, choose the intended combination explicitly.
 
 Configurators already connected to the matching broker remain associated with that connection. Identical base topics on different MQTT connections are not sufficient grounds to merge installations automatically.

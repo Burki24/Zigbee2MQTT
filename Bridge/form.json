@@ -1,9 +1,22 @@
 {
     "elements": [
         {
+            "type": "Label",
+            "name": "BridgeAssignmentWarning",
+            "caption": "",
+            "visible": false
+        },
+        {
             "type": "ValidationTextBox",
             "name": "MQTTBaseTopic",
-            "caption": "MQTT Base Topic"
+            "caption": "MQTT Base Topic",
+            "onChange": "IPS_RequestAction($id, 'PreviewBridgeAssignment', $MQTTBaseTopic);"
+        },
+        {
+            "type": "Label",
+            "name": "BridgeAssignmentPreview",
+            "caption": "",
+            "visible": false
         },
         {
             "type": "Select",
