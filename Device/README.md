@@ -580,6 +580,14 @@ Wählen Sie am Gerät **Geräteinformationen aktualisieren** und prüfen Sie die
 > [!WARNING]
 > **IMOU ZD1-EN und andere Kontakte.** Wechselt die Gerätebeschreibung von `alarm` zu `contact`, erzeugt das Modul aus dem Kontakt keinen Alarm mehr. Die alte Alarm-ID kann einen veralteten Wert anzeigen. Stellen Sie Ereignisse, Skripte und die Archivierung auf die neue Variable um. Prüfen Sie am Gerät, ob `contact = false` einen offenen Kontakt bedeutet.
 
+**Tasteraktionen und Übersetzungen**
+
+Die schreibgeschützte String-Variable `action` speichert den letzten Tastendruck. Die Wertanzeige ergänzt die von Zigbee2MQTT gelieferte Liste, sobald der Taster eine neue Aktion meldet. Bei `tripple` sehen Sie „Dreimal“. Für eine Automation verwenden Sie den exakten Wert `tripple`. Wählen Sie „Bei Aktualisierung“ und als Bedingung beispielsweise `action = single`, um das Wohnzimmerlicht bei jedem einfachen Tastendruck einzuschalten.
+
+Fehlt die Übersetzung, zeigt das Modul beispielsweise `new_gesture` als „New Gesture“ an. Beim ersten Lernen erscheint ein Hinweis in den Symcon-Meldungen. Die fehlenden Beschriftungen finden Sie unter **Expertenwerkzeuge → Zeige fehlende Übersetzungen** und beim Sammelabruf in der Bridge.
+
+Gelernte Werte bleiben nach einem Neustart und Geräteabruf erhalten. Das Modul lässt eigene Darstellungen unverändert. Mit **Auf Standard zurücksetzen** übernehmen Sie die Wertanzeige des Moduls. Gespeicherte MQTT-Meldungen mit Retain-Flag lösen keinen Tastendruck aus. Die Anzeige lernt pro Gerät bis zu 256 zusätzliche Werte mit jeweils bis zu 256 Byte. Darüber hinaus empfangene Werte aktualisieren weiterhin die Variable.
+
 **Beispiele für Automationen**
 
 - **Schalterkachel.** Bei einem gemeinsamen `state` mit `ON`/`OFF` und getrennten Kanälen wie `state_l1` und `state_l2` stehen unter „Gesamt“ eigene Tasten für Ein und Aus bereit. Werten Sie für den tatsächlichen Zustand der einzelnen Kanäle deren Meldungen aus.

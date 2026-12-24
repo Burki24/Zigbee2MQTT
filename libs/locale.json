@@ -47,6 +47,7 @@
             "Source": "Quelle",
             "State": "Status",
             "Action": "Aktion",
+            "No translation for button action %s. The display uses %s.": "Für die Tasteraktion %s fehlt eine Übersetzung. Die Wertanzeige verwendet %s.",
             "Active visualization:": "Aktive Visualisierung:",
             "Color": "Farbe",
             "Open color picker": "Farbauswahl öffnen",

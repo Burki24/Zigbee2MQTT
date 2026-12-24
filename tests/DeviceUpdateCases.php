@@ -437,6 +437,142 @@ trait DeviceUpdateCases
         $this->assertSilent();
     }
 
+    public function testButtonActionAcceptsRepeatedUndeclaredValues(): void
+    {
+        $this->install('Generic button', [self::choices('action', ['single', 'double'])]);
+        $id = $this->variable('action');
+        foreach (['single', 'on', 'off', 'New_Hold', '0'] as $value) {
+            $this->receive(['action' => $value]);
+            $this->assertSame($value, GetValue($id));
+            self::markConverterTimes($id);
+            $this->receive(['action' => $value]);
+            $this->assertGreaterThan(100, IPS_GetVariable($id)['VariableUpdated']);
+            $this->assertSame(90, IPS_GetVariable($id)['VariableChanged']);
+        }
+        $this->assertSame(array_fill(0, 10, 'action'), $this->device->writes);
+        $this->assertFalse(HasAction($id));
+        $this->assertSilent();
+    }
+
+    public function testButtonActionLearnsTranslatedOptionsAcrossRefreshAndRestart(): void
+    {
+        $field = self::choices('action', ['single', 'double']);
+        $this->install('Generic button', [$field]);
+        $id = $this->variable('action');
+        $expected = ['single' => 'Einmal', 'double' => 'Zweimal'];
+        $this->assertSame($expected, $this->buttonActionOptions($id));
+        $custom = IPS_GetVariable($id)['VariablePresentation'];
+        $custom['ICON'] = 'star';
+        IPS_SetVariableCustomPresentation($id, $custom);
+        IPS_SetName($id, 'Living room button');
+        foreach (['tripple' => 'Dreimal', 'release_2' => 'Freigabe 2', 'new_gesture' => 'New Gesture'] as $value => $caption) {
+            $this->receive(['action' => $value]);
+            $expected[$value] = $caption;
+            $this->assertSame($expected, $this->buttonActionOptions($id));
+            $this->assertSame($value, GetValue($id));
+        }
+        $this->receive(['action' => 'tripple']);
+        self::markConverterTimes($id);
+        $this->refresh([$field], true);
+        $this->assertSame($expected, $this->buttonActionOptions($id));
+        $updated = $field;
+        $updated['values'][] = 'tripple';
+        $this->refresh([$updated]);
+        $this->assertSame($expected, $this->buttonActionOptions($id));
+        $this->refresh([$field]);
+        $this->device->restartWithEmptyBuffers();
+        $this->assertSame($id, $this->variable('action'));
+        $this->assertSame($expected, $this->buttonActionOptions($id));
+        $this->assertSame($custom, IPS_GetVariable($id)['VariableCustomPresentation']);
+        $this->assertSame('Living room button', IPS_GetName($id));
+        $this->assertSame('tripple', GetValue($id));
+        $this->assertSame(100, IPS_GetVariable($id)['VariableUpdated']);
+        $this->assertSame(array_fill(0, 4, 'action'), $this->device->writes);
+        $this->assertFalse($this->device->SendSetCommand(['action' => 'tripple']));
+        $this->assertSilent();
+    }
+
+    public function testButtonActionKeepsCommandsAndReplacementDevicesSeparate(): void
+    {
+        $field = self::choices('action', ['single']);
+        $this->install('First button', [$field]);
+        $id = $this->variable('action');
+        $this->receive(['action' => 'double']);
+        $this->assertSame(['single' => 'Einmal', 'double' => 'Zweimal'], $this->buttonActionOptions($id));
+        $this->refresh([self::choices('action', ['single'], 3)]);
+        $this->receive(['action' => 'tripple']);
+        $this->assertSame(['action'], $this->device->writes);
+        $this->assertFalse($this->device->SendSetCommand(['action' => 'double']));
+        $this->device->definition['ieeeAddr'] = '0x00124b0000000002';
+        $this->refresh([$field]);
+        $this->assertSame(['single' => 'Einmal'], $this->buttonActionOptions($id));
+        $this->assertSilent();
+    }
+
+    public function testButtonActionAlsoLearnsForReadOnlyText(): void
+    {
+        $this->install('Text button', [['name' => 'action', 'property' => 'action', 'type' => 'text', 'access' => 1]]);
+        $id = $this->variable('action');
+        $this->receive(['action' => 'press_1']);
+        $this->assertSame('press_1', GetValue($id));
+        $this->device->restartWithEmptyBuffers();
+        $this->assertSame(['press_1' => 'Drücke 1'], $this->buttonActionOptions($id));
+        $this->assertSilent();
+    }
+
+    public function testButtonActionNotifiesOnceAndIncludesMissingCaptionInBridgeReport(): void
+    {
+        $this->install('Generic button', [self::choices('action', ['single', 'double'])]);
+        $this->device->notifications = [];
+        $this->receive(['action' => 'tripple']);
+        $this->receive(['action' => 'release_2']);
+        $this->receive(['action' => '0']);
+        $this->receive(['action' => 'old_gesture'], true);
+        $this->assertSame([], $this->device->notifications);
+        $this->receive(['action' => 'new_gesture']);
+        $this->assertCount(1, $this->device->notifications);
+        $this->assertStringContainsString('fehlt eine Übersetzung', $this->device->notifications[0]);
+        $this->assertStringContainsString('new_gesture', $this->device->notifications[0]);
+        $this->assertStringContainsString('New Gesture', $this->device->notifications[0]);
+        $this->assertContains(['value' => 'New Gesture'], $this->device->missingTranslations);
+        $this->receive(['action' => 'new_gesture']);
+        $this->device->restartWithEmptyBuffers();
+        $this->receive(['action' => 'new_gesture']);
+        $this->assertCount(1, $this->device->notifications);
+        $this->assertContains(['value' => 'New Gesture'], $this->device->missingTranslations);
+        $result = $this->device->UpdateDeviceVariables($this->gateway, 'lab');
+        $this->assertSame('ok', $result['status']);
+        $this->assertSame([['type' => 'value', 'value' => 'New Gesture']], $result['translations']);
+        $this->assertSilent();
+    }
+
+    public function testButtonActionDoesNotGrowDisplayForOversizedValues(): void
+    {
+        $this->install('Generic button', [self::choices('action', ['single'])]);
+        $id = $this->variable('action');
+        $value = str_repeat('x', 257);
+        $this->receive(['action' => $value]);
+        $this->assertSame($value, GetValue($id));
+        $this->assertSame(['single' => 'Einmal'], $this->buttonActionOptions($id));
+        $this->assertSilent();
+    }
+
+    public function testButtonActionIgnoresInvalidAndRetainedReports(): void
+    {
+        $this->install('Generic button', [self::choices('action', ['single']), self::choices('action_type', ['press'])]);
+        $this->receive(['action' => 'single']);
+        foreach (['', '  ', null, true, 5, [], ['value' => 'on']] as $value) {
+            $this->receive(['action' => $value]);
+        }
+        $this->receive(['action' => 'on'], true);
+        $this->receive(['action' => 'single'], true);
+        $this->receive(['action_type' => 'off']);
+        $this->assertSame(['single' => 'Einmal'], $this->buttonActionOptions($this->variable('action')));
+        $this->assertSame(['action'], $this->device->writes);
+        $this->assertSame('single', GetValue($this->variable('action')));
+        $this->assertSilent();
+    }
+
     public function testDeviceUpdateLegrandDelayedCopyAndDistinctPresses(): void
     {
         $this->install('ZLGP17/ZLGP18', [self::choices('action', ['press_once', 'press_twice'])]);
@@ -639,6 +775,15 @@ trait DeviceUpdateCases
         $this->device->RequestAction('RefreshBindingReportingInfo', true);
         $this->assertSame($old, $this->device->endpointDetails());
         $this->assertSilent();
+    }
+
+    private function buttonActionOptions(int $id): array
+    {
+        $display = IPS_GetVariable($id)['VariablePresentation'];
+        $this->assertSame(VARIABLE_PRESENTATION_VALUE_PRESENTATION, $display['PRESENTATION']);
+        $options = json_decode($display['OPTIONS'], true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame(count($options), count(array_unique(array_column($options, 'Value'))));
+        return array_column($options, 'Caption', 'Value');
     }
     private function publishEndpoints(array $endpoints, string $state = 'SUCCESSFUL', bool $retain = false): void
     {

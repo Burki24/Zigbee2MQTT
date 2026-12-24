@@ -339,6 +339,14 @@ Select **Refresh device information** on the individual device and review the va
 > [!WARNING]
 > **IMOU ZD1-EN and other contacts.** If the definition changes from `alarm` to `contact`, the module no longer generates an alarm from contact reports. The old alarm ID may show a stale value. Move events, scripts and logging to the new variable. Check on the device whether `contact = false` means open.
 
+**Button actions and translations**
+
+The read-only string variable `action` stores the last button press. Its value display adds new actions to the list supplied by Zigbee2MQTT as soon as the button reports them. Use the exact reported value in automations, even if the display shows a translated label. For example, trigger on every update and check `action = single` to turn on the living room light on every single press.
+
+If a translation is missing, the display formats the value for readability, for example `new_gesture` becomes “New Gesture”. Symcon logs a notice when the device first learns the value. Review missing labels under **Expert tools → Show missing translations** or in the Bridge bulk refresh report.
+
+Learned values survive restarts and device refreshes. The module preserves custom displays. Choose **Reset to default** to use the module’s value display. Retained MQTT messages do not trigger button presses. The display learns up to 256 additional values per device of up to 256 bytes each. Further values still update the variable.
+
 **Automation examples**
 
 - **Switch tile.** A shared `state` with `ON`/`OFF` alongside individual channels such as `state_l1` and `state_l2` provides separate On and Off buttons under Global. Check the individual channel reports for the actual state of each channel.

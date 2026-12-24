@@ -17,7 +17,7 @@ phpunit -c tests/phpunit.xml --do-not-cache-result --fail-on-warning --fail-on-n
 | Änderung | Erwartetes Verhalten |
 |---|---|
 | Hersteller, Modell oder Firmware wechseln | Bei gleichbleibenden Exposes bleiben die Berechtigungen, Eingabegrenzen und Kachelfunktionen gleich. |
-| Geänderte Rechte und Auswahlwerte | GET und SET getrennt prüfen. Das Modul ergänzt weder einen fehlenden Schaltwert noch eine zusätzliche Enum-Stufe. Fehlerhafte Aufträge dürfen nicht teilweise gesendet werden. |
+| Geänderte Rechte und Auswahlwerte | GET und SET getrennt prüfen. Für Befehle ergänzt das Modul weder einen fehlenden Schaltwert noch eine zusätzliche Enum-Stufe. Fehlerhafte Aufträge dürfen nicht teilweise gesendet werden. |
 | Eigenschaft entfällt oder wird umbenannt | ID, letzter Wert, Referenzen, Archiv und eigene Aktionen bleiben bestehen. Die Standardaktion entfällt. Keine Befehlsumleitung, kein abgeleiteter Alarm aus `contact`. |
 | Binäre Schaltwerte sind vertauscht | An derselben ID die bekannte Boolean-Bedeutung beim Empfang und Senden prüfen. Ungeklärte Zuordnungen und gesperrte Schlossaktionen erfordern eine bewusste Freigabe. |
 | Liste mit passenden Elementen und Feldern | Typen, Grenzen und Auswahlwerte stammen aus dem Expose. `reported` beschreibt die eingegangene Liste. Fehlende Positionen bleiben geschützt. |
@@ -31,6 +31,10 @@ phpunit -c tests/phpunit.xml --do-not-cache-result --fail-on-warning --fail-on-n
 | Gesamt- und Einzelschalter | Bei gemeinsamem binärem `state` mit `ON`/`OFF` und getrennten Kanälen senden die Gesamttasten explizite Befehle unabhängig vom letzten Gesamtwert. |
 
 Die [früheren Prüfungen](../docs/VERIFICATION.md#gerätekompatibilität-und-bestehende-automationen) zeigen, wie die damaligen Modellregeln entstanden. Für neue Fälle sind die aktuellen [Hinweise zur Migration](../Device/README.md#nach-einem-geräte--oder-converter-update) maßgeblich.
+
+## Gelernte Tasteraktionen
+
+Mit `--filter ButtonAction` in [DeviceCompatibilityTest.php](DeviceCompatibilityTest.php) den Empfang von schreibgeschützten `action`-Enums und Textwerten prüfen. Die [Testfälle](DeviceUpdateCases.php) vergleichen Rohwerte, übersetzte Beschriftungen, Mehrfachbetätigungen, benutzerdefinierte Darstellungen und die fehlenden Übersetzungen im Gerät und im Bridge-Bericht. Der einmalige Hinweis darf nach dem Neustart nicht erneut erscheinen. Ungültige und gespeicherte MQTT-Meldungen, andere Enums, Schreibbefehle und Gerätewechsel separat prüfen.
 
 ## Ereignisse in Arbeitspaket 16
 

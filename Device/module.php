@@ -61,6 +61,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
         $this->RegisterAttributeString('IEEE', '');
         $this->RegisterAttributeString('Model', '');
         $this->RegisterAttributeString(self::COMPATIBILITY_ATTRIBUTE, '');
+        $this->RegisterAttributeArray(self::LEARNED_BUTTON_ACTIONS, []);
         $this->RegisterAttributeString('Icon', '');
         $this->RegisterAttributeArray('EndpointCacheBaseline', []);
         $this->RegisterAttributeArray(self::ATTRIBUTE_VARIABLE_UPDATE_GUARDS, []);

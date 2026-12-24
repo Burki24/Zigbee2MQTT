@@ -309,6 +309,9 @@ trait PayloadVariableHelper
         } finally {
             $this->payloadWriteVariable = null;
         }
+        if ($written && $ident === 'action' && $this instanceof \Zigbee2MQTTDevice && \is_string($value)) {
+            $this->LearnButtonAction($this->reportPolicy, $variableID, $value);
+        }
         $this->updatePresetVariable($ident, $value);
         return $written;
     }

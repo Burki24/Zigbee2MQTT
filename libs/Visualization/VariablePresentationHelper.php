@@ -22,6 +22,9 @@ trait VariablePresentationHelper
             return null;
         }
 
+        if ($this instanceof \Zigbee2MQTTDevice && ($feature['property'] ?? $feature['name'] ?? '') === 'action') {
+            $feature = $this->WithLearnedButtonActions($feature);
+        }
         $shutterPresentation = $this->BuildShutterFeaturePresentation($feature, $groupType);
         if ($shutterPresentation !== null) {
             return $shutterPresentation;
@@ -1315,6 +1318,11 @@ trait VariablePresentationHelper
         return 0x00C853;
     }
 
+    protected static function PresentationCaptionKey(string $value): string
+    {
+        return ucwords(str_replace('_', ' ', $value));
+    }
+
     /**
      * Erstellt und uebersetzt eine lesbare Beschriftung aus einem Expose-Wert.
      *
@@ -1323,7 +1331,7 @@ trait VariablePresentationHelper
      */
     private function CreatePresentationCaption(string $value): string
     {
-        $caption = ucwords(str_replace('_', ' ', $value));
+        $caption = self::PresentationCaptionKey($value);
         $this->isValueInLocaleJson($caption, 'value');
 
         return $this->Translate($caption);

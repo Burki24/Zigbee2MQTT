@@ -9,6 +9,7 @@ trait DeviceCompatibilityState
 {
     private const COMPATIBILITY_ATTRIBUTE = 'DeviceCompatibility';
     private const COMPATIBILITY_VERSION = 2;
+    private const LEARNED_BUTTON_ACTIONS = 'LearnedButtonActions';
 
     protected function HasDevicePolicy(): bool
     {
@@ -107,6 +108,12 @@ trait DeviceCompatibilityState
             if (!$field) {
                 continue;
             }
+            if ($key === 'action' && !$lock && self::IsButtonActionField($field)) {
+                if (!\is_string($value) || trim($value) === '') {
+                    unset($payload[$key]);
+                }
+                continue;
+            }
             if ($key === self::TIMER_TARGET && ($field['access'] & 1)) {
                 continue;
             }
@@ -127,6 +134,54 @@ trait DeviceCompatibilityState
         return $detail + $payload + $action;
     }
 
+    /** Nur die Wertanzeige ergänzen. Exposes und Zugriffsrechte bleiben unverändert. */
+    protected function WithLearnedButtonActions(array $feature): array
+    {
+        if (!self::IsButtonActionField($feature)) {
+            return $feature;
+        }
+        $learned = $this->ReadAttributeArray(self::LEARNED_BUTTON_ACTIONS);
+        if ($learned !== []) {
+            $feature['type'] = 'enum';
+            $feature['values'] = array_values(array_unique(array_merge($feature['values'] ?? [], $learned)));
+        }
+        return $feature;
+    }
+
+    /** Innerhalb der gesperrten Geräteverarbeitung nur neue Ereignisse dauerhaft übernehmen. */
+    protected function LearnButtonAction(array $policy, int $id, string $value): void
+    {
+        $field = $policy['fields']['action'] ?? [];
+        if (!self::IsButtonActionField($field) || !empty($policy['fields']['state']['lock'])
+            || \in_array($value, $field['values'] ?? [], true)) {
+            return;
+        }
+        $learned = $this->ReadAttributeArray(self::LEARNED_BUTTON_ACTIONS);
+        if (\in_array($value, $learned, true)) {
+            return;
+        }
+        // Auch bei unerwartet wechselnden Payloads die Größe der Darstellung begrenzen.
+        if (count($learned) >= 256 || \strlen($value) > 256) {
+            return;
+        }
+        $learned[] = $value;
+        $this->WriteAttributeArray(self::LEARNED_BUTTON_ACTIONS, $learned);
+        $presentation = $this->BuildFeaturePresentation(['property' => 'action'] + $field);
+        if ($presentation !== null) {
+            $this->RegisterVariableString('action', IPS_GetName($id), $presentation);
+        }
+        // Der Aufbau der Anzeige erfasst fehlende Schlüssel auch für Geräteformular und Bridge.
+        $key = self::PresentationCaptionKey($value);
+        if (strtolower(explode('_', IPS_GetSystemLanguage())[0]) !== 'en'
+            && \in_array(['value' => $key], $this->missingTranslations, true) && $this->Translate($key) === $key) {
+            $this->LogMessage(\sprintf(
+                $this->Translate('No translation for button action %s. The display uses %s.'),
+                json_encode($value, JSON_UNESCAPED_UNICODE),
+                json_encode($key, JSON_UNESCAPED_UNICODE)
+            ), KL_NOTIFY);
+        }
+    }
+
     protected function CompatibilityScope(): array
     {
         return [
@@ -136,6 +191,12 @@ trait DeviceCompatibilityState
             'topic'   => trim($this->ReadPropertyString(self::MQTT_TOPIC), '/'),
             'ieee'    => $this->GetConfiguredIEEE()
         ];
+    }
+
+    private static function IsButtonActionField(array $field): bool
+    {
+        return \in_array($field['type'] ?? null, ['enum', 'text'], true)
+            && (($field['access'] ?? 0) & 3) === 1 && empty($field['conflict']);
     }
 
     private function ReadCompatibilityRecord(): ?array
@@ -286,6 +347,9 @@ trait DeviceCompatibilityState
                 'retired'   => $retired,
                 'pending'   => true
             ];
+            if ((!$same || $lock) && $this->ReadAttributeArray(self::LEARNED_BUTTON_ACTIONS) !== []) {
+                $this->WriteAttributeArray(self::LEARNED_BUTTON_ACTIONS, []);
+            }
             if ($bootstrap) {
                 $record['pending'] = false;
                 $this->StoreCompatibilityRecord($record);

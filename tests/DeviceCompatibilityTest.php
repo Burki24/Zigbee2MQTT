@@ -21,6 +21,7 @@ final class CompatibilityDevice extends Zigbee2MQTTDevice
     public array $definition = [];
     public array $writes = [];
     public ?array $debugLog = null;
+    public array $notifications = [];
 
     public ?Closure $afterWrite = null;
     public ?Closure $duringInfoRequest = null;
@@ -80,6 +81,14 @@ final class CompatibilityDevice extends Zigbee2MQTTDevice
     public function endpointDetails(): array
     {
         return $this->ReadAttributeArray(self::ATTRIBUTE_DEVICE_ENDPOINTS);
+    }
+
+    protected function LogMessage(string $Message, int $Type): bool
+    {
+        if ($Type === KL_NOTIFY) {
+            $this->notifications[] = $Message;
+        }
+        return parent::LogMessage($Message, $Type);
     }
 
     protected function SendDebug(string $Message, string $Data, int $Format): bool
