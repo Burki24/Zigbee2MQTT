@@ -1,6 +1,6 @@
 # Dokumentations- und Migrationsnachweis / Verification
 
-Stand **23.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
+Stand **25.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
 
 **Aktueller Geltungsbereich.** Die [Regeln für Exposes und Bestandsvariablen](../tests/DeviceCompatibility.md) ersetzen ältere Modellprüfungen. Beschreibungen zu Firmwaregrenzen, zusätzlichen Enum-Werten, Kanalbeschränkungen, abgeleiteten Alarmen und modellgebundenen Listen gelten nur für die dort genannten früheren Stände. Hinweise zum Umstieg stehen in der [Gerätedokumentation](../Device/README.md#nach-einem-geräte--oder-converter-update).
 
@@ -533,6 +533,8 @@ Ausgangsstand `e542f7c`. Der Vergleich umfasst [Converter 26.144.0](https://gith
 **English.** Synthetic tests cover alarm levels, read-only telemetry, repeated action events, individual switch channels, countdowns and changes to thermostat controls. The five open converter proposals were evaluated separately. No live device commands were used for this package.
 
 ## Lichtgruppen, Szenen und Überblendzeiten
+
+**Schreibschutz · 25.12.2026 · Ausgangsstand `dd8d35c`.** Nach dem [Abgleich des Gruppencaches in Zigbee2MQTT dev](https://github.com/Koenkk/zigbee2mqtt/commit/d261bc11ab2543bd6e2a3b3ea9a898e9f56b036e) wurde der Schreibweg separat geprüft. Die [Gruppentests](../tests/GroupTest.php) wechseln von Farblicht zu Dimmer und Schalter und zurück. Sie prüfen Standardaktion, eigene Aktion, Variablen-ID, letzte Werte, erneutes ApplyChanges, fehlendes SET-Recht, Teilantworten und XY/HS ohne Farbmodus. Der lokale Testclient erfasst direkte Befehle über Gruppenname und ID sowie eine unabhängige Zielgruppe. Keine Prüfung an einem realen Broker, Gerät oder Symcon-Kernel.
 
 **Arbeitspaket 10 · 20.12.2026 · Modul 7.0 Build 2758**
 Ausgangsstand `d50b353`. [Plan und Kompatibilitätsregeln](WORK_PLAN.md). Die Tests bilden Meldungen von [2.14.4](https://github.com/Koenkk/zigbee2mqtt/blob/2.14.4/package.json) und [2.14.4-dev](https://github.com/Koenkk/zigbee2mqtt/blob/62eabeff0240671ca6f56c4b0786bc71dad178d4/package.json) lokal nach. Beide Versionen wurden anhand ihrer Implementierung verglichen. Es liefen keine zwei vollständigen Zigbee2MQTT-Installationen im Test.

@@ -30,6 +30,10 @@ If extension 6.18 reports an incomplete interview for a member or its endpoint i
 
 Existing variables retain their IDs and last values. Variable maintenance protects the affected variables. A saved value alone does not confirm current support. Once support returns, new reports update the same variables. Storing or recalling a scene does not generate a substitute report.
 
+**Write protection after membership changes.** If a complete group refresh confirms that colour, colour temperature or brightness can no longer be controlled, the module disables the corresponding default actions, including Kelvin and presets. Custom actions and archives remain intact. Review scripts and events that use these variables.
+
+The group instance also rejects an entire direct command to its own group if it contains a blocked value. For example, if brightness is blocked, a combined power and brightness command leaves the power state unchanged. A status report alone cannot restore write access. Once the group supports the function again, select **Refresh group information**.
+
 ## Members
 
 ![Group member management](imgs/members.png)

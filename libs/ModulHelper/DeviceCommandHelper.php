@@ -64,6 +64,9 @@ trait DeviceCommandHelper
      */
     public function SendSetCommand(array $Payload): bool
     {
+        if ($this instanceof \Zigbee2MQTTGroup && !$this->AllowsGroupLightWrite($Payload)) {
+            return false;
+        }
         $Topic = $this->BuildConfiguredMQTTTopic(self::MQTT_TOPIC, 'set');
         if ($Topic === null) {
             return false;
@@ -104,7 +107,7 @@ trait DeviceCommandHelper
      */
     public function SetColorExt(int $color, int $TransitionTime): bool
     {
-        if (!$this->HasNativeColorExpose()) {
+        if (!$this->HasNativeColorExpose() || ($this instanceof \Zigbee2MQTTGroup && !$this->AllowsGroupLightWrite(['color' => $color]))) {
             $this->SendDebug(__FUNCTION__, 'Skip color transition action without native color expose support', 0);
             return false;
         }
@@ -166,8 +169,10 @@ trait DeviceCommandHelper
             return true;
         }
 
+        $deriveBrightness = !$this->HasExposeProperty('brightness')
+            && !($this instanceof \Zigbee2MQTTGroup && $this->GroupLightCapabilities() !== null);
         $Payload = match ($mode) {
-            'cie' => function () use ($color, $Z2MMode)
+            'cie' => function () use ($color, $Z2MMode, $deriveBrightness)
             {
                 $RGB = $this->IntToRGB($color);
                 $cie = $this->RGBToXy($RGB);
@@ -176,7 +181,7 @@ trait DeviceCommandHelper
                     $brightness = $cie['bri'];
                     unset($cie['bri']);
                     $payload = ['color' => $cie];
-                    if (!$this->HasExposeProperty('brightness')) {
+                    if ($deriveBrightness) {
                         $payload['brightness'] = $brightness;
                     }
                     return $payload;
@@ -184,7 +189,7 @@ trait DeviceCommandHelper
                     return ['color_rgb' => $cie];
                 }
             },
-            'hs' => function () use ($color, $Z2MMode)
+            'hs' => function () use ($color, $Z2MMode, $deriveBrightness)
             {
                 $this->SendDebug(__FUNCTION__ . ' :: ' . __LINE__ . ' :: setColor - Input Color', json_encode($color), 0);
 
@@ -200,7 +205,7 @@ trait DeviceCommandHelper
                             'saturation' => $HSB['saturation'],
                         ]
                     ];
-                    if (!$this->HasExposeProperty('brightness')) {
+                    if ($deriveBrightness) {
                         $payload['brightness'] = $this->normalizeValueToRange($HSB['brightness']);
                     }
                     return $payload;
@@ -229,7 +234,7 @@ trait DeviceCommandHelper
                     return null;
                 }
             },
-            'hsv' => function () use ($color, $Z2MMode)
+            'hsv' => function () use ($color, $Z2MMode, $deriveBrightness)
             {
                 $this->SendDebug(__FUNCTION__ . ' :: ' . __LINE__ . ' :: setColor - Input Color', json_encode($color), 0);
 
@@ -245,7 +250,7 @@ trait DeviceCommandHelper
                             'saturation' => $HSV['saturation'],
                         ]
                     ];
-                    if (!$this->HasExposeProperty('brightness')) {
+                    if ($deriveBrightness) {
                         $payload['brightness'] = $this->normalizeValueToRange($HSV['value']);
                     }
                     return $payload;

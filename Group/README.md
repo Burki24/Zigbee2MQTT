@@ -95,6 +95,10 @@ Meldet die Extension 6.18 für ein Mitglied ein unvollständiges Interview oder 
 
 Bestehende Variablen behalten ihre IDs und letzten Werte. Die Variablenwartung schützt die betroffenen Variablen. Ein gespeicherter Wert allein belegt keine aktuelle Unterstützung. Nach der Rückkehr der Funktion aktualisieren eingehende Meldungen dieselben Variablen. Das Speichern oder Abrufen einer Szene erzeugt keine Ersatzmeldung.
 
+**Schreibschutz nach einem Gruppenwechsel.** Bestätigt die vollständige Gruppenabfrage, dass Farbe, Farbtemperatur oder Helligkeit nicht mehr steuerbar sind, deaktiviert das Modul die zugehörigen Standardaktionen einschließlich Kelvin und Presets. Eigene Aktionen und Archive bleiben erhalten. Prüfen Sie Skripte und Ereignisse, die diese Variablen verwenden.
+
+Die Gruppeninstanz lehnt auch direkte Schreibbefehle an diese Gruppe vollständig ab, wenn sie einen gesperrten Wert enthalten. So wird bei einem gemeinsamen Auftrag für Einschalten und Helligkeit auch das Einschalten unterdrückt. Eine einzelne Statusmeldung hebt die Sperre nicht auf. Sobald die Gruppe die Funktion wieder unterstützt, wählen Sie erneut **Gruppeninformationen aktualisieren**.
+
 **Gruppenmitglieder**
 
 ![Gruppenmitglieder verwalten](imgs/members.png)

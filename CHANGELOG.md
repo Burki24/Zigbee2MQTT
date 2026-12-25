@@ -126,6 +126,8 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## Fixes
 
+- **Lichtgruppen.** Nach einer vollständigen Gruppenabfrage sperrt das Modul entfallene Lichtfunktionen auch für Skripte und Presets. Eigene Aktionen, IDs und Archive bleiben erhalten. Fehlt der Farbmodus, nutzt die Gruppe einen unterstützten Farbraum. **Achtung:** Prüfen Sie nach einem Mitgliederwechsel Ihre Automationen und wählen Sie [Gruppeninformationen aktualisieren](Group/README.md). Ein gesperrter Wert verhindert den gesamten Schreibauftrag.
+
 - Die Bridge ignoriert ungültige Werte für dauerhaftes `permit_join` sowie leere oder falsch typisierte `last_seen`-Angaben. Sie warnt pro MQTT-Netz nur bei neu aktiviertem `permit_join` oder einer Änderung auf ein anderes Format als `epoch`. Die Meldung zu `last_seen` nennt das MQTT-Topic und den gemeldeten Wert.
 
 - **Geräteaktualisierung.** Bei einem Typkonflikt bleibt die vorhandene Variable mit ihrer ID und ihren Einstellungen erhalten. Das Modul warnt im Protokoll und setzt Wertübernahme und Modulaktion für diese Variable aus. Entzieht ein Expose das Schreibrecht, bleibt die bisherige Standardaktion auch nach einem Sammelabruf gesperrt. Eigene Aktionen bleiben erhalten.

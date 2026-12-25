@@ -189,6 +189,15 @@ trait MQTTRoutingHelper
         if ($recipient === false || ($endpoint !== '' && !DeviceInterview::AllowsEndpoint($recipient ?? [], $endpoint))) {
             return false;
         }
+        if ($operation === 'set' && $this instanceof \Zigbee2MQTTGroup) {
+            $topicName = trim($this->ReadPropertyString(self::MQTT_TOPIC), '/');
+            $groupID = $this->ReadPropertyInteger('GroupId');
+            $ownGroup = $target === $topicName || ($groupID > 0 && $target === (string) $groupID)
+                || (($recipient['kind'] ?? '') === 'groups' && ($routes['targets'][$topicName] ?? null) === $recipient);
+            if ($ownGroup && !$this->AllowsGroupLightWrite($payload)) {
+                return false;
+            }
+        }
         if (($recipient['kind'] ?? '') === 'groups') {
             return true;
         }

@@ -1573,7 +1573,8 @@ trait ExposeVariableRegistrationHelper
      */
     private function synchronizeVariableAction(string $ident, ?array $feature = null, bool $forceEnable = false): void
     {
-        if (DeviceCompatibility::IsUserCode($ident)) {
+        if (DeviceCompatibility::IsUserCode($ident)
+            || ($this instanceof \Zigbee2MQTTGroup && !$this->AllowsGroupLightWrite([$ident => null]))) {
             $this->DisableAction($ident);
             return;
         }

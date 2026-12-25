@@ -17,6 +17,7 @@ final class GroupSnapshotFixture extends Zigbee2MQTTGroup
     public array $memberRoutes = [];
     public array $writes = [];
     public array $sent = [];
+    public bool $useTestClient = false;
 
     public function id(): int
     {
@@ -33,8 +34,19 @@ final class GroupSnapshotFixture extends Zigbee2MQTTGroup
         return [$this->ReadAttributeArray(self::ATTRIBUTE_GROUP_SCENES), $this->ReadAttributeArray(self::ATTRIBUTE_GROUP_OPTIONS)];
     }
 
+    public function restorePreviousLightSnapshot(): void
+    {
+        $snapshot = $this->ReadAttributeArray('GroupLightSnapshot');
+        unset($snapshot['writable']);
+        $this->WriteAttributeArray('GroupLightSnapshot', $snapshot);
+        $this->EnableAction('color');
+    }
+
     protected function SendData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
     {
+        if ($this->useTestClient) {
+            return parent::SendData($Topic, $Payload, $Timeout);
+        }
         $this->sent[] = [$Topic, $Payload];
         return true;
     }
@@ -662,6 +674,178 @@ class GroupTest extends DumpInclude
         $group->ReceiveData(self::buildMqttRequest('test/Lights', ['color' => ['x' => 0.1, 'y' => 0.4]]));
         $this->assertSame($colorID, IPS_GetObjectIDByIdent('color', $group->id()));
         $this->assertArrayHasKey('color', $group->GetVariableMaintenanceInputs()['LastPayload']);
+    }
+
+    public function testGroupLightActionsFollowConfirmedChangesAndKeepCustomActions(): void
+    {
+        $group = $this->lightingGroup();
+        $original = $group->reply;
+        $ids = [];
+        $values = [];
+        foreach (['color', 'color_temp', 'color_temp_kelvin', 'color_temp_presets', 'brightness'] as $ident) {
+            $ids[$ident] = IPS_GetObjectIDByIdent($ident, $group->id());
+            $values[$ident] = GetValue($ids[$ident]);
+            $this->assertSame($group->id(), IPS_GetVariable($ids[$ident])['VariableAction'], $ident);
+        }
+        $script = IPS_CreateScript(0);
+        IPS_SetVariableCustomAction($ids['color'], $script);
+        $this->dimmerOnly($group);
+        $this->assertTrue($group->refresh());
+        $group->WriteValueInteger('color', 0x663399);
+        $group->RequestAction('color_temp_presets', 250);
+        $this->assertSame([], $group->sent);
+        $this->assertSame(0, IPS_GetVariable($ids['color'])['VariableAction']);
+        $this->assertTrue(HasAction($ids['brightness']));
+        $this->assertTrue($group->SendSetCommand(['brightness' => 80]));
+        $group->sent = [];
+
+        $group->reply['switch'] = ['type' => 'switch', 'features' => [$group->reply['light']['features'][0]]];
+        $group->reply['light']['features'] = [];
+        $group->reply['light']['group_capabilities'] = [];
+        $this->assertTrue($group->refresh());
+        IPS_ApplyChanges($group->id());
+        $group->BUFFER_MQTT_SUSPENDED = false;
+        foreach ($ids as $ident => $id) {
+            $this->assertSame(0, IPS_GetVariable($id)['VariableAction'], $ident);
+            $group->RequestAction($ident, 50);
+            $this->assertSame($values[$ident], GetValue($id));
+        }
+        $this->assertFalse($group->SendSetCommand(['state' => 'ON', 'brightness' => 80]));
+        $this->assertFalse($group->SetColorExt(0x663399, 2));
+        $this->assertSame([], $group->sent);
+        $this->assertSame($script, IPS_GetVariable($ids['color'])['VariableCustomAction']);
+        $this->assertTrue($group->SendSetCommand(['state' => 'ON']));
+        $group->reply = $original;
+        $this->assertTrue($group->refresh());
+        foreach ($ids as $ident => $id) {
+            $this->assertSame($id, IPS_GetObjectIDByIdent($ident, $group->id()));
+            $this->assertSame($group->id(), IPS_GetVariable($id)['VariableAction'], $ident);
+        }
+        $this->assertSame($script, IPS_GetVariable($ids['color'])['VariableCustomAction']);
+        $group->WriteValueInteger('color', 0x663399);
+        $this->assertArrayHasKey('color', end($group->sent)[1]);
+    }
+
+    public function testGroupLightExistingSnapshotProtectsOldActionsOnApply(): void
+    {
+        $group = $this->lightingGroup();
+        $this->dimmerOnly($group);
+        $this->assertTrue($group->refresh());
+        $group->restorePreviousLightSnapshot();
+        $color = IPS_GetObjectIDByIdent('color', $group->id());
+        $this->assertTrue(HasAction($color));
+        IPS_ApplyChanges($group->id());
+        $group->BUFFER_MQTT_SUSPENDED = false;
+        $this->assertFalse(HasAction($color));
+        $group->WriteValueInteger('color', 0x663399);
+        $this->assertSame([], $group->sent);
+        $this->assertTrue($group->SendSetCommand(['brightness' => 80]));
+    }
+
+    public function testGroupLightPartialRepliesAndNewReportsCannotRestoreWrites(): void
+    {
+        $group = $this->lightingGroup();
+        $original = $group->reply;
+        $this->dimmerOnly($group);
+        $group->reply['light']['group_capabilities'] = null;
+        $this->assertTrue($group->refresh());
+        $this->assertTrue($group->SetColorExt(0x663399, 1));
+        $group->sent = [];
+        $group->reply['light']['group_capabilities'] = ['brightness'];
+        $this->assertTrue($group->refresh());
+        $group->inventoryMembers = $original['members'];
+        $group->ReceiveData(self::buildMqttRequest('test/Lights', ['color' => ['x' => 0.1, 'y' => 0.4]]));
+        $group->reply = $original;
+        unset($group->reply['light']['group_capabilities']);
+        $this->assertTrue($group->refresh());
+        $group->RequestAction('color', 0x663399);
+        $this->assertFalse($group->SetColorExt(0x663399, 1));
+        $this->assertFalse(HasAction(IPS_GetObjectIDByIdent('color', $group->id())));
+        $this->assertSame([], $group->sent);
+    }
+
+    public function testGroupLightRawCommandsCheckOnlyTheConfiguredGroup(): void
+    {
+        IPS\ModuleLoader::loadSingleModule(__DIR__ . '/fixtures/DiscoveryMqtt5Client', '{EBDB6E58-DFAC-911B-0EDA-79A9C7CCD0B3}');
+        $gateway = IPS_CreateInstance('{7B0A22DD-3D1D-4812-A178-64F11B37A17D}');
+        IPS_ApplyChanges($gateway);
+        $client = IPS\InstanceManager::getInstanceInterface($gateway);
+        $group = $this->lightingGroup('Floor/Lights');
+        IPS_ConnectInstance($group->id(), $gateway);
+        $group->useTestClient = true;
+        $this->dimmerOnly($group);
+        $this->assertTrue($group->refresh());
+        $client->publications = [];
+        $this->assertFalse($group->Command('set', '{"color_temp":300}'));
+        $this->assertFalse($group->CommandExt('Floor/Lights/set/color', '{"x":0.1,"y":0.4}'));
+        $this->assertFalse($group->CommandExt('9/set', '{"color_temp":300}'));
+        $this->assertSame([], $client->publications);
+        $this->assertTrue($group->CommandExt('Other/set', '{"color_temp":300}'));
+        $this->assertTrue($group->Command('set', '{"brightness":80}'));
+        $this->assertSame(['test/Other/set', 'test/Floor/Lights/set'], array_column($client->publications, 'Topic'));
+    }
+
+    public function testGroupLightReadOnlyFeaturesKeepReportingAndCannotBeWritten(): void
+    {
+        $group = $this->lightingGroup();
+        $original = $group->reply;
+        foreach ($group->reply['light']['features'] as &$feature) {
+            if ($feature['property'] !== 'state') {
+                $feature['access'] = 1;
+            }
+        }
+        unset($feature);
+        $this->assertTrue($group->refresh());
+        $group->ReceiveData(self::buildMqttRequest('test/Lights', ['brightness' => 80, 'color_temp' => 300]));
+        $this->assertSame(300, GetValue(IPS_GetObjectIDByIdent('color_temp', $group->id())));
+        foreach (['brightness', 'color', 'color_temp', 'color_temp_presets', 'color_temp_kelvin'] as $ident) {
+            $this->assertFalse(HasAction(IPS_GetObjectIDByIdent($ident, $group->id())), $ident);
+            $group->RequestAction($ident, 50);
+        }
+        $this->assertFalse($group->SendSetCommand(['color' => ['x' => 0.1, 'y' => 0.4]]));
+        $this->assertSame([], $group->sent);
+        $group->reply = $original;
+        $group->reply['light']['group_capabilities'] = ['color_xy', 'color_temp'];
+        $group->reply['light']['features'] = array_values(array_filter(
+            $original['light']['features'],
+            static fn ($feature) => $feature['property'] !== 'brightness'
+        ));
+        $this->assertTrue($group->refresh());
+        $group->RequestAction('color', 0x663399);
+        $this->assertSame(['color'], array_keys($group->sent[0][1]));
+    }
+
+    public function testGroupLightColorWithoutModeUsesSupportedColorSpace(): void
+    {
+        $group = $this->lightingGroup();
+        $original = $group->reply;
+        IPS_DeleteVariable(IPS_GetObjectIDByIdent('color_mode', $group->id()));
+        $group->RequestAction('color', 0x663399);
+        $this->assertArrayHasKey('x', end($group->sent)[1]['color']);
+        $group->reply['light']['group_capabilities'] = ['brightness', 'color_hs', 'color_temp'];
+        foreach ($group->reply['light']['features'] as &$feature) {
+            if ($feature['name'] === 'color_xy') {
+                $feature['name'] = 'color_hs';
+                $feature['features'][0]['name'] = $feature['features'][0]['property'] = 'hue';
+                $feature['features'][1]['name'] = $feature['features'][1]['property'] = 'saturation';
+            }
+        }
+        unset($feature);
+        $this->assertTrue($group->refresh());
+        $this->assertTrue($group->SetColorExt(0x663399, 2));
+        $this->assertArrayHasKey('hue', end($group->sent)[1]['color']);
+        $color = IPS_GetObjectIDByIdent('color', $group->id());
+        $this->assertTrue(HasAction($color));
+        $group->reply = $original;
+        $this->assertTrue($group->refresh());
+        $this->assertSame($color, IPS_GetObjectIDByIdent('color', $group->id()));
+        $group->sent = [];
+        $this->dimmerOnly($group);
+        $this->assertTrue($group->refresh());
+        foreach (['color_hs', 'color_rgb', 'color'] as $ident) {
+            $group->WriteValueInteger($ident, 0x663399);
+        }
+        $this->assertSame([], $group->sent);
     }
 
     public function testGroupUnknownMemberLegacyAndMismatchedRepliesDoNotRetireColor(): void

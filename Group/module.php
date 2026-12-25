@@ -103,6 +103,7 @@ class Zigbee2MQTTGroup extends \Zigbee2MQTT\ModulBase
         }
         // Führe parent::ApplyChanges zuerst aus
         parent::ApplyChanges();
+        $this->SuspendUnsupportedLightActions();
         $this->UpdateGroupReceiveDataFilter();
     }
 
@@ -227,7 +228,9 @@ class Zigbee2MQTTGroup extends \Zigbee2MQTT\ModulBase
             $this->RemoveAllGroupScenesFromForm();
             return;
         }
-        parent::RequestAction($ident, $value);
+        if ($this->AllowsGroupLightWrite([$ident => $value])) {
+            parent::RequestAction($ident, $value);
+        }
     }
 
     protected function ReportScope(): array
@@ -300,24 +303,55 @@ class Zigbee2MQTTGroup extends \Zigbee2MQTT\ModulBase
                 // Eine Teilantwort liefert Mitgliederdaten, entzieht aber keine bisher bekannten Fähigkeiten.
                 return true;
             }
-            $this->WriteAttributeArray('GroupLightSnapshot', $supported === null ? [] : [
-                'target' => $this->GroupLightTarget(), 'supported' => $supported, 'members' => $keys
-            ]);
             if ($supported !== null) {
+                $this->WriteAttributeArray('GroupLightSnapshot', [
+                    'target'    => $this->GroupLightTarget(),
+                    'supported' => $supported,
+                    'members'   => $keys,
+                    'writable'  => GroupLightState::Writable($supported, $reply['light']['features'])
+                ]);
                 $this->lastPayload = GroupLightState::Filter($this->lastPayload, $supported);
                 $this->latestPayload = GroupLightState::Filter($this->latestPayload, $supported);
+            } else {
+                $this->InvalidateGroupLightSnapshot();
             }
             $this->WriteAttributeArray(self::ATTRIBUTE_EXPOSES, $exposes);
             $this->mapExposesToVariables($exposes);
+            $this->SuspendUnsupportedLightActions();
             return true;
         });
     }
 
     protected function GroupLightCapabilities(): ?array
     {
-        $snapshot = $this->ReadAttributeArray('GroupLightSnapshot');
-        return isset($snapshot['supported']) && ($snapshot['target'] ?? null) === $this->GroupLightTarget()
-            ? $snapshot['supported'] : null;
+        return $this->CurrentGroupLightSnapshot()['supported'] ?? null;
+    }
+
+    /** Einen gemischten Auftrag vollständig ablehnen, damit z. B. kein isoliertes Einschalten übrig bleibt. */
+    protected function AllowsGroupLightWrite(array $payload): bool
+    {
+        $blocked = $this->BlockedGroupLightIdents();
+        foreach (array_keys($payload) as $key) {
+            if (\in_array(explode('/', (string) $key, 2)[0], $blocked, true)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    protected function getColorMode(): string
+    {
+        $supported = $this->GroupLightCapabilities();
+        if ($supported !== null && !isset($supported['color'])) {
+            if (!isset($supported['color_xy']) && isset($supported['color_hs'])) {
+                return 'hs';
+            }
+            if (!isset($supported['color_hs'])) {
+                return 'cie';
+            }
+        }
+        $id = @IPS_GetObjectIDByIdent('color_mode', $this->InstanceID);
+        return $id && IPS_VariableExists($id) ? parent::getColorMode() : 'cie';
     }
 
     /** Bereits von der Bridge empfangener Bestand. Es wird keine MQTT-Abfrage ausgelöst. */
@@ -336,15 +370,18 @@ class Zigbee2MQTTGroup extends \Zigbee2MQTT\ModulBase
 
     protected function FilterGroupReport(array $payload, bool $retained): array
     {
-        $supported = $this->GroupLightCapabilities();
-        if ($supported === null) {
+        $snapshot = $this->CurrentGroupLightSnapshot();
+        if ($snapshot === null) {
             return $payload;
         }
         unset($payload['exposes']);
-        $filtered = GroupLightState::Filter($payload, $supported);
+        if (!empty($snapshot['stale'])) {
+            return $payload;
+        }
+        $filtered = GroupLightState::Filter($payload, $snapshot['supported']);
         // Nur bei einem Widerspruch den Bridge-Cache erneut lesen. Ein Retain darf die Sperre nicht lösen.
         if (!$retained && $filtered !== $payload) {
-            $keys = $this->ReadAttributeArray('GroupLightSnapshot')['members'];
+            $keys = $snapshot['members'];
             $current = GroupLightState::MemberKeys($this->ReadAttributeArray(self::ATTRIBUTE_GROUP_MEMBERS));
             if (($current !== null && $current !== $keys) || !$this->GroupMembershipMatches($keys)) {
                 $this->InvalidateGroupLightSnapshot();
@@ -380,6 +417,37 @@ class Zigbee2MQTTGroup extends \Zigbee2MQTT\ModulBase
         return \is_array($devices) ? $devices : [];
     }
 
+    private function CurrentGroupLightSnapshot(): ?array
+    {
+        $snapshot = $this->ReadAttributeArray('GroupLightSnapshot');
+        return isset($snapshot['supported']) && ($snapshot['target'] ?? null) === $this->GroupLightTarget()
+            ? $snapshot : null;
+    }
+
+    private function BlockedGroupLightIdents(): array
+    {
+        $snapshot = $this->CurrentGroupLightSnapshot();
+        if ($snapshot === null) {
+            return [];
+        }
+        // Frühere Snapshots enthalten nur die bestätigten Fähigkeiten.
+        $writable = $snapshot['writable'] ?? GroupLightState::Writable(
+            $snapshot['supported'],
+            $this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES)['light']['features'] ?? []
+        );
+        return GroupLightState::ProtectedIdents($writable);
+    }
+
+    private function SuspendUnsupportedLightActions(): void
+    {
+        foreach ($this->BlockedGroupLightIdents() as $ident) {
+            $id = @IPS_GetObjectIDByIdent($ident, $this->InstanceID);
+            if ($id && IPS_VariableExists($id) && IPS_GetVariable($id)['VariableAction'] === $this->InstanceID) {
+                $this->DisableAction($ident);
+            }
+        }
+    }
+
     private function GroupLightTarget(): array
     {
         return [...parent::ReportScope(), $this->ReadPropertyInteger('GroupId')];
@@ -394,7 +462,12 @@ class Zigbee2MQTTGroup extends \Zigbee2MQTT\ModulBase
     private function InvalidateGroupLightSnapshot(): void
     {
         $this->SetBuffer('GroupInfoRequest', '');
-        $this->WriteAttributeArray('GroupLightSnapshot', []);
+        // Neue Live-Werte zulassen. Nur eine vollständige Abfrage darf Schreibrechte zurückgeben.
+        $snapshot = $this->ReadAttributeArray('GroupLightSnapshot');
+        if ($snapshot !== []) {
+            $snapshot['stale'] = true;
+            $this->WriteAttributeArray('GroupLightSnapshot', $snapshot);
+        }
     }
 
     /**

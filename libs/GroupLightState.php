@@ -54,6 +54,23 @@ final class GroupLightState
         return $supported;
     }
 
+    /** Die Extension kann SET beim Zusammenführen mehrerer Mitglieder entziehen. */
+    public static function Writable(array $supported, array $features): array
+    {
+        foreach ($features as $feature) {
+            if (!isset($feature['access']) || ((int) $feature['access'] & 2)) {
+                continue;
+            }
+            $property = $feature['property'];
+            if ($property === 'color') {
+                unset($supported['color'], $supported['color_xy'], $supported['color_hs']);
+            } else {
+                unset($supported[$property]);
+            }
+        }
+        return $supported;
+    }
+
     /** Namen und Reihenfolge können abweichen. Die Paarung aus IEEE und Endpoint muss identisch sein. */
     public static function MemberKeys(array $members): ?array
     {
@@ -104,13 +121,13 @@ final class GroupLightState
     {
         $idents = [];
         if (!isset($supported['brightness'])) {
-            $idents[] = 'brightness';
+            array_push($idents, 'brightness', 'brightness_presets');
         }
         if (!isset($supported['color_temp'])) {
             array_push($idents, 'color_temp', 'color_temp_kelvin', 'color_temp_presets');
         }
         if (!self::HasColor($supported)) {
-            $idents[] = 'color';
+            array_push($idents, 'color', 'color_xy', 'color_hs', 'color_rgb');
             if (!isset($supported['color_temp'])) {
                 $idents[] = 'color_mode';
             }

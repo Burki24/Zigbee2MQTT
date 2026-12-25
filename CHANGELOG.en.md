@@ -125,6 +125,8 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## Fixes
 
+- **Lighting groups.** A complete group refresh blocks writes to unavailable lighting functions, including scripts and presets. Custom actions, IDs and archives remain intact. If the colour mode is missing, the group uses a supported colour space. **Caution:** After membership changes, review your automations and select [Refresh group information](Group/README.en.md). A blocked value prevents the entire command from being sent.
+
 - The bridge ignores invalid values for permanent `permit_join` and empty or non-string `last_seen` values. For each MQTT network, it warns only when permanent joining becomes enabled or `last_seen` changes to a format other than `epoch`. The `last_seen` warning includes the MQTT topic and reported value.
 
 - **Device updates.** A type conflict preserves the existing variable ID and settings. The module logs a warning and suspends value updates and module actions for that variable. When an expose loses write access, a bulk refresh also disables the previous default action. Custom actions remain intact.
