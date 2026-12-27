@@ -56,6 +56,7 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 - With Symcon Extension 6.14 for Zigbee2MQTT 2.x, scripts can read native FP400 zones directly from the sensor. The device instance matches the result to the corresponding read request. Confirm the extension update manually in the Bridge.
 - Single-channel inching (`inching_control_set`) now displays `ENABLE` and `DISABLE` correctly. The module sends the enable setting and duration together and waits for missing input.
 - Added German labels for inching, button actions, regulator mode, occupancy timeout and Efekta air freshener settings.
+- On the SONOFF MINI-ZBDIM, the read-only variable `delayed_power_on_time_valid` indicates whether the power-on delay is valid. **Important:** A `null` or invalid report preserves the last delay. Use it in automations only while the status is `true`. Commands follow the range and step in the device definition.
 - For numeric `timer_mode_target_temp`, the new read-only variable `timer_mode_target_temp_valid` indicates whether the stored timer target is valid. A `null` report preserves the last numeric value. Automations should use it only while the status is true.
 - Clearing all bindings of a device uses the target payload key expected by Zigbee2MQTT.
 - Discovery reads earlier status reports from the local MQTT 5 snapshot. An empty result clears stale matches. Older clients continue to work without configuration changes.

@@ -417,6 +417,7 @@ trait ConverterCommandCases
         $this->receive([$key => 0.5]);
         $this->receive([$key => 0]);
         $this->assertSame(0.0, GetValue($id));
+        $this->assertTrue(GetValue($this->variable($key . '_valid')));
         $this->assertEquals(0, IPS_GetVariable($id)['VariablePresentation']['MIN']);
         $this->device->WriteValueFloat($key, 0.0);
         $this->assertPublish([$key => 0]);

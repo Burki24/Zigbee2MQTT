@@ -390,6 +390,18 @@ Sobald du den zweiten Wert eingibst, sendet das Modul beide Werte gemeinsam. Bei
 - Beim **Moes AM43-0.45/40-ES-EB** zeigt die schreibgeschützte Variable `moving` die Fahrtrichtung (`UP`, `DOWN`) oder den Stillstand (`STOP`) an. Die Position bleibt separat verfügbar.
 - Beim **Tuya TS0601_thermostat_4** bleibt `system_mode` auf `heat`. Verwende für Automationen zum tatsächlichen Heizbetrieb `running_state` mit `heat` (heizt) und `idle` (heizt momentan nicht).
 
+**Einschaltverzögerung beim SONOFF MINI-ZBDIM**
+
+Verwende `delayed_power_on_time` in Automationen nur, wenn die schreibgeschützte Variable `delayed_power_on_time_valid` den Wert `true` hat. Sie entsteht mit der ersten Meldung der Verzögerung, auch bei `null`. Der Status sagt aus, ob der Zeitwert gültig ist. Ob die Einschaltverzögerung aktiviert ist, zeigt er nicht an.
+
+| Meldung | Zeitwert in Sekunden | Gültigkeit |
+| --- | --- | --- |
+| Gültige Zahl | Zuerst aktualisiert, auch bei gleichem Wert | Danach `true` |
+| `null` oder ungültiger Wert | Letzter Wert und Zeitstempel bleiben erhalten | `false` |
+| Feld fehlt | Unverändert | Unverändert |
+
+Der MINI-ZBDIM erlaubt 0,5 bis 3599,5 Sekunden in Schritten von 0,5 Sekunden. Meldet ein älterer Converter `0`, liegt der Wert außerhalb dieses Bereichs. Erlaubt die Gerätedefinition ausdrücklich `0`, bleibt der Wert gültig und einstellbar. Die bisherige Zeitvariable behält ihre ID.
+
 **Timer-Solltemperatur**
 
 Sobald das Gerät mit dem numerischen Expose `timer_mode_target_temp` erstmals einen Timer-Sollwert oder `null` meldet, legt das Modul die schreibgeschützte Ja/Nein-Variable `timer_mode_target_temp_valid` an. Sie zeigt an, ob ein gültiger Sollwert vorliegt. Ob der Timer gerade läuft, lässt sich daraus allein nicht ableiten.

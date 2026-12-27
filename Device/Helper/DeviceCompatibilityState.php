@@ -27,6 +27,14 @@ trait DeviceCompatibilityState
             || !self::SameCompatibilityDevice($record['scope'], $this->CompatibilityScope())) {
             return ['fields' => [], 'blocked' => true, 'scope' => $record['scope'] ?? []];
         }
+        // Bereits gespeicherte Definitionen enthalten die Grenzen erst nach dem nächsten Abruf.
+        $delay = DeviceCompatibility::POWER_ON_DELAY;
+        if (($record['fields'][$delay]['type'] ?? '') === 'numeric' && !isset($record['fields'][$delay]['delayRange'])) {
+            $fields = DeviceCompatibility::Features($this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES));
+            if (isset($fields[$delay]['delayRange'])) {
+                $record['fields'][$delay]['delayRange'] = $fields[$delay]['delayRange'];
+            }
+        }
         foreach ($record['original'] as $ident => $entry) {
             if ($entry['id'] !== false && @IPS_GetObjectIDByIdent($ident, $this->InstanceID) !== $entry['id']) {
                 // Keine alte Freigabe auf eine ersetzte Variable übertragen.
@@ -115,7 +123,8 @@ trait DeviceCompatibilityState
                 }
                 continue;
             }
-            if ($key === self::TIMER_TARGET && ($field['access'] & 1)) {
+            if (isset(DeviceCompatibility::VALIDITY_LABELS[$key]) && ($field['access'] & 1)
+                && $field['type'] === 'numeric' && !isset($fields[$key . '_valid'])) {
                 continue;
             }
             if (!($field['access'] & 1) || !DeviceCompatibility::ValidValue($field, $value, false)

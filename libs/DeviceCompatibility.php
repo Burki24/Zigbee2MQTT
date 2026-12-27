@@ -9,6 +9,21 @@ require_once __DIR__ . '/CompositeCommand.php';
 /** Gemeinsame Zugriffsprüfung für Variablen, Skripte und weitergeleitete MQTT-Aufträge. */
 final class DeviceCompatibility
 {
+    public const POWER_ON_DELAY = 'delayed_power_on_time';
+    public const VALIDITY_LABELS = [
+        'timer_mode_target_temp' => 'Timer Mode Target Temp Valid',
+        self::POWER_ON_DELAY     => 'Delayed Power On Time Valid'
+    ];
+
+    public static function ValiditySource(string $ident): ?string
+    {
+        if (!str_ends_with($ident, '_valid')) {
+            return null;
+        }
+        $source = substr($ident, 0, -6);
+        return isset(self::VALIDITY_LABELS[$source]) ? $source : null;
+    }
+
     /** Nur die für Aktionen und Änderungen der Definition relevanten Expose-Angaben speichern. */
     public static function Features(array $exposes): ?array
     {
@@ -44,6 +59,9 @@ final class DeviceCompatibility
                 $field['endpoint'] = (string) $endpoint;
                 if (self::NativeBrightness($group)) {
                     $field['range'] = self::NumericRange($group);
+                }
+                if ($key === self::POWER_ON_DELAY && $field['type'] === 'numeric') {
+                    $field['delayRange'] = self::NumericRange($item);
                 }
                 if ($group['type'] === 'lock' && $key === 'state' && $field['type'] === 'binary') {
                     $field['lock'] = true;
@@ -146,7 +164,7 @@ final class DeviceCompatibility
                 || isset($feature['value_step']) || !empty($feature['unit']) || ($feature['category'] ?? '') === 'config');
     }
 
-    public static function InRange(array $range, mixed $value): bool
+    public static function InRange(array $range, mixed $value, ?int $defaultStep = 1): bool
     {
         if (!(\is_int($value) || \is_float($value)) || !is_finite($value)
             || !is_numeric($range['value_min'] ?? 0) || !is_numeric($range['value_max'] ?? 0)
@@ -154,7 +172,10 @@ final class DeviceCompatibility
             || (isset($range['value_max']) && $value > $range['value_max'])) {
             return false;
         }
-        $step = $range['value_step'] ?? 1;
+        $step = $range['value_step'] ?? $defaultStep;
+        if ($step === null) {
+            return true;
+        }
         if (!is_numeric($step) || $step <= 0) {
             return false;
         }
@@ -164,6 +185,9 @@ final class DeviceCompatibility
 
     public static function ValidValue(array $field, mixed $value, bool $write): bool
     {
+        if (isset($field['delayRange'])) {
+            return self::InRange($field['delayRange'], $value, null);
+        }
         return match ($field['type']) {
             'numeric'   => isset($field['range']) ? self::InRange($field['range'], $value) : \is_int($value) || \is_float($value),
             'binary'    => \in_array($value, $write ? $field['tokens'] : array_slice($field['tokens'], 0, 2), true),
@@ -208,6 +232,10 @@ final class DeviceCompatibility
             }
             $field = $fields[$key] ?? null;
             if (!$field) {
+                $source = self::ValiditySource($key);
+                if ($source !== null && ($fields[$source]['type'] ?? '') === 'numeric') {
+                    return 'local validity status';
+                }
                 if (isset($fields[explode('__', $key, 2)[0]])) {
                     return 'undeclared channel or composite path';
                 }

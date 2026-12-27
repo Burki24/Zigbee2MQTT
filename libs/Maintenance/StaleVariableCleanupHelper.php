@@ -709,8 +709,8 @@ final class StaleVariableCleanupHelper
                 self::AddExpected($expected, 'no_occupancy_since', 'derived');
             }
 
-            if ($property === 'timer_mode_target_temp' && ($feature['type'] ?? '') === 'numeric') {
-                self::AddExpected($expected, 'timer_mode_target_temp_valid', 'derived');
+            if (isset(DeviceCompatibility::VALIDITY_LABELS[$property]) && ($feature['type'] ?? '') === 'numeric') {
+                self::AddExpected($expected, $property . '_valid', 'derived');
             }
 
             if ($property === 'color') {

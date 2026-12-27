@@ -191,6 +191,18 @@ When you enter the second value, the module sends both settings together. Subseq
 - On the **Moes AM43-0.45/40-ES-EB**, the read-only `moving` variable indicates direction (`UP`, `DOWN`) or a stopped motor (`STOP`). Position remains available separately.
 - On the **Tuya TS0601_thermostat_4**, `system_mode` stays at `heat`. Use `running_state` with `heat` (heating) and `idle` (currently idle) in automations that track heating activity.
 
+**SONOFF MINI-ZBDIM power-on delay**
+
+Use `delayed_power_on_time` in automations only when the read-only variable `delayed_power_on_time_valid` is `true`. The first delay report creates this variable, even if the value is `null`. It indicates whether the stored delay is valid. It does not indicate whether delayed power-on is enabled.
+
+| Report | Delay in seconds | Validity |
+| --- | --- | --- |
+| Valid number | Updated first, even for an identical value | Then `true` |
+| `null` or invalid value | Last value and timestamps preserved | `false` |
+| Field omitted | Unchanged | Unchanged |
+
+The MINI-ZBDIM accepts 0.5 to 3599.5 seconds in steps of 0.5 seconds. Older converters may report `0`, which falls outside this range. If the device definition explicitly allows `0`, it remains valid and writable. The original delay variable keeps its ID.
+
 **Timer target temperature**
 
 For devices with the numeric `timer_mode_target_temp` expose, the first reported target or explicit `null` creates the read-only boolean `timer_mode_target_temp_valid`. It indicates whether the stored target is valid. It does not indicate whether the timer is running.

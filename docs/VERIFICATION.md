@@ -6,6 +6,15 @@ Stand **27.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
 
 **Current scope.** Earlier checks describe the builds tested at the time. The [migration guide](../Device/README.en.md#after-a-device-or-converter-update) explains how access, existing actions and contact reports now follow the device definition.
 
+## 27.12.2026 · Einschaltverzögerung und Hive-Boost
+
+Die [Gerätetests](../tests/DeviceUpdateCases.php) verwenden synthetische Definitionen und MQTT-Meldungen. Einzelabruf und Sammelabruf laufen mit dem lokalen Testclient.
+
+- **SONOFF MINI-ZBDIM** – Der [Converter 26.147.0](https://github.com/Koenkk/zigbee-herdsman-converters/blob/v26.147.0/src/devices/sonoff.ts#L13294-L13312) meldet den Rohwert 0 als `null`. Die frühere Annahme eines auf 0 abgesenkten Minimums trifft auf diese Version nicht zu. Geprüft werden unter anderem die Reihenfolge der Schreibvorgänge, unveränderte Zeitstempel bei ungültigen Werten, fehlende Felder, alte Definitionen, Eingabegrenzen und die Wiederherstellung des Status. Ein [separater Test](../tests/ConverterCommandCases.php) deckt weiterhin Definitionen ab, die 0 ausdrücklich zulassen.
+- **Hive SLR1b und SLR2b** – [Zigbee2MQTT #34118](https://github.com/Koenkk/zigbee2mqtt/pull/34118) betrifft die Home-Assistant-Vorlage. Beim simulierten Wechsel von `off` über `emergency_heating` nach `auto` bleibt der letzte zugelassene Heizmodus während des Boosts stehen. Der Test dokumentiert diese Einschränkung. Er prüft auch die Ablehnung des nicht angebotenen Heizbefehls und die getrennte Verarbeitung von `system_mode_water`.
+
+Vor einer Hive-Moduszuordnung die tatsächlichen Exposes aus `bridge/devices` und anonymisierte MQTT-Meldungen vor, während und nach einem nativen Boost vergleichen. Heizungs- und Warmwasserendpunkt trennen und jeweils Modus, `running_state`, `temperature_setpoint_hold` und die zugehörige Dauer berücksichtigen, soweit gemeldet.
+
 ## 27.12.2026 · Zusammengesetzte Befehle und Helligkeit
 
 Die [Regressionstests](../tests/CompositeCommandCases.php) verwenden den lokalen Testclient und synthetische Definitionen auf Basis von Build 2842. Der Testclient zeichnet die erzeugten MQTT-Nachrichten im Speicher auf. Kein Versand an Geräte und keine Prüfung in einer laufenden Symcon-Instanz.

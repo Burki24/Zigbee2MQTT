@@ -94,7 +94,7 @@ trait DeviceActionHelper
      */
     private function handleVariableRequestAction(string $ident, mixed $value): bool
     {
-        if ($this->IsLocalStatusIdent($ident) || ($ident === self::TIMER_TARGET_VALID && !$this->HasExposeProperty($ident))) {
+        if ($this->IsLocalStatusIdent($ident) || (DeviceCompatibility::ValiditySource($ident) !== null && !$this->HasExposeProperty($ident))) {
             return false;
         }
         if ($this instanceof \Zigbee2MQTTDevice) {

@@ -519,9 +519,10 @@ trait VariableCatalogHelper
             return $this->CreateOptionalStatusVariable($ident, $entry['feature']);
         }
 
-        if ($ident === self::TIMER_TARGET_VALID && ($entry['source'] ?? '') === 'derived') {
-            if ($this->GetObjectIDByIdent($ident) === false && $this->GetTimerTargetFeature() !== null) {
-                $this->UpdateTimerTargetValidity(($entry['lastValue'] ?? false) && $this->GetObjectIDByIdent(self::TIMER_TARGET) !== false);
+        $source = DeviceCompatibility::ValiditySource($ident);
+        if ($source !== null && ($entry['source'] ?? '') === 'derived') {
+            if ($this->GetObjectIDByIdent($ident) === false && $this->GetValidityFeature($source) !== null) {
+                $this->UpdateNumberValidity($source, ($entry['lastValue'] ?? false) && $this->GetObjectIDByIdent($source) !== false);
             }
             return $this->GetObjectIDByIdent($ident) !== false;
         }
@@ -803,8 +804,9 @@ trait VariableCatalogHelper
             return false;
         }
 
-        if ($ident === self::TIMER_TARGET_VALID) {
-            return $this->GetTimerTargetFeature() !== null;
+        $source = DeviceCompatibility::ValiditySource($ident);
+        if ($source !== null) {
+            return $this->GetValidityFeature($source) !== null;
         }
         if ($ident === 'color_temp_kelvin') {
             return isset($validIdents['color_temp']);

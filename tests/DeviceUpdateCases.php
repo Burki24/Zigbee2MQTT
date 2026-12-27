@@ -604,6 +604,139 @@ trait DeviceUpdateCases
         $this->assertSilent();
     }
 
+    #[DataProvider('definitionRefreshPaths')]
+    public function testSonoffDelayValidityTracksOnlyExplicitReports(bool $bulk): void
+    {
+        $key = 'delayed_power_on_time';
+        $valid = $key . '_valid';
+        $field = self::measurement($key, 'seconds', 7) + ['value_min' => 0.5, 'value_max' => 3599.5, 'value_step' => 0.5];
+        $fields = [$field, self::measurement('battery', '%')];
+        $this->install($bulk ? 'Neutral' : 'MINI-ZBDIM', $fields);
+        $id = $this->variable($key);
+        $this->refresh($fields, $bulk);
+        $this->receive(['battery' => 80]);
+        $this->assertFalse(@IPS_GetObjectIDByIdent($valid, $this->id));
+        $this->receive([$key => null]);
+        $status = $this->variable($valid);
+        $this->assertFalse(GetValue($status));
+        $this->assertFalse(HasAction($status));
+        $this->assertSame(0, IPS_GetVariable($id)['VariableUpdated']);
+        $this->device->writes = [];
+        $this->receive([$key => 1.5]);
+        $this->assertSame([$key, $valid], $this->device->writes);
+        $this->assertTrue(GetValue($status));
+        self::markConverterTimes($id, $status);
+        $this->receive(['battery' => 79, $valid => false]);
+        $this->assertTrue(GetValue($status));
+        $this->assertSame(100, IPS_GetVariable($status)['VariableUpdated']);
+        foreach ([null, 0, 0.25, 1.25, 3600, '1.5', ['seconds' => 1.5]] as $invalid) {
+            $this->receive([$key => 1.5]);
+            $this->assertTrue(GetValue($status));
+            self::markConverterTimes($id);
+            $this->receive([$key => $invalid, $valid => true]);
+            $this->assertFalse(GetValue($status));
+            $this->assertSame(1.5, GetValue($id));
+            $this->assertSame(100, IPS_GetVariable($id)['VariableUpdated']);
+        }
+        $this->assertFalse(@IPS_GetObjectIDByIdent($key . '__seconds', $this->id));
+        $this->device->restartWithEmptyBuffers();
+        $this->receive([$key => 1.5]);
+        $this->assertGreaterThan(100, IPS_GetVariable($id)['VariableUpdated']);
+        $this->assertSame(90, IPS_GetVariable($id)['VariableChanged']);
+        $this->assertTrue(GetValue($status));
+        $this->assertSame($id, $this->variable($key));
+        $this->assertTrue(HasAction($id));
+        $this->assertNotDeletable($valid);
+        $this->device->RequestAction($valid, false);
+        $this->device->WriteValueFloat($key, 0.0);
+        $this->assertFalse($this->device->SendSetCommand([$key => 1.25]));
+        $this->assertFalse($this->device->SendSetCommand([$valid => true]));
+        $this->assertSilent();
+        foreach ([0.5, 3599.5] as $delay) {
+            RequestAction($id, $delay);
+            $this->assertPublish([$key => $delay]);
+        }
+        $this->device->RequestAction('ToggleVariableCreation', $valid);
+        IPS_DeleteVariable($status);
+        $this->receive([$key => null]);
+        $this->assertFalse(@IPS_GetObjectIDByIdent($valid, $this->id));
+        $this->device->RequestAction('ToggleVariableCreation', $valid);
+        $this->assertFalse(GetValue($this->variable($valid)));
+        $this->assertFalse(HasAction($this->variable($valid)));
+    }
+
+    public function testSonoffDelayUsesSavedLimitsBeforeFirstRefresh(): void
+    {
+        $key = 'delayed_power_on_time';
+        $this->install('MINI-ZBDIM', [self::measurement($key, 'seconds', 7) + ['value_min' => 0.5, 'value_max' => 3599.5]]);
+        $record = $this->device->GetVariableMaintenanceInputs()['DeviceCompatibility'];
+        unset($record['revision'], $record['fields'][$key]['delayRange']);
+        $record['revision'] = hash('sha256', json_encode($record, JSON_THROW_ON_ERROR));
+        $this->device->replaceCompatibilityRecord(json_encode($record, JSON_THROW_ON_ERROR));
+        $this->device->restartWithEmptyBuffers();
+        $this->receive([$key => 0]);
+        $this->assertFalse(GetValue($this->variable($key . '_valid')));
+        $this->assertSame('invalid', $this->device->RequestSet([$key => 0])['status']);
+        $this->assertFalse($this->device->SendSetCommand([$key => 3600]));
+        $this->assertSilent();
+        $this->receive([$key => 2]);
+        $this->assertTrue(GetValue($this->variable($key . '_valid')));
+        $this->device->WriteValueFloat($key, 2.0);
+        $this->assertPublish([$key => 2]);
+    }
+
+    public function testSonoffDelayRespectsNativeValidityProperty(): void
+    {
+        $key = 'delayed_power_on_time';
+        $valid = $key . '_valid';
+        $this->install('Neutral', [self::measurement($key, 's', 7), self::binary($valid, 'YES', 'NO', 7)]);
+        $this->receive([$valid => 'YES', $key => null]);
+        $id = $this->variable($valid);
+        $this->assertTrue(GetValue($id));
+        $this->assertTrue(HasAction($id));
+        RequestAction($id, false);
+        $this->assertPublish([$valid => 'NO']);
+    }
+
+    #[DataProvider('definitionRefreshPaths')]
+    public function testHiveBoostKeepsHeatingAndWaterModesSeparate(bool $bulk): void
+    {
+        // Synthetische Folge bis reale Boost-Meldungen vorliegen. Keine Zuordnung zu heat.
+        foreach (['SLR1b', 'SLR2b'] as $model) {
+            $dual = $model === 'SLR2b';
+            $key = $dual ? 'system_mode_heat' : 'system_mode';
+            $mode = self::choices($key, ['off', 'auto', 'heat'], 7);
+            $mode['name'] = 'system_mode';
+            $fields = [['type' => 'climate', 'features' => [$mode]]];
+            if ($dual) {
+                $fields[0]['endpoint'] = 'heat';
+                $water = $mode;
+                $water['property'] = 'system_mode_water';
+                $water['values'][] = 'emergency_heating';
+                $fields[] = ['type' => 'climate', 'endpoint' => 'water', 'features' => [$water]];
+            }
+            $this->install($model, $fields);
+            $this->refresh($fields, $bulk);
+            $this->receive([$key => 'off']);
+            $id = $this->variable($key);
+            self::markConverterTimes($id);
+            $boost = [$key => 'emergency_heating'];
+            $this->receive($boost + ($dual ? ['system_mode_water' => 'emergency_heating'] : []));
+            $this->assertSame('off', GetValue($id));
+            $this->assertSame(100, IPS_GetVariable($id)['VariableUpdated']);
+            if ($dual) {
+                $this->assertSame('emergency_heating', GetValue($this->variable('system_mode_water')));
+            }
+            $this->device->RequestAction($key, 'emergency_heating');
+            $this->assertFalse($this->device->SendSetCommand($boost));
+            $this->assertSilent();
+            $this->receive([$key => 'auto']);
+            $this->assertSame('auto', GetValue($id));
+            RequestAction($id, 'heat');
+            $this->assertPublish([$key => 'heat']);
+        }
+    }
+
     public function testDeviceUpdateDimmerKeepsDelaySeparateFromTransition(): void
     {
         $fields = [];
