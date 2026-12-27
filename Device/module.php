@@ -725,6 +725,7 @@ class Zigbee2MQTTDevice extends \Zigbee2MQTT\ModulBase
         $this->WriteAttributeBoolean(parent::ATTRIBUTE_DEVICE_SUPPORTS_OTA, (bool) ($Result['supports_ota'] ?? false));
 
         $this->WriteAttributeArray(parent::ATTRIBUTE_EXPOSES, $Result['exposes']);
+        $this->RecordVariableExposes($Result['exposes']);
         $this->SynchronizeDynamicListContext();
         $this->mapExposesToVariables($Result['exposes']);
     }

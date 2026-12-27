@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace Zigbee2MQTT\Maintenance;
 
 require_once __DIR__ . '/StaleVariableCleanupHelper.php';
+require_once __DIR__ . '/VariableHistoryHelper.php';
 
 /**
  * Ergänzt Geräte- und Gruppeninstanzen um eine auf den jeweiligen Besitzer begrenzte Variablenwartung.
  */
 trait VariableMaintenanceHelper
 {
+    use VariableHistoryHelper;
+
     private const ATTRIBUTE_LOCAL_STALE_VARIABLE_SCAN = 'LocalStaleVariableScan';
     private const ATTRIBUTE_PENDING_LOCAL_STALE_VARIABLE_DELETE = 'PendingLocalStaleVariableDelete';
 
@@ -19,6 +22,7 @@ trait VariableMaintenanceHelper
      */
     protected function InitializeLocalVariableMaintenance(): void
     {
+        $this->RegisterAttributeArray(self::VARIABLE_HISTORY, []);
         $this->RegisterAttributeArray(self::ATTRIBUTE_LOCAL_STALE_VARIABLE_SCAN, []);
         $this->RegisterAttributeArray(self::ATTRIBUTE_PENDING_LOCAL_STALE_VARIABLE_DELETE, []);
     }
@@ -48,6 +52,7 @@ trait VariableMaintenanceHelper
     protected function HandleLocalVariableMaintenanceAction(string $ident, mixed $value): ?bool
     {
         return match ($ident) {
+            'ConfirmVariableReplacement'      => $this->ConfirmVariableReplacement($value),
             'ScanLocalStaleVariables'         => $this->ScanLocalStaleVariablesFromForm(),
             'RequestDeleteLocalStaleVariable' => $this->RequestDeleteLocalStaleVariableFromForm($value),
             'ConfirmDeleteLocalStaleVariable' => $this->ConfirmPendingLocalStaleVariableDelete(),
@@ -58,13 +63,38 @@ trait VariableMaintenanceHelper
     /**
      * Prüft ausschließlich Variablen, die zur aktuellen Instanz gehören.
      */
-    private function ScanLocalStaleVariablesFromForm(): bool
+    private function ScanLocalStaleVariablesFromForm(array $replacement = []): bool
     {
-        $scan = StaleVariableCleanupHelper::ScanInstance($this->InstanceID, $this->GetLocalStaleVariableCleanupOptions());
+        $scan = StaleVariableCleanupHelper::ScanInstance($this->InstanceID, ['replacement' => $replacement] + $this->GetLocalStaleVariableCleanupOptions());
+        $this->WriteAttributeArray(self::ATTRIBUTE_PENDING_LOCAL_STALE_VARIABLE_DELETE, []);
         $this->WriteAttributeArray(self::ATTRIBUTE_LOCAL_STALE_VARIABLE_SCAN, $scan);
         $this->UpdateLocalStaleVariableFormListsSafely($scan);
 
-        return true;
+        return $replacement === [] || $scan['clearCandidates'] !== [];
+    }
+
+    /** Nur eine explizit geprüfte Zuordnung für diesen Suchlauf zulassen. Die Bestätigung löscht nichts. */
+    private function ConfirmVariableReplacement(mixed $value): bool
+    {
+        $selection = \is_string($value) ? json_decode($value, true) : $value;
+        if (!\is_array($selection)) {
+            return false;
+        }
+        $old = (int) ($selection['old'] ?? 0);
+        $new = (int) ($selection['new'] ?? 0);
+        $row = array_column($this->ReadLocalStaleVariableScan()['reviewCandidates'], null, 'variableID')[$old] ?? [];
+        if (!empty($row['canReplace']) && $old > 0 && $new > 0 && IPS_VariableExists($new)
+            && $this->ScanLocalStaleVariablesFromForm([
+                'variableID'     => $old,
+                'identity'       => $row['identity'],
+                'ident'          => $row['ident'],
+                'successor'      => $new,
+                'successorIdent' => IPS_GetObject($new)['ObjectIdent']
+            ])) {
+            return true;
+        }
+        $this->ShowLocalStaleVariableMessage('Review required', 'Check the review period, protection and current replacement in this instance.');
+        return false;
     }
 
     /**
@@ -99,7 +129,7 @@ trait VariableMaintenanceHelper
             sprintf(
                 $this->Translate('Delete variable %s (%s)? This cannot be undone.'),
                 '#' . (int) $row['variableID'],
-                (string) $row['ident']
+                $row['ident'] . ' → #' . $row['replacement']['successor'] . ' ' . $row['replacement']['successorIdent']
             )
         );
         $this->UpdateFormField('LocalStaleVariableDeleteWarning', 'visible', true);
@@ -118,8 +148,12 @@ trait VariableMaintenanceHelper
         $this->UpdateFormField('LocalStaleVariableDeleteWarning', 'visible', false);
 
         $scan = $this->ReadLocalStaleVariableScan();
-        if (!$this->LocalStaleVariableScanContains($scan, $variableID)) {
-            $scan = StaleVariableCleanupHelper::ScanInstance($this->InstanceID, $this->GetLocalStaleVariableCleanupOptions());
+        $candidate = array_column($scan['clearCandidates'], null, 'variableID')[$variableID] ?? null;
+        if ($candidate === null || $candidate !== $pending) {
+            $reason = $this->lastPayload === [] ? 'No MQTT state available. Scan again after the next status report.' : 'Protection changed. Scan again.';
+            $this->UpdateLocalStaleVariableFormListsSafely($scan);
+            $this->ShowLocalStaleVariableMessage('Variable was not deleted.', $reason);
+            return false;
         }
 
         $result = StaleVariableCleanupHelper::DeleteSelectedForInstance(
@@ -136,6 +170,7 @@ trait VariableMaintenanceHelper
             return true;
         }
 
+        $this->ScanLocalStaleVariablesFromForm();
         $reason = (string) ($result['skipped'][0]['reason'] ?? 'The selected variable could not be deleted.');
         $this->ShowLocalStaleVariableMessage('Variable was not deleted.', $reason);
 
@@ -171,6 +206,11 @@ trait VariableMaintenanceHelper
         ];
         if ($result['clearCandidates'] === [] && $result['reviewCandidates'] === []) {
             return $result;
+        }
+        // Nur die lokale Einzelprüfung kann einen Nachfolger bestätigen. Bei Wiederanzeige die Zuordnung erneut prüfen.
+        $replacement = $result['clearCandidates'][0]['replacement'] ?? null;
+        if (\is_array($replacement)) {
+            return StaleVariableCleanupHelper::ScanInstance($this->InstanceID, ['replacement' => $replacement]);
         }
         $result = StaleVariableCleanupHelper::ProtectLegacyListCandidates($result, $this->GetDynamicListMaintenanceData());
         return StaleVariableCleanupHelper::ProtectCachedCandidates($result, fn () => $this->lastPayload);
@@ -209,6 +249,22 @@ trait VariableMaintenanceHelper
                 $this->BuildPresentationMigrationLogList(),
                 $this->BuildLocalStaleVariableCandidateList('LocalStaleVariableClearCandidates', 'Clear deletion candidates', $scan['clearCandidates'], true),
                 $this->BuildLocalStaleVariableCandidateList('LocalStaleVariableReviewCandidates', 'Review candidates', $scan['reviewCandidates'], false),
+                [
+                    'type'     => 'ExpansionPanel',
+                    'name'     => 'VariableReplacementPanel',
+                    'caption'  => $this->Translate('Confirm a replacement'),
+                    'expanded' => false,
+                    'items'    => [
+                        ['type' => 'Label', 'caption' => $this->Translate('Only confirm a verified replacement. This checks one pair without deleting either variable.')],
+                        ['type' => 'SelectVariable', 'name' => 'PreviousVariable', 'caption' => $this->Translate('Previous variable from review'), 'value' => 0],
+                        ['type' => 'SelectVariable', 'name' => 'SuccessorVariable', 'caption' => $this->Translate('Current exposed variable in this instance'), 'value' => 0],
+                        [
+                            'type'    => 'Button',
+                            'caption' => $this->Translate('Confirm replacement and rescan'),
+                            'onClick' => "IPS_RequestAction(\$id, 'ConfirmVariableReplacement', json_encode(['old' => \$PreviousVariable, 'new' => \$SuccessorVariable]));"
+                        ]
+                    ]
+                ],
                 [
                     'type'                        => 'List',
                     'name'                        => 'LocalStaleVariableErrors',
@@ -300,6 +356,10 @@ trait VariableMaintenanceHelper
             ['caption' => $this->Translate('Variable'), 'name' => 'variable', 'width' => 'auto', 'quickFilter' => true],
             ['caption' => $this->Translate('Ident'), 'name' => 'ident', 'width' => '180px', 'quickFilter' => true],
             ['caption' => $this->Translate('Archived'), 'name' => 'archived', 'width' => '90px', 'align' => 'center'],
+            ['caption' => $this->Translate('Source'), 'name' => 'source', 'width' => '110px'],
+            ['caption' => $this->Translate('Last MQTT report'), 'name' => 'last_seen', 'width' => '150px'],
+            ['caption' => $this->Translate('Last expose'), 'name' => 'last_expose', 'width' => '150px'],
+            ['caption' => $this->Translate('Evidence age (days)'), 'name' => 'age', 'width' => '150px'],
             ['caption' => $this->Translate('Last written'), 'name' => 'last_update', 'width' => '150px'],
             ['caption' => $this->Translate('Reason'), 'name' => 'reason', 'width' => '240px'],
             ['caption' => $this->Translate('Protection'), 'name' => 'protection', 'width' => '160px'],
@@ -340,17 +400,30 @@ trait VariableMaintenanceHelper
 
             $protected = StaleVariableCleanupHelper::IsProtected($row);
             $reason = (string) ($row['reason'] ?? '');
+            $source = match ($row['source'] ?? '') {
+                'mqtt'              => 'MQTT',
+                'payload'           => 'Cached state',
+                'expose'            => 'Expose',
+                'derived', 'system' => 'Derived value',
+                default             => 'Existing variable'
+            };
+            $replacement = $row['replacement'] ?? null;
             $values[] = [
                 'variable_id' => (int) ($row['variableID'] ?? 0),
                 'variable'    => '#' . (int) ($row['variableID'] ?? 0) . ' ' . (string) ($row['name'] ?? ''),
                 'ident'       => (string) ($row['ident'] ?? ''),
                 'archived'    => $this->Translate(($row['archived'] ?? false) ? 'Yes' : 'No'),
                 'last_update' => $this->FormatLocalStaleVariableTimestamp((int) ($row['lastUpdated'] ?? 0)),
-                'reason'      => isset($row['listStatus']) || !empty($row['missingPayload']) ? $this->Translate($reason) : $reason,
+                'source'      => $this->Translate($source),
+                'last_seen'   => $this->FormatLocalStaleVariableTimestamp((int) ($row['lastSeen'] ?? 0)),
+                'last_expose' => $this->FormatLocalStaleVariableTimestamp((int) ($row['lastExposeSeen'] ?? 0)),
+                'age'         => empty($row['lastEvidence']) ? '-' : (string) intdiv(max(0, time() - $row['lastEvidence']), 86400),
+                'reason'      => $this->Translate($reason) . ($replacement ? ' → #' . $replacement['successor'] : ''),
                 'protection'  => StaleVariableCleanupHelper::FormatProtection(
                     $row,
                     isset($row['listStatus']) ? $this->Translate('Dynamic list') : '',
-                    !empty($row['missingPayload']) ? $this->Translate('Missing MQTT state') : ''
+                    $this->Translate('Missing MQTT state'),
+                    $this->Translate(!empty($row['canReplace']) ? 'Successor required' : 'Review required')
                 ),
                 'action'      => $withAction ? ($protected ? $this->Translate('Protected') : $this->Translate('Delete')) : '',
             ];
@@ -415,22 +488,6 @@ trait VariableMaintenanceHelper
         } catch (\Throwable $exception) {
             $this->SendDebug(__FUNCTION__, $exception->getMessage(), 0);
         }
-    }
-
-    /**
-     * Prüft, ob eine Variable im gespeicherten lokalen Prüfergebnis enthalten ist.
-     */
-    private function LocalStaleVariableScanContains(array $scan, int $variableID): bool
-    {
-        foreach (['clearCandidates', 'reviewCandidates'] as $key) {
-            foreach ($scan[$key] ?? [] as $row) {
-                if (\is_array($row) && (int) ($row['variableID'] ?? 0) === $variableID) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
     }
 
     /**

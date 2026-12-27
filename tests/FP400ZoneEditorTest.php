@@ -1990,7 +1990,7 @@ class FP400ZoneEditorTest extends TestCase
         $this->assertSame(['unknown'], array_unique(array_column($scan['reviewCandidates'], 'listStatus')));
     }
 
-    public function testListMaintenanceBlocksOldDeletionRequestsOnlyForSupportedLists(): void
+    public function testListMaintenanceSeparatesSupportedPositionsFromUnconfirmedFields(): void
     {
         $this->report([['zone_id' => 7, 'mask_hex' => str_repeat('ab', 40), 'enabled' => true]]);
         $this->report([]);
@@ -2024,10 +2024,12 @@ class FP400ZoneEditorTest extends TestCase
         IPS_SetParent($other, $this->deviceID);
         IPS_SetIdent($other, 'samples__0__enabled');
         $scan = StaleVariableCleanupHelper::ScanInstance($this->deviceID);
-        $this->assertSame([$other], array_column($scan['clearCandidates'], 'variableID'));
+        $this->assertSame([], $scan['clearCandidates']);
+        $this->assertArrayNotHasKey('listStatus', array_column($scan['reviewCandidates'], null, 'variableID')[$other]);
         (new ReflectionMethod($this->device, 'WriteAttributeString'))->invoke($this->device, 'Model', 'Other');
         $scan = StaleVariableCleanupHelper::ScanInstance($this->deviceID);
-        $this->assertContains($id, array_column($scan['clearCandidates'], 'variableID'));
+        $this->assertSame([], $scan['clearCandidates']);
+        $this->assertArrayNotHasKey('listStatus', array_column($scan['reviewCandidates'], null, 'variableID')[$id]);
     }
 
     public function testNativeListShrinkPreservesAllSixOmittedVariablesWithoutWritingThem(): void

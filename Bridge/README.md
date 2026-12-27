@@ -266,6 +266,8 @@ Unter **Erweiterte Administration → Variablen-Wartung** lassen sich drei Berei
 
 Fehlt einer Instanz der gespeicherte MQTT-Status, zählt die Übersicht ihre möglichen Löschkandidaten als Review-Kandidaten. Starten Sie die Suche nach Eingang einer Statusmeldung erneut.
 
+Eine Teilmeldung belegt keinen Wegfall einer Eigenschaft. Die Bridge zählt solche Fälle als Review-Kandidaten. Öffnen Sie die zugehörige Instanz, um [Empfangszeiten und Schutzgründe](../Device/README.md#unvollständige-meldungen-und-empfangshistorie) zu prüfen und einen nachgewiesenen Nachfolger zu bestätigen. Eine solche Bestätigung gilt nur für den lokalen Suchlauf.
+
 ![Variablen-Wartung](imgs/variable-maintenance.png)
 
 Fehlende oder unbestätigte Felder unterstützter dynamischer Listen zählen zu den geschützten **Review-Kandidaten**. Die [Geräteinstanz](../Device/README.md) zeigt den Prüfgrund für jede betroffene Variable. Nach einer neuen Listenmeldung aktualisiert ein erneuter Suchlauf die Übersicht.

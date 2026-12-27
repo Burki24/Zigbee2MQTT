@@ -591,6 +591,7 @@ abstract class ModulBase extends \IPSModuleStrict
         $this->SetStatus(IS_ACTIVE);
         $this->WithVariableCatalogBatch(function (): void
         {
+            $this->RecordVariableHistory();
             $this->TraceHelperCall(
                 'VariableCatalogHelper',
                 'RefreshExposeVariableCatalog',
@@ -1136,9 +1137,10 @@ abstract class ModulBase extends \IPSModuleStrict
     private function ReadVariableMaintenancePayloads(): array
     {
         $data = [
-            'Exposes'       => $this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES),
-            'LastPayload'   => $this->lastPayload,
-            'LatestPayload' => $this->latestPayload
+            'VariableHistory' => $this->ReadVariableHistory(),
+            'Exposes'         => $this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES),
+            'LastPayload'     => $this->lastPayload,
+            'LatestPayload'   => $this->latestPayload
         ];
         if ($this instanceof \Zigbee2MQTTGroup && ($supported = $this->GroupLightCapabilities()) !== null) {
             $data['ProtectedGroupLight'] = GroupLightState::ProtectedIdents($supported);

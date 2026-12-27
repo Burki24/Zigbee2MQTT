@@ -411,7 +411,9 @@ class DynamicListTest extends TestCase
         $this->report(['faults' => ['surge']]);
         $this->assertSame('custom', GetValue($foreign));
         $this->assertArrayNotHasKey($ident, $this->selection());
-        $this->assertContains($foreign, array_column($this->scanBoth()['clearCandidates'], 'variableID'));
+        $row = array_column($this->scanBoth()['reviewCandidates'], null, 'variableID')[$foreign];
+        $this->assertArrayNotHasKey('listStatus', $row);
+        $this->assertTrue($row['protected']);
     }
 
     public function testOptionalStatusRetriesOnlyCurrentValuesWithoutReplayingLegacyWrites(): void
@@ -1649,10 +1651,13 @@ class DynamicListTest extends TestCase
             IPS_SetIdent($id, $ident);
         }
         $scan = $this->scanBoth();
-        $this->assertEqualsCanonicalizing($others, array_column($scan['clearCandidates'], 'ident'));
-        $this->assertSame(['faults__10'], array_column($scan['reviewCandidates'], 'ident'));
+        $this->assertSame([], $scan['clearCandidates']);
+        $ordinary = array_filter($scan['reviewCandidates'], static fn ($row) => !isset($row['listStatus']));
+        $this->assertEqualsCanonicalizing($others, array_column($ordinary, 'ident'));
+        $slots = array_values(array_filter($scan['reviewCandidates'], static fn ($row) => isset($row['listStatus'])));
+        $this->assertSame(['faults__10'], array_column($slots, 'ident'));
         $rows = (new ReflectionMethod($this->device, 'BuildLocalStaleVariableCandidateFormValues'))
-            ->invoke($this->device, $scan['reviewCandidates'], false);
+            ->invoke($this->device, $slots, false);
         $this->assertSame('', $rows[0]['action']);
         $this->assertSame('Position missing from last list report', $rows[0]['reason']);
         $this->assertSame('Dynamic list', $rows[0]['protection']);

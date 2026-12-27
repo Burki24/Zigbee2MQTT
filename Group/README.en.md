@@ -77,6 +77,8 @@ Light groups use native Symcon light visualization, with color, brightness, Kelv
 
 If no MQTT status report is available after a restart, potential deletion candidates remain protected. They appear under review candidates with the label **Missing MQTT state**. Wait for a status report from the instance and scan again. A single report may contain only some of the values.
 
+The [reception history and replacement rules](../Device/README.en.md#partial-reports-and-reception-history) also apply to groups. The group ID is part of the assignment. A change to a different group starts a new observation period. Only select a successor exposed by this group.
+
 > [!NOTE]
 > Classic WebFront can initially show raw values/input fields for newly created native presentations. Reload the browser page to load the correct presentations. This was reproduced independently of the module under Symcon 9.1 and reported under 9.0; tile visualization is unaffected.
 

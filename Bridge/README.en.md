@@ -175,6 +175,8 @@ Select **Scan stale variables** to search for stale variables in Device and Grou
 
 When an instance has no cached MQTT state, the overview counts potential deletion candidates as review candidates. Scan again after the instance receives a status report.
 
+A partial report cannot establish that a property is obsolete. The Bridge lists these cases for review. Open the owning instance to inspect [report times and protection](../Device/README.en.md#partial-reports-and-reception-history) and confirm a verified replacement. Confirmations apply only to the local scan.
+
 Missing or unconfirmed fields in supported dynamic lists count as protected **Review candidates**. The [Device instance](../Device/README.en.md) shows the reason for each affected variable. Run the scan again after a new list report to refresh the summary.
 
 The Bridge checks OTA support using the stored device list once per scan. The list must belong to the current MQTT splitter and base topic. If no matching list is available or the topic and IEEE address yield ambiguous or conflicting matches, the Bridge falls back to the existing check for that instance.

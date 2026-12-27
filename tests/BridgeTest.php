@@ -983,7 +983,7 @@ class BridgeTest extends TestCase
         $this->assertSame($expected, $method->invoke($bridge));
     }
 
-    public function testCachedBridgeListResultsRespectTheDeviceDefinitionAndKeepGroupCandidates(): void
+    public function testCachedBridgeListResultsRespectDeviceDefinitionsAndProtectLegacyGroupCandidates(): void
     {
         $gateway = IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID);
         $bridgeID = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
@@ -1014,9 +1014,9 @@ class BridgeTest extends TestCase
         $rows = array_column($this->findFormField($form, 'StaleVariableInstanceSummary')['values'], null, 'instance_id');
         $this->assertSame(0, $rows[$owner]['clear_count']);
         $this->assertSame(1, $rows[$owner]['review_count']);
-        $this->assertSame(1, $rows[$group]['clear_count']);
-        $this->assertSame(0, $rows[$group]['review_count']);
-        $this->assertStringContainsString('clear candidates: 1, review candidates: 1', $this->findFormField($form, 'StaleVariableStatus')['caption']);
+        $this->assertSame(0, $rows[$group]['clear_count']);
+        $this->assertSame(1, $rows[$group]['review_count']);
+        $this->assertStringContainsString('clear candidates: 0, review candidates: 2', $this->findFormField($form, 'StaleVariableStatus')['caption']);
     }
 
     public function testMaintenanceProtectsPayloadOnlyVariablesUntilReportsResume(): void
@@ -1040,11 +1040,15 @@ class BridgeTest extends TestCase
         }
         $options = (new ReflectionMethod($bridge, 'GetStaleVariableCleanupOptions'))->invoke($bridge);
         $previous = StaleVariableCleanupHelper::Scan($options);
-        $this->assertEqualsCanonicalizing(array_values($variables), array_column($previous['clearCandidates'], 'variableID'));
+        $this->assertSame([], $previous['clearCandidates']);
+        $this->assertEqualsCanonicalizing(array_values($variables), array_column($previous['reviewCandidates'], 'variableID'));
+        // Vor dem Update als löschbar gespeicherter Suchlauf.
+        $previous['clearCandidates'] = $previous['reviewCandidates'];
+        $previous['reviewCandidates'] = [];
         (new ReflectionMethod($bridge, 'WriteAttributeArray'))->invoke($bridge, 'StaleVariableScan', $previous);
         foreach ($owners as $id => $owner) {
             $variable = $variables[$id];
-            $saved = StaleVariableCleanupHelper::ScanInstance($id);
+            $saved = ['clearCandidates' => array_values(array_filter($previous['clearCandidates'], static fn ($row) => $row['instanceID'] === $id))];
             (new ReflectionMethod($owner, 'WriteAttributeArray'))->invoke($owner, 'LocalStaleVariableScan', $saved);
             $owner->lastPayload = [];
             $owner->latestPayload = ['level' => 0];
@@ -1083,7 +1087,8 @@ class BridgeTest extends TestCase
         $owners[$first]->lastPayload = ['level' => 0];
         $this->assertSame([], StaleVariableCleanupHelper::DeleteSelected($protected, [$variables[$first]])['deleted']);
         $fresh = StaleVariableCleanupHelper::Scan($options);
-        $this->assertSame([$variables[$first]], array_column($fresh['clearCandidates'], 'variableID'));
+        $this->assertSame([], $fresh['clearCandidates']);
+        $this->assertTrue(array_column($fresh['reviewCandidates'], 'protected', 'variableID')[$variables[$first]]);
     }
 
     public function testMaintenanceRefreshesReferencesAndPreservesArchiveProtection(): void
@@ -1100,7 +1105,7 @@ class BridgeTest extends TestCase
         {
             $scan = \Zigbee2MQTT\Maintenance\StaleVariableCleanupHelper::ScanInstance($owner);
             $this->assertSame([], $scan['errors']);
-            return array_column($scan['clearCandidates'], null, 'variableID')[$variable];
+            return array_column($scan['reviewCandidates'], null, 'variableID')[$variable];
         };
         $row = $candidate();
         $this->assertSame([$gateway], $row['references']);
@@ -1108,7 +1113,8 @@ class BridgeTest extends TestCase
         $this->assertFalse($row['archived']);
 
         (new ReflectionMethod($reader, 'UnregisterReference'))->invoke($reader, $variable);
-        $this->assertFalse($candidate()['protected']);
+        $this->assertSame([], $candidate()['references']);
+        $this->assertTrue($candidate()['protected']);
         AC_SetLoggingStatus($archive, $variable, true);
         $row = $candidate();
         $this->assertTrue($row['archived']);

@@ -325,6 +325,23 @@ Manual deletion is respected and does not lead to immediate automatic recreation
 
 If no MQTT status report is available after a restart, potential deletion candidates remain protected. They appear under review candidates with the label **Missing MQTT state**. Wait for a status report from the instance and scan again. A single report may contain only some of the values.
 
+**Partial reports and reception history**
+
+After a restart, link quality may arrive long before other properties. For each property, the instance stores the first and last confirmed MQTT report times, the source and the last time an expose was observed. History contains no measurement values. Each timestamp advances at most once per 24 hours. An unchanged value still counts as a report. Retained replays and local writes do not advance the MQTT timestamp.
+
+The candidate lists show **Last MQTT report**, **Last expose**, **Source** and the age in days of the more recent observation. A dash means the timestamp is unknown. **Last written** refers to Symcon. Migration uses saved definitions, the variable catalog and cached state without treating old writes as MQTT timestamps.
+
+- Uncertain variables remain protected for 30 days after migration or reassignment. A local write also protects the variable for 30 days.
+- Reports received within 30 days and those received 31 to 90 days ago have separate labels. Both groups remain protected.
+- Even after more than 90 days or with no known reception time, an absent property stays under review. Alarms and seasonal devices may remain silent for long periods.
+
+**Reviewing a replacement**
+
+1. Run **Scan stale variables** and inspect a row marked **Successor required**. Check the device definition to verify that another variable has taken over the same function. Check scripts and external automations that might dynamically reference the previous ID.
+2. Under **Confirm a replacement**, select the previous variable and its successor. Both must be direct children of the same instance. The successor must have a current expose.
+3. **Confirm replacement and rescan** checks this pair only. A new regular scan discards the association.
+4. **Delete** requires separate confirmation. The module checks the assignment, reports, definitions, logging and detected references again immediately before deletion. A conflict leaves the variable in place.
+
 For **native FP400 zones**, the number in `native_zones__4__enabled` refers to the fifth position in the MQTT list. Check `native_zones__4__zone_id` for the zone at that position. Reordering the list can assign a different zone to the same position.
 
 Maintenance uses existing data without querying the sensor. When the directly verified list and the MQTT report agree, current fields stay out of the candidate lists. Native zone fields can appear under **Review candidates** for three reasons.

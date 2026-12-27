@@ -203,7 +203,7 @@ class PerformanceTest extends DumpInclude
         $device->ReceiveData($this->frame(['exposes' => $data['Exposes'], 'occupancy' => false]));
         $device->ReceiveData($this->frame(['linkquality' => 42]));
         $debug = json_decode(base64_decode(explode(',', $device->UIExportDebugData())[1]), true, flags: JSON_THROW_ON_ERROR);
-        $expected = array_intersect_key($debug, array_flip(['Exposes', 'LastPayload', 'LatestPayload', 'SupportsOTA']));
+        $expected = array_intersect_key($debug, array_flip(['VariableHistory', 'Exposes', 'LastPayload', 'LatestPayload', 'SupportsOTA']));
         $this->assertSame($expected, $device->GetVariableMaintenanceData());
         $this->assertNotSame($expected['LastPayload'], $expected['LatestPayload']);
     }
@@ -510,7 +510,7 @@ class PerformanceTest extends DumpInclude
             $this->assertSame($control, $scan);
             $this->assertSame($requests, $bridge->requests);
             $this->assertSame(1 + $requests, $bridge->networkReads);
-            return array_column($scan['reviewCandidates'], 'variableID');
+            return array_column(array_filter($scan['reviewCandidates'], static fn ($row) => $row['sources'] === 'payload'), 'variableID');
         };
         $left = ['friendly_name' => 'left', 'ieee_address' => '0x000000000000000a', 'supports_ota' => true];
         $right = ['friendly_name' => 'right', 'ieee_address' => '0x000000000000000b', 'supports_ota' => false];

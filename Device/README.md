@@ -543,6 +543,23 @@ Unter **Expertenwerkzeuge → Variablen-Wartung**, direkt unterhalb der **Erweit
 
 Wenn nach einem Neustart noch keine MQTT-Statusmeldung vorliegt, bleiben mögliche Löschkandidaten geschützt. Sie erscheinen mit dem Hinweis **Fehlender MQTT-Status** unter den Review-Kandidaten. Warten Sie auf eine Statusmeldung der Instanz und starten Sie die Suche erneut. Eine einzelne Meldung kann nur einen Teil der Werte enthalten.
 
+**Unvollständige Meldungen und Empfangshistorie**
+
+Auch wenn nach einem Neustart bereits die Verbindungsqualität eingetroffen ist, können andere Eigenschaften erst viel später folgen. Die Wartung speichert dafür je Instanz und Eigenschaft den ersten und letzten bestätigten MQTT-Empfang, die Herkunft und den letzten Expose-Nachweis. Die Historie enthält keine Messwerte. Zeitstempel werden höchstens einmal in 24 Stunden je Eigenschaft und Nachweisart fortgeschrieben. Ein unveränderter Wert gilt ebenfalls als Empfang. Wiederholte Retain-Meldungen und lokale Schreibvorgänge setzen die Empfangszeit nicht neu.
+
+In den Prüflisten stehen **Letzter MQTT-Empfang**, **Letztes Expose**, **Quelle** und das Alter des jüngsten dieser beiden Nachweise in Tagen. Ein Strich bedeutet, dass der Zeitpunkt unbekannt ist. **Zuletzt geschrieben** bezieht sich auf Symcon. Bei der Übernahme vorhandener Variablen werden gespeicherte Definitionen, Katalog und Status berücksichtigt, ohne aus alten Wertzuweisungen einen MQTT-Zeitpunkt abzuleiten.
+
+- Während der ersten 30 Tage nach Übernahme oder Wechsel der Zuordnung bleiben unklare Variablen geschützt. Ein lokaler Schreibvorgang schützt zusätzlich für 30 Tage.
+- Die Wartung unterscheidet einen Empfang innerhalb der letzten 30 Tage von einem Empfang vor 31 bis 90 Tagen. Beide Gruppen bleiben geschützt.
+- Auch nach mehr als 90 Tagen oder bei unbekanntem Empfang bleibt eine fehlende Eigenschaft ein Review-Kandidat. Bei Meldern und saisonalen Geräten können lange Pausen normal sein.
+
+**Eine ersetzte Variable prüfen**
+
+1. Starten Sie **Verwaiste Variablen suchen** und prüfen Sie die Zeile mit dem Hinweis **Nachfolger erforderlich**. Vergewissern Sie sich anhand der Gerätedefinition, dass eine andere Variable tatsächlich dieselbe Funktion übernommen hat. Prüfen Sie auch Skripte und externe Automationen, die dynamisch auf die alte ID zugreifen.
+2. Wählen Sie unter **Nachfolger zuordnen** die bisherige Variable und ihren Nachfolger. Beide müssen direkte Kinder derselben Instanz sein. Für den Nachfolger muss ein aktuelles Expose vorliegen.
+3. **Zuordnung bestätigen und erneut suchen** prüft genau dieses Paar. Die Zuordnung gilt nur für diesen Suchlauf. Eine spätere normale Suche verwirft die Zuordnung.
+4. Erst **Löschen** und die gesonderte Bestätigung erlauben das Entfernen. Unmittelbar davor prüft das Modul die Zuordnung, Meldungen, Definitionen, Archivierung und erkannten Verweise erneut. Bei einem Konflikt bleibt die Variable erhalten.
+
 Bei **nativen FP400-Zonen** bezeichnet die Zahl in `native_zones__4__enabled` die fünfte Position der MQTT-Liste. Welche Zone dort steht, ergibt sich aus `native_zones__4__zone_id`. Nach einer Umsortierung kann diese Position zu einer anderen Zone gehören.
 
 Die Wartung verwendet die bereits vorliegenden Daten und löst keine Sensorabfrage aus. Stimmen die direkt bestätigte Liste und die MQTT-Meldung überein, erscheinen aktuelle Felder nicht als Kandidaten. Für native Zonen gibt es unter **Review-Kandidaten** drei mögliche Prüfgründe.

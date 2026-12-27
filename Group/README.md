@@ -129,6 +129,8 @@ Unter **Expertenwerkzeuge → Variablen-Wartung** prüft die Gruppeninstanz auss
 
 Wenn nach einem Neustart noch keine MQTT-Statusmeldung vorliegt, bleiben mögliche Löschkandidaten geschützt. Sie erscheinen mit dem Hinweis **Fehlender MQTT-Status** unter den Review-Kandidaten. Warten Sie auf eine Statusmeldung der Instanz und starten Sie die Suche erneut. Eine einzelne Meldung kann nur einen Teil der Werte enthalten.
 
+Die [Regeln zur Empfangshistorie und Nachfolgerprüfung](../Device/README.md#unvollständige-meldungen-und-empfangshistorie) gelten auch für Gruppen. Zur Zuordnung gehört die Gruppen-ID. Beim Wechsel zu einer anderen Gruppe beginnt die Beobachtungszeit neu. Wählen Sie nur einen Nachfolger mit einem Expose dieser Gruppe.
+
 Unter **Suchlauf-Hinweise** erscheinen keine Löschkandidaten, sondern diagnostische Meldungen zu einem unvollständigen oder übersprungenen Suchlauf. Das ist beispielsweise der Fall, wenn für die Instanz weder aktuelle Exposes noch Daten aus dem letzten Payload vorhanden sind, Debugdaten nicht gelesen oder decodiert werden konnten oder während der Prüfung ein Fehler auftrat. Eine leere Liste bedeutet, dass der Suchlauf für diese Instanz ohne besondere Hinweise abgeschlossen wurde.
 
 **Gruppenoptionen**

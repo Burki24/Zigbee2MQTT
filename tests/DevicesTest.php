@@ -148,7 +148,7 @@ class DevicesTest extends DumpInclude
         );
     }
 
-    public function testSuccessfulLocalStaleVariableDeletionDoesNotShowMessage(): void
+    public function testLegacyLocalDeletionWithoutReplacementIsRefused(): void
     {
         $instanceID = IPS_CreateInstance('{E5BB36C6-A70B-EB23-3716-9151A09AC8A2}');
         $variableID = IPS_CreateVariable(VARIABLETYPE_STRING);
@@ -159,8 +159,8 @@ class DevicesTest extends DumpInclude
         $device->lastPayload = ['level' => 0];
 
         $device->RequestAction('ConfirmDeleteLocalStaleVariable', true);
-        $this->assertFalse(IPS_VariableExists($variableID), json_encode($device->updatedFields));
-        $this->assertArrayNotHasKey('LocalStaleVariableMessage', $device->updatedFields);
+        $this->assertTrue(IPS_VariableExists($variableID));
+        $this->assertTrue($device->updatedFields['LocalStaleVariableMessage']['visible']);
     }
 
     public function testPendingLocalDeletionCannotSurviveEmptyPayload(): void

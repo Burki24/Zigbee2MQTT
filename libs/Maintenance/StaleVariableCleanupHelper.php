@@ -90,7 +90,7 @@ final class StaleVariableCleanupHelper
         $instanceCount = 0;
         $errors = [];
         $variableObjectType = \defined('OBJECTTYPE_VARIABLE') ? OBJECTTYPE_VARIABLE : 2;
-        $archiveID = self::GetArchiveID();
+        $archiveIDs = IPS_GetInstanceListByModuleID(self::ARCHIVE_MODULE_ID);
 
         foreach ($moduleIDs as $moduleType => $moduleID) {
             foreach (IPS_GetInstanceListByModuleID($moduleID) as $instanceID) {
@@ -109,7 +109,8 @@ final class StaleVariableCleanupHelper
                     continue;
                 }
 
-                [$expected, $capabilities] = self::BuildExpected($debugData);
+                [$expected, , $payloadKeys] = self::BuildExpected($debugData);
+                $history = $debugData['VariableHistory'] ?? [];
                 $lists = self::MaintenanceLists($debugData);
                 $hasExposeData = \is_array($debugData['Exposes'] ?? null) && $debugData['Exposes'] !== [];
                 $hasPayloadData = self::HasPayload($debugData['LastPayload'] ?? null);
@@ -151,28 +152,10 @@ final class StaleVariableCleanupHelper
                         ++$keptCount;
                         continue;
                     }
-                    $isUnsupportedColorTemperatureDerived = \in_array($ident, ['color_temp_kelvin', 'color_temp_presets'], true)
-                        && !($capabilities['color_temp'] ?? false);
-                    $isUnsupportedDerivedWhiteColor = $ident === 'color'
-                        && !($capabilities['native_color'] ?? false)
-                        && !($capabilities['color_temp'] ?? false)
-                        && !$inPayload;
-
-                    $review = $listStatus !== null || ((bool) $options['showPayloadOnlyReview'] && !$inExpose && $inPayload
-                        && !$isUnsupportedColorTemperatureDerived && !$isUnsupportedDerivedWhiteColor);
-                    $reason = match (true) {
-                        $listStatus !== null                  => self::LIST_REASONS[$listStatus],
-                        $isUnsupportedColorTemperatureDerived => 'Abgeleitete Farbtemperaturvariable ohne aktuelles color_temp-Expose',
-                        $isUnsupportedDerivedWhiteColor       => 'Abgeleitete Weiss-Farbvariable ohne aktuelles Farb- oder Farbtemperatur-Expose',
-                        !$inExpose && !$inPayload             => 'Nicht in aktuellen Exposes und nicht im letzten Payload',
-                        $review                               => 'Nur im letzten Payload vorhanden, nicht in aktuellen Exposes',
-                        default                               => null
-                    };
-                    if ($reason === null) {
+                    if ($listStatus === null && ($inExpose || ($inPayload && !$options['showPayloadOnlyReview']))) {
                         ++$keptCount;
                         continue;
                     }
-
                     $referenceIndex ??= self::BuildReferenceIndex();
                     $row = self::BuildCandidateRow(
                         (int) $instanceID,
@@ -180,15 +163,14 @@ final class StaleVariableCleanupHelper
                         $moduleType,
                         $ident,
                         $sources,
-                        $archiveID,
+                        $archiveIDs,
                         $referenceIndex[$childID] ?? [],
                         $listStatus
                     );
-                    $row['reason'] = $reason;
-                    if ($review) {
+                    $reported = $inPayload || array_key_exists($ident, $payloadKeys);
+                    $row = self::Classify($row, $history, $hasPayloadData, $reported, $expected, $options['replacement'] ?? []);
+                    if ($row['protected']) {
                         $reviewCandidates[] = $row;
-                    } elseif (!$hasPayloadData) {
-                        $reviewCandidates[] = self::ProtectMissingPayload($row);
                     } else {
                         $clearCandidates[] = $row;
                     }
@@ -212,9 +194,16 @@ final class StaleVariableCleanupHelper
         foreach ($scan['clearCandidates'] as $key => $row) {
             $owner = (int) ($row['instanceID'] ?? 0);
             $available[$owner] ??= self::HasPayload($readPayload($owner));
-            if (!$available[$owner]) {
+            if (!$available[$owner] || empty($row['replacement'])) {
                 unset($scan['clearCandidates'][$key]);
-                $scan['reviewCandidates'][] = self::ProtectMissingPayload($row);
+                if (!$available[$owner]) {
+                    $row = self::ProtectMissingPayload($row);
+                } else {
+                    $row['reason'] = $row['historyStatus'] = 'History unavailable';
+                    $row['protected'] = true;
+                    $row['protection'] = self::FormatProtection($row);
+                }
+                $scan['reviewCandidates'][] = $row;
             }
         }
         $scan['clearCandidates'] = array_values($scan['clearCandidates']);
@@ -298,6 +287,7 @@ final class StaleVariableCleanupHelper
         $options = array_replace(self::DEFAULT_OPTIONS, $options);
         $ownerInstanceID = (int) ($options['ownerInstanceID'] ?? 0);
         $candidateByID = [];
+        $clear = array_column($scanResult['clearCandidates'] ?? [], null, 'variableID');
         foreach (array_merge($scanResult['clearCandidates'] ?? [], $scanResult['reviewCandidates'] ?? []) as $row) {
             if (isset($row['variableID'])) {
                 $candidateByID[(int) $row['variableID']] = $row;
@@ -358,18 +348,31 @@ final class StaleVariableCleanupHelper
                 $skipped[] = ['variableID' => $variableID, 'reason' => self::NO_PAYLOAD];
                 continue;
             }
-            if (!self::IsOTAIdent($key) && array_key_exists($key, self::FlattenPayload($current['LastPayload']))) {
+            if (array_key_exists($key, self::FlattenPayload($current['LastPayload']))) {
                 $skipped[] = ['variableID' => $variableID, 'reason' => 'The variable is present in the current MQTT state.'];
                 continue;
             }
 
-            if ((bool) $options['protectArchivedVariables'] && ($row['archived'] ?? false)) {
-                $skipped[] = ['variableID' => $variableID, 'reason' => 'Variable ist archiviert.'];
+            // Nie aus einer Review-Zeile oder einer alten Bestätigung direkt löschen.
+            if (!isset($clear[$variableID]) || self::IsProtected($row) || empty($row['replacement'])
+                || ($row['instanceID'] ?? 0) !== $parentID || ($row['ident'] ?? '') !== $key) {
+                $skipped[] = ['variableID' => $variableID, 'reason' => 'Review required'];
                 continue;
             }
-
-            if ((bool) $options['protectReferencedVariables'] && \count($row['references'] ?? []) > 0) {
-                $skipped[] = ['variableID' => $variableID, 'reason' => 'Variable hat Referenzen: ' . implode(', ', $row['references'])];
+            try {
+                $scan = self::ScanInstance($parentID, ['replacement' => $row['replacement']]);
+                $fresh = array_column($scan['clearCandidates'], null, 'variableID')[$variableID] ?? null;
+                if ($scan['errors'] || !$fresh || self::IsProtected($fresh)
+                    || $fresh['replacement'] !== $row['replacement']
+                    || $fresh['lastUpdated'] !== $row['lastUpdated']
+                    || $fresh['lastEvidence'] !== $row['lastEvidence']
+                    || IPS_GetChildrenIDs($variableID) !== []
+                    || (IPS_GetVariable($variableID)['VariableCustomAction'] ?? 0) !== 0) {
+                    $skipped[] = ['variableID' => $variableID, 'reason' => 'Protection changed. Scan again.'];
+                    continue;
+                }
+            } catch (\Throwable) {
+                $skipped[] = ['variableID' => $variableID, 'reason' => 'Protection changed. Scan again.'];
                 continue;
             }
 
@@ -414,11 +417,14 @@ final class StaleVariableCleanupHelper
     /**
      * Formatiert die Schutzdetails eines Kandidaten für Formular- oder Textausgaben.
      */
-    public static function FormatProtection(array $row, string $listLabel = 'Dynamic list', string $payloadLabel = 'Missing MQTT state'): string
+    public static function FormatProtection(array $row, string $listLabel = 'Dynamic list', string $payloadLabel = 'Missing MQTT state', string $reviewLabel = 'Review required'): string
     {
         $protection = [];
         if (!empty($row['missingPayload'])) {
             $protection[] = $payloadLabel;
+        }
+        if (isset($row['historyStatus']) && !isset($row['listStatus']) && empty($row['missingPayload']) && empty($row['references']) && empty($row['archived'])) {
+            $protection[] = $reviewLabel;
         }
         if (isset($row['listStatus'])) {
             $protection[] = $listLabel;
@@ -438,7 +444,82 @@ final class StaleVariableCleanupHelper
      */
     public static function IsProtected(array $row): bool
     {
-        return !empty($row['missingPayload']) || isset($row['listStatus']) || (bool) ($row['archived'] ?? false) || !empty($row['references']);
+        return isset($row['historyStatus']) || !empty($row['missingPayload']) || isset($row['listStatus']) || (bool) ($row['archived'] ?? false) || !empty($row['references']);
+    }
+
+    /** Herkunft ohne Übernahme von Messwerten oder Laufzeitdaten. */
+    public static function HistorySources(array $exposes, array $payload): array
+    {
+        [$expected] = self::BuildExpected(['Exposes' => $exposes, 'LastPayload' => $payload]);
+        $sources = [];
+        foreach ($expected as $ident => $flags) {
+            $sources[$ident] = array_key_first($flags);
+        }
+        return $sources;
+    }
+
+    /** Alter allein ist kein Nachweis für eine Ablösung. Ein Nachfolger gilt nur für einen einzelnen Suchlauf. */
+    private static function Classify(array $row, array $history, bool $hasPayload, bool $reported, array $expected, array $replacement): array
+    {
+        $now = time();
+        $field = $history['fields'][$row['ident']] ?? [];
+        $row['identity'] = $history['identity'] ?? '';
+        $row['source'] = $field['source'] ?? ($reported ? 'payload' : 'existing');
+        foreach (['firstSeen', 'lastSeen', 'lastExposeSeen'] as $name) {
+            $row[$name] = (int) ($field[$name] ?? 0);
+        }
+        $row['lastEvidence'] = max($row['lastSeen'], $row['lastExposeSeen']);
+        $customAction = (int) (IPS_GetVariable($row['variableID'])['VariableCustomAction'] ?? 0);
+        if ($customAction > 0) {
+            $row['references'][] = $customAction;
+        }
+        $row['references'] = array_values(array_unique(array_merge($row['references'], IPS_GetChildrenIDs($row['variableID']))));
+        $age = $now - $row['lastSeen'];
+        $started = (int) ($history['started'] ?? 0);
+        $row['historyStatus'] = match (true) {
+            isset($row['listStatus'])                                          => self::LIST_REASONS[$row['listStatus']],
+            !$hasPayload                                                       => self::NO_PAYLOAD,
+            $reported                                                          => 'Reported in MQTT state',
+            $row['lastSeen'] > 0 && $age <= 30 * 86400                         => 'Received within 30 days',
+            $row['lastSeen'] > 0 && $age <= 90 * 86400                         => 'Received 31 to 90 days ago',
+            $started <= 0 || $row['identity'] === ''                           => 'History unavailable',
+            $now - $started < 30 * 86400                                       => 'Initial 30-day observation period',
+            $row['lastUpdated'] > 0 && $now - $row['lastUpdated'] < 30 * 86400 => 'Recently written in Symcon',
+            $row['lastSeen'] > 0                                               => 'Last received over 90 days ago',
+            default                                                            => 'No confirmed MQTT report'
+        };
+        $row['reason'] = $row['historyStatus'];
+        if (!$hasPayload && !isset($row['listStatus'])) {
+            return self::ProtectMissingPayload($row);
+        }
+        $row['canReplace'] = !$row['archived'] && !$row['references'] && !isset($row['listStatus'])
+            && !$reported && $row['identity'] !== '' && $started > 0
+            && $now - max($started, $row['lastUpdated']) >= 30 * 86400
+            && (!$row['lastSeen'] || $age > 90 * 86400);
+        if ($row['canReplace'] && self::MatchesReplacement($row, $replacement, $expected)) {
+            unset($row['historyStatus']);
+            $row['replacement'] = $replacement;
+            $row['reason'] = 'Replacement confirmed';
+        }
+        $row['protected'] = self::IsProtected($row);
+        $row['protection'] = self::FormatProtection($row);
+        return $row;
+    }
+
+    private static function MatchesReplacement(array $row, array $replacement, array $expected): bool
+    {
+        $id = (int) ($replacement['successor'] ?? 0);
+        if (($replacement['variableID'] ?? 0) !== $row['variableID']
+            || ($replacement['ident'] ?? '') !== $row['ident']
+            || ($replacement['identity'] ?? '') !== $row['identity']
+            || $id === $row['variableID'] || !IPS_VariableExists($id)) {
+            return false;
+        }
+        $successor = IPS_GetObject($id);
+        $key = $successor['ObjectIdent'] ?? '';
+        return $successor['ParentID'] === $row['instanceID'] && $key !== ''
+            && $key === ($replacement['successorIdent'] ?? '')
+            && isset($expected[$key]['expose']);
     }
 
     private static function HasPayload(mixed $payload): bool
@@ -449,6 +530,7 @@ final class StaleVariableCleanupHelper
     private static function ProtectMissingPayload(array $row): array
     {
         $row['missingPayload'] = true;
+        $row['canReplace'] = false;
         $row['reason'] = self::NO_PAYLOAD;
         $row['protected'] = true;
         $row['protection'] = self::FormatProtection($row);
@@ -601,7 +683,7 @@ final class StaleVariableCleanupHelper
         string $moduleType,
         string $ident,
         array $sources,
-        int $archiveID,
+        array $archiveIDs,
         array $references,
         ?string $listStatus
     ): array {
@@ -615,17 +697,14 @@ final class StaleVariableCleanupHelper
             'ident'        => $ident,
             'name'         => (string) ($object['ObjectName'] ?? ''),
             'sources'      => $sources === [] ? '-' : implode(', ', $sources),
-            'archived'     => self::IsArchived($variableID, $archiveID),
+            'archived'     => self::IsArchived($variableID, $archiveIDs),
             'lastUpdated'  => self::GetVariableUpdatedTimestamp($variableID),
-            'references'   => $references,
+            'references'   => array_values(array_unique(array_merge($references, IPS_GetVariableEventList($variableID)))),
             'reason'       => '',
         ];
         if ($listStatus !== null) {
             $row['listStatus'] = $listStatus;
         }
-        $row['protected'] = self::IsProtected($row);
-        $row['protection'] = self::FormatProtection($row);
-
         return $row;
     }
 
@@ -651,11 +730,7 @@ final class StaleVariableCleanupHelper
         return (int) ($variable['VariableUpdated'] ?? ($variable['VariableChanged'] ?? 0));
     }
 
-    /**
-     * Leitet erwartete Variablen-Idents und Gerätefähigkeiten aus einem Debugexport ab.
-     *
-     * @return array{expected:array,capabilities:array{color_temp:bool,native_color:bool,supports_ota:bool}}
-     */
+    /** @return array{array, array{color_temp:bool,native_color:bool,supports_ota:bool}, array} */
     private static function BuildExpected(array $debugData): array
     {
         $expected = [];
@@ -671,7 +746,9 @@ final class StaleVariableCleanupHelper
             }
         }
 
-        foreach (self::FlattenPayload((array) ($debugData['LastPayload'] ?? [])) as $ident => $_value) {
+        // Auch herausgefilterte OTA-Einträge belegen, dass die Eigenschaft weiter gemeldet wird.
+        $payloadKeys = self::FlattenPayload((array) ($debugData['LastPayload'] ?? []));
+        foreach ($payloadKeys as $ident => $_value) {
             if (self::IsOTAIdent((string) $ident)
                 && (!($capabilities['supports_ota'] ?? false) || self::IsTransientOTAIdent((string) $ident))
             ) {
@@ -693,7 +770,7 @@ final class StaleVariableCleanupHelper
 
         self::AddExpected($expected, 'device_status', 'system');
 
-        return [$expected, $capabilities];
+        return [$expected, $capabilities, $payloadKeys];
     }
 
     /**
@@ -919,35 +996,19 @@ final class StaleVariableCleanupHelper
         return self::GetObjectPath($categoryID);
     }
 
-    /**
-     * Ermittelt die erste verfügbare Archiv-Control-Instanz.
-     *
-     * @return int Instanz-ID oder `0`, wenn kein Archiv verfügbar ist.
-     */
-    private static function GetArchiveID(): int
+    /** Eine einzige aktive Archivierung genügt für den Schutz. */
+    private static function IsArchived(int $variableID, array $archiveIDs): bool
     {
-        if (!\function_exists('IPS_GetInstanceListByModuleID')) {
-            return 0;
+        foreach ($archiveIDs as $archiveID) {
+            if (!\function_exists('AC_GetLoggingStatus') || @AC_GetLoggingStatus($archiveID, $variableID)) {
+                return true;
+            }
         }
-
-        $archiveIDs = IPS_GetInstanceListByModuleID(self::ARCHIVE_MODULE_ID);
-        return (int) ($archiveIDs[0] ?? 0);
+        return false;
     }
 
     /**
-     * Prüft, ob die Protokollierung einer Variable im angegebenen Archiv aktiv ist.
-     */
-    private static function IsArchived(int $variableID, int $archiveID): bool
-    {
-        if ($archiveID <= 0 || !\function_exists('AC_GetLoggingStatus')) {
-            return false;
-        }
-
-        return (bool) @AC_GetLoggingStatus($archiveID, $variableID);
-    }
-
-    /**
-     * Erfasst die Referenzen aller Instanzen einmal pro Prüflauf mit Kandidaten.
+     * Erfasst die Referenzen aller Instanzen und Links einmal pro Prüflauf mit Kandidaten.
      *
      * @return array<int, list<int>> Referenzierende Instanz-IDs je Objekt.
      */
@@ -969,6 +1030,12 @@ final class StaleVariableCleanupHelper
             }
         }
 
+        foreach (IPS_GetLinkList() as $linkID) {
+            $target = IPS_GetLink($linkID)['TargetID'] ?? 0;
+            if ($target > 0) {
+                $index[$target][] = $linkID;
+            }
+        }
         return $index;
     }
 }

@@ -394,6 +394,9 @@ trait PayloadProcessingHelper
         if (isset($payload['exposes'])) {
             if (\is_array($payload['exposes'])) {
                 $this->WriteAttributeArray(self::ATTRIBUTE_EXPOSES, $payload['exposes']);
+                if (!$retained && $rawPayload !== null) {
+                    $this->RecordVariableExposes($payload['exposes']);
+                }
                 if ($this instanceof \Zigbee2MQTTDevice) {
                     $this->SynchronizeDynamicListContext();
                 }
@@ -419,7 +422,7 @@ trait PayloadProcessingHelper
             ? $this->ObserveDynamicLists($payload, $rawPayload, $retained, $positions, $snapshots) : null;
         try {
             $failedLists = [];
-            $failure = $this->processPayloadValues($payload, $positions, $failedLists);
+            $failure = $this->processPayloadValues($payload, $positions, $failedLists, !$retained && $rawPayload !== null);
             if ($this instanceof \Zigbee2MQTTDevice) {
                 $this->CompleteSecurityReport($payload, $retained, $this->reportPolicy);
             }
@@ -448,7 +451,7 @@ trait PayloadProcessingHelper
         }
     }
 
-    private function processPayloadValues(array $payload, array $positions, array &$failedLists): ?\Throwable
+    private function processPayloadValues(array $payload, array $positions, array &$failedLists, bool $live): ?\Throwable
     {
         $flattenedPayload = $this->TraceHelperCall(
             'PayloadStructureHelper',
@@ -456,6 +459,13 @@ trait PayloadProcessingHelper
             fn (): mixed => $this->flattenPayload($payload, lists: $positions),
             'Properties=' . \count($payload)
         );
+        if ($live) {
+            $keys = array_keys($flattenedPayload);
+            foreach ($positions as $entries) {
+                array_push($keys, ...array_keys($entries));
+            }
+            $this->RecordVariableHistory($keys);
+        }
         foreach ($flattenedPayload as $key => $value) {
             if (!\is_string($key)) {
                 $this->SendDebug(

@@ -316,6 +316,7 @@ class Zigbee2MQTTGroup extends \Zigbee2MQTT\ModulBase
                 $this->InvalidateGroupLightSnapshot();
             }
             $this->WriteAttributeArray(self::ATTRIBUTE_EXPOSES, $exposes);
+            $this->RecordVariableExposes($exposes);
             $this->mapExposesToVariables($exposes);
             $this->SuspendUnsupportedLightActions();
             return true;
