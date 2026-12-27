@@ -322,7 +322,7 @@ trait VariablePresentationHelper
             return $this->BuildTemperatureValuePresentation($feature);
         }
 
-        if ($this->IsBrightnessFeature($feature)) {
+        if ($this->IsBrightnessFeature($feature) && ($groupType === 'light' || !DeviceCompatibility::NativeBrightness($feature))) {
             return $this->BuildBrightnessFeaturePresentation($feature);
         }
 

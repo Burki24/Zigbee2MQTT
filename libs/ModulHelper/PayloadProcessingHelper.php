@@ -558,6 +558,14 @@ trait PayloadProcessingHelper
      */
     private function processPayloadEntry(string $key, mixed $value): void
     {
+        if ($key === 'action_transaction' && $this instanceof \Zigbee2MQTTDevice && !empty($this->reportPolicy['fields'][$key]['panel'])) {
+            $feature = ['property' => $key, 'name' => $key, 'type' => 'numeric', 'access' => 1];
+            $id = $this->getOrRegisterVariable($key, $feature);
+            if ($id && IPS_GetVariable($id)['VariableType'] === VARIABLETYPE_INTEGER) {
+                $this->WritePayloadVariable($key, $id, $value);
+            }
+            return;
+        }
         if ($key === self::TIMER_TARGET && ($feature = $this->GetTimerTargetFeature()) !== null) {
             $this->ProcessTimerTarget($feature, $value);
             return;

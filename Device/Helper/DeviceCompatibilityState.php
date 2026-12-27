@@ -96,6 +96,7 @@ trait DeviceCompatibilityState
         if ($lock) {
             unset($payload['code'], $payload['pin'], $payload['pin_code'], $payload['rfid_code'], $payload['pincode'], $payload['action_code']);
         }
+        unset($payload['ephemeral_pin_code'], $payload['card_code'], $payload['unlock_door_with_timeout']);
         if ($retained) {
             unset($payload['action']);
         }
@@ -124,7 +125,17 @@ trait DeviceCompatibilityState
                 $payload[$key] = DeviceCompatibility::FilterReport($field['children'], $value);
             }
         }
-        if (!$lock) {
+        if (!empty($fields['action_transaction']['panel'])) {
+            unset($payload['action_code']);
+            $transaction = $payload['action_transaction'] ?? null;
+            if (!isset($payload['action']) || !\is_int($transaction) || $transaction < 0 || $transaction > 255) {
+                unset($payload['action_transaction']);
+            } else {
+                // Die Aktion darf erst auslösen, wenn die Nummer derselben Live-Meldung bereitsteht.
+                $payload = ['action_transaction' => $transaction] + $payload;
+            }
+        }
+        if (!$lock && !isset($fields['ephemeral_pin_code'], $fields['action_user'])) {
             return $payload;
         }
         // Detailzustand vor Sammelwert, einmalige Handlung erst nach den Statuswerten.
@@ -379,7 +390,7 @@ trait DeviceCompatibilityState
                     unset($record['suspended'][$ident]);
                     continue;
                 }
-                if (!DeviceCompatibility::IsUserCode($ident) && (($variables[$ident]['access'] ?? 0) & 2) && !$this->HasVariableTypeConflict($ident, $child)
+                if (!DeviceCompatibility::RequiresCompleteCommand($ident) && (($variables[$ident]['access'] ?? 0) & 2) && !$this->HasVariableTypeConflict($ident, $child)
                     && ($variables[$ident]['type'] !== 'list' || $this->ListCommand($ident))) {
                     $this->EnableAction($ident);
                     unset($record['suspended'][$ident]);

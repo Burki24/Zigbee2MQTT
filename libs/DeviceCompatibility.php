@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Zigbee2MQTT;
 
+require_once __DIR__ . '/CompositeCommand.php';
+
 /** Gemeinsame Zugriffsprüfung für Variablen, Skripte und weitergeleitete MQTT-Aufträge. */
 final class DeviceCompatibility
 {
@@ -40,6 +42,9 @@ final class DeviceCompatibility
                     return null;
                 }
                 $field['endpoint'] = (string) $endpoint;
+                if (self::NativeBrightness($group)) {
+                    $field['range'] = self::NumericRange($group);
+                }
                 if ($group['type'] === 'lock' && $key === 'state' && $field['type'] === 'binary') {
                     $field['lock'] = true;
                 }
@@ -47,6 +52,9 @@ final class DeviceCompatibility
                 if (isset($fields[$key])) {
                     $previous = $fields[$key];
                     if (isset($previous['children'], $field['children'])) {
+                        if (!$previous['children'] || !$field['children']) {
+                            return null;
+                        }
                         foreach (array_intersect_key($field['children'], $previous['children']) as $name => $part) {
                             if ($part !== $previous['children'][$name]) {
                                 return null;
@@ -61,6 +69,14 @@ final class DeviceCompatibility
                 }
                 $fields[$key] = $field;
             }
+        }
+        // Manche Panels melden die Nummer weiter, obwohl nur das Antwortfeld im Expose steht.
+        $panel = $fields['arm_mode'] ?? [];
+        if (($panel['access'] ?? 0) === 2 && $panel['endpoint'] === ''
+            && ($panel['children']['transaction']['type'] ?? '') === 'numeric'
+            && ($panel['children']['mode']['type'] ?? '') === 'enum'
+            && ($fields['action']['access'] ?? 0) === 1 && $fields['action']['endpoint'] === '') {
+            $fields['action_transaction'] ??= ['type' => 'numeric', 'access' => 1, 'endpoint' => '', 'panel' => true];
         }
         ksort($fields);
         return $fields;
@@ -85,10 +101,17 @@ final class DeviceCompatibility
         return $paths;
     }
 
-    /** Einzelaktionen dürfen niemals einen unvollständigen Benutzerauftrag erzeugen. */
     public static function IsUserCode(string $ident): bool
     {
         return \in_array(explode('__', $ident, 2)[0], ['pin_code', 'rfid_code'], true);
+    }
+
+    /** Einzelaktionen dürfen niemals einen unvollständigen Benutzerauftrag erzeugen. */
+    public static function RequiresCompleteCommand(string $ident): bool
+    {
+        $root = explode('__', $ident, 2)[0];
+        return self::IsUserCode($root)
+            || (CompositeCommand::Handles($root) && ($root !== 'arm_mode' || $root !== $ident));
     }
 
     public static function ProtectedIdent(array $policy, string $ident): bool
@@ -114,10 +137,35 @@ final class DeviceCompatibility
         return false;
     }
 
+    /** Ohne Lichtgruppe gilt die eigene Skala. Alte Statusmeldungen ohne Bereich bleiben prozentual. */
+    public static function NativeBrightness(array $feature): bool
+    {
+        return ($feature['property'] ?? '') === 'brightness' && ($feature['type'] ?? '') === 'numeric'
+            && !isset($feature['group_type'])
+            && ((($feature['access'] ?? 0) & 2) || isset($feature['value_min']) || isset($feature['value_max'])
+                || isset($feature['value_step']) || !empty($feature['unit']) || ($feature['category'] ?? '') === 'config');
+    }
+
+    public static function InRange(array $range, mixed $value): bool
+    {
+        if (!(\is_int($value) || \is_float($value)) || !is_finite($value)
+            || !is_numeric($range['value_min'] ?? 0) || !is_numeric($range['value_max'] ?? 0)
+            || (isset($range['value_min']) && $value < $range['value_min'])
+            || (isset($range['value_max']) && $value > $range['value_max'])) {
+            return false;
+        }
+        $step = $range['value_step'] ?? 1;
+        if (!is_numeric($step) || $step <= 0) {
+            return false;
+        }
+        $steps = ($value - ($range['value_min'] ?? 0)) / $step;
+        return abs($steps - round($steps)) < 1e-8;
+    }
+
     public static function ValidValue(array $field, mixed $value, bool $write): bool
     {
         return match ($field['type']) {
-            'numeric'   => \is_int($value) || \is_float($value),
+            'numeric'   => isset($field['range']) ? self::InRange($field['range'], $value) : \is_int($value) || \is_float($value),
             'binary'    => \in_array($value, $write ? $field['tokens'] : array_slice($field['tokens'], 0, 2), true),
             'enum'      => \in_array($value, $field['values'], true),
             'composite' => \is_array($value) && !array_is_list($value),
@@ -185,6 +233,13 @@ final class DeviceCompatibility
                 }
                 $value = $value['state'] ?? null;
             }
+            if (($field['children'] ?? null) === []) {
+                // {} ist ein expliziter parameterloser Auftrag. [] und null haben andere Bedeutungen.
+                if (!$value instanceof \stdClass || (array) $value !== []) {
+                    return 'expected empty command object';
+                }
+                continue;
+            }
             if (!self::ValidValue($field, $value, true)) {
                 return 'invalid value';
             }
@@ -196,7 +251,12 @@ final class DeviceCompatibility
         return null;
     }
 
-    private static function Field(array $item, int $parentAccess = 7): ?array
+    private static function NumericRange(array $feature): array
+    {
+        return array_intersect_key($feature, array_flip(['value_min', 'value_max', 'value_step']));
+    }
+
+    private static function Field(array $item, int $parentAccess = 7, bool $nested = false): ?array
     {
         $access = $item['access'] ?? $parentAccess;
         if (!\is_int($access) || $access < 0 || $access > 7 || !\is_string($item['type'] ?? null)) {
@@ -204,17 +264,27 @@ final class DeviceCompatibility
         }
         $field = ['type' => $item['type'], 'access' => $access & $parentAccess];
         if ($field['type'] === 'composite') {
-            if (!\is_array($item['features'] ?? null) || !$item['features']) {
+            if (!\is_array($item['features'] ?? null) || !array_is_list($item['features'])
+                || (!$item['features'] && ($field['access'] !== 2 || $nested || !isset($item['property'])))) {
                 return null;
             }
+            $field['children'] = [];
             foreach ($item['features'] as $child) {
                 $name = $child['property'] ?? $child['name'] ?? null;
                 if (!\is_string($name) || $name === '' || isset($field['children'][$name])) {
                     return null;
                 }
-                $part = self::Field($child, $field['access']);
+                $part = self::Field($child, $field['access'], true);
                 if ($part === null) {
                     return null;
+                }
+                if (CompositeCommand::Handles($item['property'] ?? '')) {
+                    if (!empty($child['endpoint'])) {
+                        $part['endpoint'] = (string) $child['endpoint'];
+                    }
+                    if ($part['type'] === 'numeric' && self::NumericRange($child)) {
+                        $part['range'] = self::NumericRange($child);
+                    }
                 }
                 $field['children'][$name] = $part;
             }

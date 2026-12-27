@@ -1,10 +1,19 @@
 # Dokumentations- und Migrationsnachweis / Verification
 
-Stand **25.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
+Stand **27.12.2026**. Diese Datei dokumentiert Prüfungen und deren Grenzen.
 
 **Aktueller Geltungsbereich.** Die [Regeln für Exposes und Bestandsvariablen](../tests/DeviceCompatibility.md) ersetzen ältere Modellprüfungen. Beschreibungen zu Firmwaregrenzen, zusätzlichen Enum-Werten, Kanalbeschränkungen, abgeleiteten Alarmen und modellgebundenen Listen gelten nur für die dort genannten früheren Stände. Hinweise zum Umstieg stehen in der [Gerätedokumentation](../Device/README.md#nach-einem-geräte--oder-converter-update).
 
 **Current scope.** Earlier checks describe the builds tested at the time. The [migration guide](../Device/README.en.md#after-a-device-or-converter-update) explains how access, existing actions and contact reports now follow the device definition.
+
+## 27.12.2026 · Zusammengesetzte Befehle und Helligkeit
+
+Die [Regressionstests](../tests/CompositeCommandCases.php) verwenden den lokalen Testclient und synthetische Definitionen auf Basis von Build 2842. Der Testclient zeichnet die erzeugten MQTT-Nachrichten im Speicher auf. Kein Versand an Geräte und keine Prüfung in einer laufenden Symcon-Instanz.
+
+- Die [ausgelieferte ZB-ZL01-Definition](https://github.com/Koenkk/zigbee-herdsman-converters/blob/v26.139.0/src/devices/easyiot.ts#L1674-L1698) enthält einen SET-Befehl ohne Parameter. Ein ausdrücklich leeres Objekt bleibt beim Versand erhalten. Ein fehlendes Feldschema, eine leere Liste und eine unbestätigte Löschung werden abgewiesen.
+- Für [temporäre Zugänge](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14274) und [Tastenfelder](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14283) prüfen die Tests vollständige Aufträge, Formulardaten, maskierte Debugausgaben, Transaktionsreihenfolge und eine geänderte Definition während der Probe. Die Regeln gelten je Befehlsformat. Die Zahl der Teilfelder allein sagt nichts über Pflichtfelder aus.
+- Die [eigenständige Displayhelligkeit](https://github.com/Koenkk/zigbee-herdsman-converters/pull/14284) durchläuft alle Stufen von 0 bis 8. Weitere Fälle prüfen halbe Schritte, entzogenen Schreibzugriff, eigene Aktionen, den Wechsel zur Lichtfunktion und die erneute Anwendung nach einem Neustart.
+- 14 gezielte Tests mit 310 Assertions. Gesamtlauf unter PHP 8.5.10 und PHPUnit 10.5.63 mit 1.403 Tests und 18.127 Assertions sowie 124 JavaScript-Tests bestanden. Die genannten drei PRs waren im Prüfstand offen.
 
 ## Arbeitspaket 19 · Bereichsmasken des FP400
 

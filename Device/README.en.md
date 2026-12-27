@@ -53,6 +53,19 @@ After creation, check the IEEE address/topic/model, refresh the information if t
 - Existing variables retain their IDs. The module disables individual PIN and RFID actions. Review custom actions and scripts. On the owning device, submit a complete entry with e.g. `Z2M_SendSetCommand($id, ['pin_code' => ['user' => $slot, 'pin_code' => $pin]])` using an integer slot and a string PIN. Empty codes and partial commands are rejected.
 - The module masks these commands in debug output. The MQTT broker and Zigbee2MQTT receive the credentials. Restrict MQTT access and keep credentials out of shared logs. Configure the integration code directly in Zigbee2MQTT.
 
+**Temporary access.** Refresh device information and reopen the form. **Temporary access** lists commands supported by the current definition. Check the displayed IEEE address before sending.
+
+- Select a PIN slot (1–20) or card slot (501–520) within the displayed range. Enter start and end as Unix timestamps in seconds. Zero uses means unlimited use. If available, enter the UTC offset in quarter-hour increments. The same offset applies to the whole interval.
+- Enter the PIN as digits or the card number as eight hexadecimal digits. **Save or replace code** sends the entire entry and may overwrite an occupied slot. The module masks these credentials in outgoing debug messages. Verify the result on the device and protect broker and Zigbee2MQTT logs.
+- Repeat the PIN slot to remove it. **Delete all temporary PINs** requires typing `ALL`. Only the confirmed form action can send these deletion commands. Reopen the form after changing devices.
+- Existing component variables keep their IDs. Individual module actions for PINs, cards, timed unlocks and multipart keypad commands are disabled. Review custom actions. A timed unlock requires both a string `pin_code` and an integer `timeout` in seconds inside `unlock_door_with_timeout`.
+
+**Keypad scripts.** Pass a complete `arm_mode` object to `Z2M_SendSetCommand`. A keypad response contains `mode` and the matching `transaction`. A panel status contains `mode` and any supported timing or sound settings. Use an **On update** event for repeated entries. When a matching response definition is present, the module processes a transaction number reported together with the action before updating the action. Use only the number from the current report.
+
+**Commands without parameters.** A write-only command with an explicit empty field list allows device refresh. To invoke such a command that needs no special confirmation, pass an empty JSON object, for example `Z2M_SendSetCommand($id, [$property => new stdClass()])`. An empty list or `null` is rejected.
+
+**Brightness.** Lights continue to use percentages. A standalone numeric `brightness` setting with its own scale uses device steps, such as 0 through 8. Refresh individual device information and check custom sliders, thresholds and archive comparisons. Archived values stay unchanged.
+
 **Related settings.** If a MINI-ZBRBS exposes both fields, sending only the time can disable compensation when the current state is unknown. To specify both values, send them together, e.g. `Z2M_SendSetCommand($id, ['manual_calibration_compensation' => 'ON', 'manual_calibration_compensation_time' => 2.5])`. Check the device report afterwards.
 
 ## Visualization

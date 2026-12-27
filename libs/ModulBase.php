@@ -847,7 +847,9 @@ abstract class ModulBase extends \IPSModuleStrict
                 $brightnessPresentation = $this->TraceHelperCall(
                     'VariablePresentationHelper',
                     'BuildBrightnessFeaturePresentation',
-                    fn (): mixed => $this->BuildBrightnessFeaturePresentation($brightnessFeature),
+                    fn (): mixed => DeviceCompatibility::NativeBrightness($brightnessFeature)
+                        ? $this->BuildNumericFeaturePresentation($brightnessFeature)
+                        : $this->BuildBrightnessFeaturePresentation($brightnessFeature),
                     'Property=brightness'
                 ) ?? '';
 

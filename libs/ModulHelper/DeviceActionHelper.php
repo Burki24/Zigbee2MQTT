@@ -38,7 +38,7 @@ trait DeviceActionHelper
      */
     private function handleRequestAction(string $ident, mixed $value): bool
     {
-        if (DeviceCompatibility::IsUserCode($ident)) {
+        if (DeviceCompatibility::RequiresCompleteCommand($ident)) {
             return false;
         }
         $maintenanceResult = $this->HandleLocalVariableMaintenanceAction($ident, $value);
@@ -365,6 +365,9 @@ trait DeviceActionHelper
         foreach ($this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES) as $expose) {
             $feature = $this->findExposeFeatureByPropertyRecursive($expose, $property);
             if ($feature !== null) {
+                if ($property === 'brightness' && isset($expose['features'])) {
+                    $feature['group_type'] = $expose['type'];
+                }
                 return $feature;
             }
         }
@@ -439,6 +442,10 @@ trait DeviceActionHelper
      */
     private function sendBrightnessAction(mixed $value): bool
     {
+        $feature = $this->findExposeFeatureByProperty('brightness') ?? [];
+        if (DeviceCompatibility::NativeBrightness($feature)) {
+            return DeviceCompatibility::InRange($feature, $value) && $this->sendStandardActionPayload('brightness', $value);
+        }
         $payload = ['brightness' => $this->normalizeValueToRange($value, true)];
         return $this->SendSetCommandAndUpdateLocalIfNoFeedback('brightness', $value, $payload, __FUNCTION__);
     }

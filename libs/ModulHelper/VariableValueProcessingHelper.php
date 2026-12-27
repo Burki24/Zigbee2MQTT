@@ -460,6 +460,16 @@ trait VariableValueProcessingHelper
             return false;
         }
 
+        if ($key === 'brightness') {
+            $feature = $this->findExposeFeatureByProperty($key) ?? [];
+            if (DeviceCompatibility::NativeBrightness($feature)) {
+                $id = $this->getOrRegisterVariable($key, $feature);
+                if ($id && !$this->HasVariableTypeConflict($key, $id) && DeviceCompatibility::InRange($feature, $value)) {
+                    $this->storeSpecialVariableValue($key, $value);
+                }
+                return true;
+            }
+        }
         if (!$this->ensureSpecialVariable($key)) {
             return true;
         }

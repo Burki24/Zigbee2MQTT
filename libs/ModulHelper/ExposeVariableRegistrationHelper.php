@@ -75,7 +75,7 @@ trait ExposeVariableRegistrationHelper
                         $this->registerVariable($feature);
 
                         // Wenn es sich um brightness handelt, speichere die Min/Max Werte
-                        if ($feature['property'] === 'brightness') {
+                        if ($feature['property'] === 'brightness' && $expose['type'] === 'light') {
                             $brightnessConfig = [
                                 'min' => $feature['value_min'] ?? 0,
                                 'max' => $feature['value_max'] ?? 255
@@ -828,7 +828,7 @@ trait ExposeVariableRegistrationHelper
     private function registerSpecialFeatureVariable(array $feature): bool
     {
         $property = (string) ($feature['property'] ?? '');
-        if (!isset(self::$specialVariables[$property])) {
+        if (!isset(self::$specialVariables[$property]) || DeviceCompatibility::NativeBrightness($feature)) {
             return false;
         }
 
@@ -1573,7 +1573,7 @@ trait ExposeVariableRegistrationHelper
      */
     private function synchronizeVariableAction(string $ident, ?array $feature = null, bool $forceEnable = false): void
     {
-        if (DeviceCompatibility::IsUserCode($ident)
+        if (DeviceCompatibility::RequiresCompleteCommand($ident)
             || ($this instanceof \Zigbee2MQTTGroup && !$this->AllowsGroupLightWrite([$ident => null]))) {
             $this->DisableAction($ident);
             return;

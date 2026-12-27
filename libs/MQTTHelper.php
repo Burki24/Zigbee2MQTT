@@ -261,6 +261,15 @@ trait SendData
     {
         $payload = json_decode($value, true);
         if (\is_array($payload)) {
+            // Der assoziative Decoder verliert die Unterscheidung zwischen {} und [].
+            if (\in_array([], $payload, true)) {
+                $object = json_decode($value);
+                foreach ($payload as $key => $part) {
+                    if ($part === [] && ($object->$key ?? null) instanceof \stdClass) {
+                        $payload[$key] = new \stdClass();
+                    }
+                }
+            }
             return $payload;
         }
 
@@ -370,8 +379,20 @@ trait SendData
             $canPublish = fn (): bool => ($beforeBridgePublish === null || $beforeBridgePublish()) && $this->ValidateBridgeEndpoints($operation, $Payload);
         }
         // Teilaufträge über /set/<property> dürfen die Prüfung des vollständigen Objekts nicht umgehen.
-        if (preg_match('~/set/(?:pin_code|rfid_code)(?:/|$)~D', $Topic)) {
+        if (preg_match('~/set/([^/]+)~', $Topic, $part)
+            && (DeviceCompatibility::IsUserCode($part[1]) || CompositeCommand::Handles($part[1]))) {
             return false;
+        }
+        if (CompositeCommand::Contains($Payload)) {
+            $Sensitive = true;
+            if (preg_match('~/set(?:/|$)~', $Topic)) {
+                if (!$this instanceof \Zigbee2MQTTDevice) {
+                    return false;
+                }
+                $beforeComposite = $canPublish;
+                $canPublish = fn (): bool => ($beforeComposite === null || $beforeComposite())
+                    && $this->ValidCompositeCommand($Payload, $Topic, $userCodeRevision, $removeCode);
+            }
         }
         if (array_key_exists('pin_code', $Payload) || array_key_exists('rfid_code', $Payload)) {
             $Sensitive = true;

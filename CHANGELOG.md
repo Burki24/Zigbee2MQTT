@@ -85,6 +85,8 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## Neu
 
+- **Zeitlich begrenzte Zugänge.** Das [Geräteformular](Device/README.md) bietet bei passender Definition gemeinsame Eingaben für PINs und Karten. Zum Löschen ist eine Bestätigung erforderlich.
+
 - **Discovery und Konfigurator.** Die Discovery erkennt vorhandene Konfiguratoren auch bei äußeren Schrägstrichen im Basistopic. Bei mehreren Treffern entfällt das Angebot zur Neuanlage oder zum Umzug für dieses Ziel. Der Konfigurator zeigt die zugehörige Bridge mit Name und ID. Die Bridge warnt schon vor dem Speichern eines doppelt verwendeten Basistopics am selben Gateway.
 
 - **Bridge, Geräte und Gruppen.** Die Formulare warnen bei mehrfacher Zuordnung desselben MQTT-Gateways und Basistopics. Die betroffenen Bridges erscheinen mit Name und ID. Symcon protokolliert jeden Konflikt einmal. Der Empfängerschutz bleibt unverändert.
@@ -125,6 +127,9 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 - Entwicklungswerkzeuge für isolierte MQTT-Gerätesimulation und die Suche fehlender Übersetzungen sowie deutlich erweiterte Regressionsprüfungen und interne Helper-Diagnose.
 
 ## Fixes
+
+- **Geräteabruf und Befehle.** Parameterlose Schreibbefehle blockieren die Variablenanlage nicht mehr. Zeitlich begrenzte Zugänge, Entriegeln mit Zeitangabe und Tastenfeldbefehle werden zusammen geprüft. Prüfen Sie eigene Aktionen auf bisherige Teilvariablen.
+- **Helligkeit.** Eigenständige numerische Einstellungen verwenden die Geräteskala. Prüfen Sie nach einem Einzelabruf eigene Regler und Automationen. Lampen behalten die Prozentsteuerung.
 
 - **Lichtgruppen.** Nach einer vollständigen Gruppenabfrage sperrt das Modul entfallene Lichtfunktionen auch für Skripte und Presets. Eigene Aktionen, IDs und Archive bleiben erhalten. Fehlt der Farbmodus, nutzt die Gruppe einen unterstützten Farbraum. **Achtung:** Prüfen Sie nach einem Mitgliederwechsel Ihre Automationen und wählen Sie [Gruppeninformationen aktualisieren](Group/README.md). Ein gesperrter Wert verhindert den gesamten Schreibauftrag.
 

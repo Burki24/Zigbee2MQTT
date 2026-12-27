@@ -84,6 +84,8 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## New
 
+- **Temporary access.** The [device form](Device/README.en.md) accepts complete PIN and card entries when supported. Deletion requires confirmation.
+
 - **Discovery and configurator.** Discovery recognizes existing configurators even with leading or trailing slashes in the base topic. If several match, creation and migration are unavailable for that target. The configurator shows the matching Bridge name and ID. The Bridge warns before saving a base topic already used on the same gateway.
 
 - **Bridge, devices and groups.** Configuration forms warn when multiple Bridges share the same MQTT gateway and base topic. They list the matching Bridges by name and ID. Symcon logs each conflict once. Existing recipient checks remain in effect.
@@ -124,6 +126,9 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 - Development tools provide isolated MQTT device simulation and missing-translation searches, together with substantially expanded regression checks and internal helper diagnostics.
 
 ## Fixes
+
+- **Device refresh and commands.** Commands without parameters no longer block variable creation. Temporary credentials, timed unlocks and keypad commands are validated as complete requests. Review custom actions on individual fields.
+- **Brightness.** Standalone numeric settings use the device scale. Review custom sliders and automations after refreshing individual device information. Light controls keep their percentage scale.
 
 - **Lighting groups.** A complete group refresh blocks writes to unavailable lighting functions, including scripts and presets. Custom actions, IDs and archives remain intact. If the colour mode is missing, the group uses a supported colour space. **Caution:** After membership changes, review your automations and select [Refresh group information](Group/README.en.md). A blocked value prevents the entire command from being sent.
 

@@ -48,6 +48,9 @@ trait DeviceTransactions
             && !$this->ValidUserCodeCommand($payload)) {
             return ['status' => 'invalid', 'data' => []];
         }
+        if ($operation === 'set' && CompositeCommand::Contains($payload) && !$this->ValidCompositeCommand($payload)) {
+            return ['status' => 'invalid', 'data' => []];
+        }
         $policy = $this->DevicePolicy();
         if (($reason = DeviceCompatibility::RejectReason($policy, $operation, $payload)) !== null) {
             $this->SendDebug(__FUNCTION__, $reason, 0);
