@@ -127,6 +127,8 @@ Bei eingehenden Gruppenmeldungen markieren `HelperTrace`-Einträge mit `processP
 
 Unter **Expertenwerkzeuge → Variablen-Wartung** prüft die Gruppeninstanz ausschließlich ihre eigenen direkten Variablen. Klare Löschkandidaten werden von Review-Kandidaten und Suchlauf-Hinweisen getrennt. Archivierte oder referenzierte Variablen bleiben geschützt; eine klare Kandidatenvariable wird erst nach erneuter Prüfung und ausdrücklicher Bestätigung gelöscht. Die Bridge zeigt ergänzend eine kompakte Übersicht betroffener Geräte- und Gruppeninstanzen und kann die zuständige Instanz direkt öffnen. Das Testcenter ist unabhängig davon als eigener Bereich auf der obersten Formularebene erreichbar.
 
+Wenn nach einem Neustart noch keine MQTT-Statusmeldung vorliegt, bleiben mögliche Löschkandidaten geschützt. Sie erscheinen mit dem Hinweis **Fehlender MQTT-Status** unter den Review-Kandidaten. Warten Sie auf eine Statusmeldung der Instanz und starten Sie die Suche erneut. Eine einzelne Meldung kann nur einen Teil der Werte enthalten.
+
 Unter **Suchlauf-Hinweise** erscheinen keine Löschkandidaten, sondern diagnostische Meldungen zu einem unvollständigen oder übersprungenen Suchlauf. Das ist beispielsweise der Fall, wenn für die Instanz weder aktuelle Exposes noch Daten aus dem letzten Payload vorhanden sind, Debugdaten nicht gelesen oder decodiert werden konnten oder während der Prüfung ein Fehler auftrat. Eine leere Liste bedeutet, dass der Suchlauf für diese Instanz ohne besondere Hinweise abgeschlossen wurde.
 
 **Gruppenoptionen**

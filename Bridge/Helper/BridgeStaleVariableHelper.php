@@ -289,13 +289,26 @@ trait BridgeStaleVariableHelper
             'errors'           => \is_array($scan['errors'] ?? null) ? $scan['errors'] : [],
         ];
         $devices = null;
-        return \Zigbee2MQTT\Maintenance\StaleVariableCleanupHelper::ProtectLegacyListCandidates($result, function (int $id) use (&$devices): ?array
+        $result = \Zigbee2MQTT\Maintenance\StaleVariableCleanupHelper::ProtectLegacyListCandidates($result, function (int $id) use (&$devices): ?array
         {
             $devices ??= array_flip($this->GetStaleVariableMaintenanceInstanceIDs([self::GUID_MODULE_DEVICE]));
             if (!isset($devices[$id])) {
                 return [];
             }
             return \Zigbee2MQTT\Maintenance\StaleVariableCleanupHelper::ReadProtectedLists($id);
+        });
+        $owners = null;
+        return \Zigbee2MQTT\Maintenance\StaleVariableCleanupHelper::ProtectCachedCandidates($result, function (int $id) use (&$owners): ?array
+        {
+            $owners ??= array_flip($this->GetStaleVariableMaintenanceInstanceIDs());
+            if (!isset($owners[$id])) {
+                return null;
+            }
+            try {
+                return Z2M_GetVariableMaintenanceInputs($id)['LastPayload'] ?? null;
+            } catch (\Throwable) {
+                return null;
+            }
         });
     }
 

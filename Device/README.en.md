@@ -323,6 +323,8 @@ Manual deletion is respected and does not lead to immediate automatic recreation
 
 **Expert tools → Variable maintenance** inspects only direct child variables. Logged or referenced variables are protected. Clear candidates, uncertain review candidates and scan notices are separate. Deletion requires another ownership/protection check and explicit confirmation. The Bridge overview can open the owning instance but does not centrally delete these variables. Scan notices indicate incomplete/skipped checks, not deletion candidates. **Presentation changes** records replacement of old `Z2M.*` module profiles; it does not overwrite custom settings.
 
+If no MQTT status report is available after a restart, potential deletion candidates remain protected. They appear under review candidates with the label **Missing MQTT state**. Wait for a status report from the instance and scan again. A single report may contain only some of the values.
+
 For **native FP400 zones**, the number in `native_zones__4__enabled` refers to the fifth position in the MQTT list. Check `native_zones__4__zone_id` for the zone at that position. Reordering the list can assign a different zone to the same position.
 
 Maintenance uses existing data without querying the sensor. When the directly verified list and the MQTT report agree, current fields stay out of the candidate lists. Native zone fields can appear under **Review candidates** for three reasons.

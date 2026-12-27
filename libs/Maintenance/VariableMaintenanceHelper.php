@@ -172,7 +172,8 @@ trait VariableMaintenanceHelper
         if ($result['clearCandidates'] === [] && $result['reviewCandidates'] === []) {
             return $result;
         }
-        return StaleVariableCleanupHelper::ProtectLegacyListCandidates($result, $this->GetDynamicListMaintenanceData());
+        $result = StaleVariableCleanupHelper::ProtectLegacyListCandidates($result, $this->GetDynamicListMaintenanceData());
+        return StaleVariableCleanupHelper::ProtectCachedCandidates($result, fn () => $this->lastPayload);
     }
 
     /**
@@ -345,10 +346,12 @@ trait VariableMaintenanceHelper
                 'ident'       => (string) ($row['ident'] ?? ''),
                 'archived'    => $this->Translate(($row['archived'] ?? false) ? 'Yes' : 'No'),
                 'last_update' => $this->FormatLocalStaleVariableTimestamp((int) ($row['lastUpdated'] ?? 0)),
-                'reason'      => isset($row['listStatus']) ? $this->Translate($reason) : $reason,
-                'protection'  => isset($row['listStatus'])
-                    ? StaleVariableCleanupHelper::FormatProtection($row, $this->Translate('Dynamic list'))
-                    : StaleVariableCleanupHelper::FormatProtection($row),
+                'reason'      => isset($row['listStatus']) || !empty($row['missingPayload']) ? $this->Translate($reason) : $reason,
+                'protection'  => StaleVariableCleanupHelper::FormatProtection(
+                    $row,
+                    isset($row['listStatus']) ? $this->Translate('Dynamic list') : '',
+                    !empty($row['missingPayload']) ? $this->Translate('Missing MQTT state') : ''
+                ),
                 'action'      => $withAction ? ($protected ? $this->Translate('Protected') : $this->Translate('Delete')) : '',
             ];
         }

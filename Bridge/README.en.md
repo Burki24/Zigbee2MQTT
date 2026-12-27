@@ -173,6 +173,8 @@ Under **Advanced administration → Variable maintenance**, expand each of the t
 
 Select **Scan stale variables** to search for stale variables in Device and Group instances on this MQTT splitter and base topic. The summary groups clear deletion candidates, review candidates and search notes by instance. **Open selected instance** opens that instance's **Expert tools → Variable maintenance**.
 
+When an instance has no cached MQTT state, the overview counts potential deletion candidates as review candidates. Scan again after the instance receives a status report.
+
 Missing or unconfirmed fields in supported dynamic lists count as protected **Review candidates**. The [Device instance](../Device/README.en.md) shows the reason for each affected variable. Run the scan again after a new list report to refresh the summary.
 
 The Bridge checks OTA support using the stored device list once per scan. The list must belong to the current MQTT splitter and base topic. If no matching list is available or the topic and IEEE address yield ambiguous or conflicting matches, the Bridge falls back to the existing check for that instance.

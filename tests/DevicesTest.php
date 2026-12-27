@@ -155,10 +155,24 @@ class DevicesTest extends DumpInclude
         IPS_SetParent($variableID, $instanceID);
         IPS_SetIdent($variableID, 'stale_test_variable');
         $device = $this->createVariableMaintenanceTestDouble($instanceID, $variableID);
+        IPS\InstanceManager::getInstanceInterface($instanceID)->lastPayload = ['level' => 0];
+        $device->lastPayload = ['level' => 0];
 
         $device->RequestAction('ConfirmDeleteLocalStaleVariable', true);
         $this->assertFalse(IPS_VariableExists($variableID), json_encode($device->updatedFields));
         $this->assertArrayNotHasKey('LocalStaleVariableMessage', $device->updatedFields);
+    }
+
+    public function testPendingLocalDeletionCannotSurviveEmptyPayload(): void
+    {
+        $instanceID = IPS_CreateInstance('{E5BB36C6-A70B-EB23-3716-9151A09AC8A2}');
+        $variableID = IPS_CreateVariable(VARIABLETYPE_STRING);
+        IPS_SetParent($variableID, $instanceID);
+        IPS_SetIdent($variableID, 'stale_test_variable');
+        $device = $this->createVariableMaintenanceTestDouble($instanceID, $variableID);
+        $device->RequestAction('ConfirmDeleteLocalStaleVariable', true);
+        $this->assertTrue(IPS_VariableExists($variableID));
+        $this->assertStringContainsString('MQTT', $device->updatedFields['LocalStaleVariableMessageText']['caption']);
     }
 
     public function testFailedLocalStaleVariableDeletionStillShowsMessage(): void

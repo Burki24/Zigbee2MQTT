@@ -541,6 +541,8 @@ Composite-Exposes werden dabei auf die tatsächlich anlegbaren Untervariablen re
 
 Unter **Expertenwerkzeuge → Variablen-Wartung**, direkt unterhalb der **Erweiterten Geräteentfernung**, kann die Geräteinstanz ausschließlich ihre eigenen direkten Variablen auf veraltete Expose- oder Payload-Zuordnungen prüfen. Klare Löschkandidaten werden getrennt von unsicheren Review-Kandidaten und Suchlauf-Hinweisen dargestellt. Archivierte oder von anderen Symcon-Objekten referenzierte Variablen sind geschützt. Eine klare Kandidatenvariable kann erst nach einer erneuten Schutz- und Besitzprüfung sowie einer ausdrücklichen Bestätigung gelöscht werden.
 
+Wenn nach einem Neustart noch keine MQTT-Statusmeldung vorliegt, bleiben mögliche Löschkandidaten geschützt. Sie erscheinen mit dem Hinweis **Fehlender MQTT-Status** unter den Review-Kandidaten. Warten Sie auf eine Statusmeldung der Instanz und starten Sie die Suche erneut. Eine einzelne Meldung kann nur einen Teil der Werte enthalten.
+
 Bei **nativen FP400-Zonen** bezeichnet die Zahl in `native_zones__4__enabled` die fünfte Position der MQTT-Liste. Welche Zone dort steht, ergibt sich aus `native_zones__4__zone_id`. Nach einer Umsortierung kann diese Position zu einer anderen Zone gehören.
 
 Die Wartung verwendet die bereits vorliegenden Daten und löst keine Sensorabfrage aus. Stimmen die direkt bestätigte Liste und die MQTT-Meldung überein, erscheinen aktuelle Felder nicht als Kandidaten. Für native Zonen gibt es unter **Review-Kandidaten** drei mögliche Prüfgründe.

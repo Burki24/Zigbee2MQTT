@@ -23,6 +23,7 @@ final class StaleVariableCleanupHelper
     private const DEVICE_MODULE_ID = '{E5BB36C6-A70B-EB23-3716-9151A09AC8A2}';
     private const GROUP_MODULE_ID = '{11BF3773-E940-469B-9DD7-FB9ACD7199A2}';
     private const ARCHIVE_MODULE_ID = '{43192F0B-135B-4CE7-A0A7-1475603F3060}';
+    private const NO_PAYLOAD = 'No MQTT state available. Scan again after the next status report.';
     private const SKIP_COMPOSITES = ['device', 'endpoints', 'options'];
     private const LIST_FIELD = '/^(.+?)__(0|[1-9][0-9]*)(?:__(.+))?$/D';
     private const LIST_REASONS = [
@@ -111,7 +112,7 @@ final class StaleVariableCleanupHelper
                 [$expected, $capabilities] = self::BuildExpected($debugData);
                 $lists = self::MaintenanceLists($debugData);
                 $hasExposeData = \is_array($debugData['Exposes'] ?? null) && $debugData['Exposes'] !== [];
-                $hasPayloadData = \is_array($debugData['LastPayload'] ?? null) && $debugData['LastPayload'] !== [];
+                $hasPayloadData = self::HasPayload($debugData['LastPayload'] ?? null);
 
                 if (!$hasExposeData && !$hasPayloadData) {
                     $errors[] = [
@@ -186,6 +187,8 @@ final class StaleVariableCleanupHelper
                     $row['reason'] = $reason;
                     if ($review) {
                         $reviewCandidates[] = $row;
+                    } elseif (!$hasPayloadData) {
+                        $reviewCandidates[] = self::ProtectMissingPayload($row);
                     } else {
                         $clearCandidates[] = $row;
                     }
@@ -200,6 +203,22 @@ final class StaleVariableCleanupHelper
             'reviewCandidates' => $reviewCandidates,
             'errors'           => $errors,
         ];
+    }
+
+    /** Gespeicherte Suchläufe überleben den flüchtigen MQTT-Speicher. Je Besitzer nur einmal nachsehen. */
+    public static function ProtectCachedCandidates(array $scan, \Closure $readPayload): array
+    {
+        $available = [];
+        foreach ($scan['clearCandidates'] as $key => $row) {
+            $owner = (int) ($row['instanceID'] ?? 0);
+            $available[$owner] ??= self::HasPayload($readPayload($owner));
+            if (!$available[$owner]) {
+                unset($scan['clearCandidates'][$key]);
+                $scan['reviewCandidates'][] = self::ProtectMissingPayload($row);
+            }
+        }
+        $scan['clearCandidates'] = array_values($scan['clearCandidates']);
+        return $scan;
     }
 
     /** Lokale Daten für alte Suchläufe und ausstehende Löschbestätigungen. Bei Lesefehlern bleibt der Schutz aktiv. */
@@ -309,36 +328,38 @@ final class StaleVariableCleanupHelper
                 continue;
             }
 
-            // Ein bereits geöffneter Suchlauf kann älter als die letzte Expose-Aktualisierung sein.
-            if (IPS_InstanceExists($parentID) && IPS_GetInstance($parentID)['ModuleInfo']['ModuleID'] === self::DEVICE_MODULE_ID) {
-                try {
-                    $current = Z2M_GetVariableMaintenanceInputs($parentID);
-                    $key = (string) ($variable['ObjectIdent'] ?? '');
-                    if (DeviceCompatibility::ProtectedIdent($current['DeviceCompatibility'] ?? [], $key)) {
-                        $skipped[] = ['variableID' => $variableID, 'reason' => 'Protected compatibility variable.'];
-                        continue;
-                    }
-                } catch (\Throwable) {
-                    $skipped[] = ['variableID' => $variableID, 'reason' => 'Device definition unavailable.'];
-                    continue;
-                }
+            // Zwischen Suchlauf und Bestätigung können Meldungen eingetroffen oder der Speicher geleert worden sein.
+            $module = IPS_InstanceExists($parentID) ? IPS_GetInstance($parentID)['ModuleInfo']['ModuleID'] : null;
+            if (!\in_array($module, [self::DEVICE_MODULE_ID, self::GROUP_MODULE_ID], true)) {
+                $skipped[] = ['variableID' => $variableID, 'reason' => 'Unknown variable owner.'];
+                continue;
+            }
+            try {
+                $current = Z2M_GetVariableMaintenanceInputs($parentID);
+            } catch (\Throwable) {
+                $skipped[] = ['variableID' => $variableID, 'reason' => 'Device or group definition unavailable.'];
+                continue;
+            }
+            $key = (string) ($variable['ObjectIdent'] ?? '');
+            if (DeviceCompatibility::ProtectedIdent($current['DeviceCompatibility'] ?? [], $key)) {
+                $skipped[] = ['variableID' => $variableID, 'reason' => 'Protected compatibility variable.'];
+                continue;
+            }
+            if (\in_array($key, $current['ProtectedGroupLight'] ?? [], true)) {
+                $skipped[] = ['variableID' => $variableID, 'reason' => 'Protected group light variable.'];
+                continue;
             }
 
-            if (IPS_InstanceExists($parentID) && IPS_GetInstance($parentID)['ModuleInfo']['ModuleID'] === self::GROUP_MODULE_ID) {
-                try {
-                    $current = Z2M_GetVariableMaintenanceInputs($parentID);
-                    if (\in_array($variable['ObjectIdent'] ?? '', $current['ProtectedGroupLight'] ?? [], true)) {
-                        $skipped[] = ['variableID' => $variableID, 'reason' => 'Protected group light variable.'];
-                        continue;
-                    }
-                } catch (\Throwable) {
-                    $skipped[] = ['variableID' => $variableID, 'reason' => 'Group definition unavailable.'];
-                    continue;
-                }
-            }
-
-            if (isset($row['listStatus']) || self::IsProtectedListField($parentID, (string) ($variable['ObjectIdent'] ?? ''))) {
+            if (isset($row['listStatus']) || self::IsProtectedListField($parentID, $key)) {
                 $skipped[] = ['variableID' => $variableID, 'reason' => 'Dynamic list fields cannot be deleted here.'];
+                continue;
+            }
+            if (!empty($row['missingPayload']) || !self::HasPayload($current['LastPayload'] ?? null)) {
+                $skipped[] = ['variableID' => $variableID, 'reason' => self::NO_PAYLOAD];
+                continue;
+            }
+            if (!self::IsOTAIdent($key) && array_key_exists($key, self::FlattenPayload($current['LastPayload']))) {
+                $skipped[] = ['variableID' => $variableID, 'reason' => 'The variable is present in the current MQTT state.'];
                 continue;
             }
 
@@ -393,9 +414,12 @@ final class StaleVariableCleanupHelper
     /**
      * Formatiert die Schutzdetails eines Kandidaten für Formular- oder Textausgaben.
      */
-    public static function FormatProtection(array $row, string $listLabel = 'Dynamic list'): string
+    public static function FormatProtection(array $row, string $listLabel = 'Dynamic list', string $payloadLabel = 'Missing MQTT state'): string
     {
         $protection = [];
+        if (!empty($row['missingPayload'])) {
+            $protection[] = $payloadLabel;
+        }
         if (isset($row['listStatus'])) {
             $protection[] = $listLabel;
         }
@@ -410,11 +434,25 @@ final class StaleVariableCleanupHelper
     }
 
     /**
-     * Prüft den Schutz durch Listenzugehörigkeit, Archivierung oder Referenzen.
+     * Prüft den Schutz durch fehlende Meldungen, Listenzugehörigkeit, Archivierung oder Referenzen.
      */
     public static function IsProtected(array $row): bool
     {
-        return isset($row['listStatus']) || (bool) ($row['archived'] ?? false) || !empty($row['references']);
+        return !empty($row['missingPayload']) || isset($row['listStatus']) || (bool) ($row['archived'] ?? false) || !empty($row['references']);
+    }
+
+    private static function HasPayload(mixed $payload): bool
+    {
+        return \is_array($payload) && $payload !== [];
+    }
+
+    private static function ProtectMissingPayload(array $row): array
+    {
+        $row['missingPayload'] = true;
+        $row['reason'] = self::NO_PAYLOAD;
+        $row['protected'] = true;
+        $row['protection'] = self::FormatProtection($row);
+        return $row;
     }
 
     /** Alte Debugexporte liefern Modell und Exposes, aber keine belastbare Listenmeldung. */

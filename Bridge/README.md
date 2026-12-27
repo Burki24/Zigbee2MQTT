@@ -264,6 +264,8 @@ Unter **Erweiterte Administration → Variablen-Wartung** lassen sich drei Berei
 
 Über **Verwaiste Variablen suchen** prüft die Bridge ausschließlich Zigbee2MQTT-Geräte- und Gruppeninstanzen, die mit demselben MQTT-Splitter verbunden sind und dasselbe MQTT-Basistopic verwenden. Das Ergebnis wird nach Instanzen zusammengefasst und zeigt je Instanz die Anzahl klarer Löschkandidaten, Review-Kandidaten und Suchlauf-Hinweise.
 
+Fehlt einer Instanz der gespeicherte MQTT-Status, zählt die Übersicht ihre möglichen Löschkandidaten als Review-Kandidaten. Starten Sie die Suche nach Eingang einer Statusmeldung erneut.
+
 ![Variablen-Wartung](imgs/variable-maintenance.png)
 
 Fehlende oder unbestätigte Felder unterstützter dynamischer Listen zählen zu den geschützten **Review-Kandidaten**. Die [Geräteinstanz](../Device/README.md) zeigt den Prüfgrund für jede betroffene Variable. Nach einer neuen Listenmeldung aktualisiert ein erneuter Suchlauf die Übersicht.

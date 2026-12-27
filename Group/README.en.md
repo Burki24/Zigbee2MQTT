@@ -75,6 +75,8 @@ Light groups use native Symcon light visualization, with color, brightness, Kelv
 
 **Advanced device settings → Variables** manages created, not-created, disabled and manually deleted definitions. Disabling does not delete an object; deletion is respected until explicit recreation. **Expert tools → Variable maintenance** inspects only direct variables. Logged/referenced variables are protected; deletion requires explicit confirmation after renewed checks. Clear candidates, review candidates and scan notices are separate. A notice means the scan was incomplete or skipped, not that an object should be deleted. The Bridge can open the owning instance but does not delete its variables centrally. The test center is a separate top-level area.
 
+If no MQTT status report is available after a restart, potential deletion candidates remain protected. They appear under review candidates with the label **Missing MQTT state**. Wait for a status report from the instance and scan again. A single report may contain only some of the values.
+
 > [!NOTE]
 > Classic WebFront can initially show raw values/input fields for newly created native presentations. Reload the browser page to load the correct presentations. This was reproduced independently of the module under Symcon 9.1 and reported under 9.0; tile visualization is unaffected.
 

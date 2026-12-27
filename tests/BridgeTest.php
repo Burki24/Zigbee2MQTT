@@ -6,6 +6,7 @@ include_once __DIR__ . '/stubs/autoload.php';
 require_once __DIR__ . '/fixtures/Mqtt5Gateways.php';
 
 use PHPUnit\Framework\TestCase;
+use Zigbee2MQTT\Maintenance\StaleVariableCleanupHelper;
 
 /**
  * Prüft Bridge-Requests, Diagnosefunktionen und Zigbee2MQTT-Verwaltungsaktionen.
@@ -1003,6 +1004,7 @@ class BridgeTest extends TestCase
             'faults' => []
         ]))]));
         $legacy = ['instanceCount' => 2];
+        IPS\InstanceManager::getInstanceInterface($group)->lastPayload = ['state' => 'OFF'];
         foreach ([$owner, $group] as $id) {
             $variable = $this->createCustomProfileTestVariable($id, 'faults__0', 'Fault');
             $legacy['clearCandidates'][] = ['ident' => 'faults__0', 'instanceID' => $id, 'variableID' => $variable];
@@ -1015,6 +1017,73 @@ class BridgeTest extends TestCase
         $this->assertSame(1, $rows[$group]['clear_count']);
         $this->assertSame(0, $rows[$group]['review_count']);
         $this->assertStringContainsString('clear candidates: 1, review candidates: 1', $this->findFormField($form, 'StaleVariableStatus')['caption']);
+    }
+
+    public function testMaintenanceProtectsPayloadOnlyVariablesUntilReportsResume(): void
+    {
+        $gateway = IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID);
+        $bridgeID = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
+        IPS_SetProperty($bridgeID, 'MQTTBaseTopic', 'lab');
+        IPS_ApplyChanges($bridgeID);
+        IPS_ConnectInstance($bridgeID, $gateway);
+        $bridge = IPS\InstanceManager::getInstanceInterface($bridgeID);
+        $owners = $variables = [];
+        foreach ([self::DEVICE_MODULE_ID, self::GROUP_MODULE_ID] as $i => $module) {
+            $id = $this->createConfiguredVariableMaintenanceInstance($module, 'lab', 'Unit' . $i, $gateway);
+            $owner = IPS\InstanceManager::getInstanceInterface($id);
+            $owners[$id] = $owner;
+            (new ReflectionMethod($owner, 'WriteAttributeArray'))->invoke($owner, 'Exposes', [
+                ['type' => 'numeric', 'property' => 'level', 'access' => 1]
+            ]);
+            $variables[$id] = $this->createCustomProfileTestVariable($id, 'mode__flag', 'Flag');
+            $owner->lastPayload = ['level' => 0];
+        }
+        $options = (new ReflectionMethod($bridge, 'GetStaleVariableCleanupOptions'))->invoke($bridge);
+        $previous = StaleVariableCleanupHelper::Scan($options);
+        $this->assertEqualsCanonicalizing(array_values($variables), array_column($previous['clearCandidates'], 'variableID'));
+        (new ReflectionMethod($bridge, 'WriteAttributeArray'))->invoke($bridge, 'StaleVariableScan', $previous);
+        foreach ($owners as $id => $owner) {
+            $variable = $variables[$id];
+            $saved = StaleVariableCleanupHelper::ScanInstance($id);
+            (new ReflectionMethod($owner, 'WriteAttributeArray'))->invoke($owner, 'LocalStaleVariableScan', $saved);
+            $owner->lastPayload = [];
+            $owner->latestPayload = ['level' => 0];
+            $local = (new ReflectionMethod($owner, 'ReadLocalStaleVariableScan'))->invoke($owner);
+            foreach ([$local, StaleVariableCleanupHelper::ScanInstance($id, ['showPayloadOnlyReview' => false])] as $scan) {
+                $this->assertSame([], $scan['clearCandidates']);
+                $row = array_column($scan['reviewCandidates'], null, 'variableID')[$variable];
+                $this->assertTrue(StaleVariableCleanupHelper::IsProtected($row));
+                $this->assertStringContainsString('MQTT', $row['reason']);
+                $values = (new ReflectionMethod($owner, 'BuildLocalStaleVariableCandidateFormValues'))->invoke($owner, [$row], false);
+                $this->assertSame('Fehlender MQTT-Status', $values[0]['protection']);
+                $this->assertStringContainsString('erneut suchen', $values[0]['reason']);
+                $this->assertSame('', $values[0]['action']);
+            }
+            $result = StaleVariableCleanupHelper::DeleteSelected($saved, [$variable], [
+                'protectArchivedVariables' => false, 'protectReferencedVariables' => false
+            ]);
+            $this->assertSame([], $result['deleted']);
+            $this->assertTrue(IPS_VariableExists($variable));
+        }
+        $cached = (new ReflectionMethod($bridge, 'ReadStaleVariableScan'))->invoke($bridge);
+        $this->assertSame([], $cached['clearCandidates']);
+        $this->assertEqualsCanonicalizing(array_values($variables), array_column($cached['reviewCandidates'], 'variableID'));
+        $protected = StaleVariableCleanupHelper::Scan($options);
+        $this->assertSame([], $protected['clearCandidates']);
+        $first = array_key_first($owners);
+        $owners[$first]->lastPayload = ['mode' => ['flag' => false]];
+        $restored = StaleVariableCleanupHelper::Scan($options);
+        $this->assertSame([], $restored['clearCandidates']);
+        $this->assertSame([], $restored['errors']);
+        $review = array_column($restored['reviewCandidates'], null, 'variableID');
+        $this->assertSame('payload', $review[$variables[$first]]['sources']);
+        $this->assertArrayNotHasKey('missingPayload', $review[$variables[$first]]);
+        $this->assertTrue($review[end($variables)]['missingPayload']);
+        $this->assertSame([], StaleVariableCleanupHelper::DeleteSelected($previous, [$variables[$first]])['deleted']);
+        $owners[$first]->lastPayload = ['level' => 0];
+        $this->assertSame([], StaleVariableCleanupHelper::DeleteSelected($protected, [$variables[$first]])['deleted']);
+        $fresh = StaleVariableCleanupHelper::Scan($options);
+        $this->assertSame([$variables[$first]], array_column($fresh['clearCandidates'], 'variableID'));
     }
 
     public function testMaintenanceRefreshesReferencesAndPreservesArchiveProtection(): void
