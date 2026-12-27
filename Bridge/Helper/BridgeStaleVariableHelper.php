@@ -326,19 +326,19 @@ trait BridgeStaleVariableHelper
         }
 
         return sprintf(
-            $this->Translate('Checked instances: %d, clear candidates: %d, review candidates: %d'),
+            $this->Translate('Checked instances: %d, clear candidates: %d, review candidates: %d of %d'),
             $scan['instanceCount'],
             \count($scan['clearCandidates']),
-            \count($scan['reviewCandidates'])
+            \count($scan['reviewCandidates']),
+            $scan['reviewTotal']
         );
     }
 
     /**
      * Erstellt die kompakte, nach Besitzerinstanz gruppierte Bridge-Übersicht.
      */
-    private function BuildStaleVariableInstanceSummaryFormValues(?array $scan = null): array
+    private function BuildStaleVariableInstanceSummaryFormValues(array $scan): array
     {
-        $scan ??= $this->ReadStaleVariableScan();
         $instances = [];
 
         foreach ([
@@ -393,6 +393,7 @@ trait BridgeStaleVariableHelper
      */
     private function UpdateStaleVariableFormLists(array $scan): void
     {
+        $scan = \Zigbee2MQTT\Maintenance\StaleVariableCleanupHelper::ForDisplay($scan, $this->ReadRawBuffer('ShowReportedReviews') === '1');
         $this->TryUpdateFormField('StaleVariableStatus', 'caption', $this->BuildStaleVariableStatusCaption($scan));
         $summary = $this->BuildStaleVariableInstanceSummaryFormValues($scan);
         $this->TryUpdateFormField('StaleVariableInstanceSummary', 'values', json_encode($summary));

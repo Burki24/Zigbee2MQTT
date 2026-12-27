@@ -173,6 +173,8 @@ Under **Advanced administration → Variable maintenance**, expand each of the t
 
 Select **Scan stale variables** to search for stale variables in Device and Group instances on this MQTT splitter and base topic. The summary groups clear deletion candidates, review candidates and search notes by instance. **Open selected instance** opens that instance's **Expert tools → Variable maintenance**.
 
+By default, the review list hides variables marked **Reported in MQTT state** in the last scan. Select **Show variables included in the MQTT state** to display them. The overview counts visible review entries per instance. Instances with only hidden entries disappear from the list. Scan notes remain visible.
+
 When an instance has no cached MQTT state, the overview counts potential deletion candidates as review candidates. Scan again after the instance receives a status report.
 
 A partial report cannot establish that a property is obsolete. The Bridge lists these cases for review. Open the owning instance to inspect [report times and protection](../Device/README.en.md#partial-reports-and-reception-history) and confirm a verified replacement. Confirmations apply only to the local scan.

@@ -1159,6 +1159,13 @@
                                     "caption": "The bridge provides a compact overview. Review and delete candidates in the owning device or group instance."
                                 },
                                 {
+                                    "type": "CheckBox",
+                                    "name": "ShowReportedReviews",
+                                    "caption": "Show variables included in the MQTT state",
+                                    "value": false,
+                                    "onChange": "IPS_RequestAction($id, 'ShowReportedReviews', $ShowReportedReviews);"
+                                },
+                                {
                                     "type": "List",
                                     "name": "StaleVariableInstanceSummary",
                                     "caption": "Instances requiring attention",

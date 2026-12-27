@@ -462,7 +462,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
             'ExecuteBridgeExpertAction'                                                            => 'BridgeRequestHelper',
             'SelectNetworkSecurityDevice', 'RefreshNetworkSecurityAvailableDevices', 'AddBlocklistDevice',
             'RemoveBlocklistDevice', 'RequestPasslistChange', 'ConfirmPendingPasslistChange' => 'BridgeNetworkSecurityHelper',
-            'ScanStaleVariables', 'SelectStaleVariableMaintenanceInstance',
+            'ScanStaleVariables', 'ShowReportedReviews', 'SelectStaleVariableMaintenanceInstance',
             'ScanCustomProfiles', 'SelectCustomProfileVariable' => 'BridgeStaleVariableHelper',
             'RefreshOTAStatus', 'UpdateOTAFormFromMessages', 'CheckOTAUpdate', 'RequestOTAUpdate', 'ConfirmOTAUpdate',
             'ScheduleOTAUpdate', 'UnscheduleOTAUpdate', 'AbortOTAUpdate' => 'BridgeOTAFormHelper',
@@ -585,6 +585,10 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
                     break;
                 case 'ScanStaleVariables':
                     $this->ScanStaleVariablesFromForm();
+                    break;
+                case 'ShowReportedReviews':
+                    $this->SetBuffer('ShowReportedReviews', $value ? '1' : '');
+                    $this->UpdateStaleVariableFormLists($this->ReadStaleVariableScan());
                     break;
                 case 'SelectStaleVariableMaintenanceInstance':
                     $this->SelectStaleVariableMaintenanceInstanceFromForm($value);
@@ -1445,6 +1449,9 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
             fn (): mixed => $this->ReadStaleVariableScan(),
             'Form=Bridge'
         );
+        $showReported = $this->ReadRawBuffer('ShowReportedReviews') === '1';
+        $this->SetBridgeFormField($form, 'ShowReportedReviews', 'value', $showReported);
+        $staleVariableScan = \Zigbee2MQTT\Maintenance\StaleVariableCleanupHelper::ForDisplay($staleVariableScan, $showReported);
         $this->SetBridgeFormField($form, 'StaleVariableStatus', 'caption', $this->TraceHelperCall(
             'BridgeStaleVariableHelper',
             'BuildStaleVariableStatusCaption',

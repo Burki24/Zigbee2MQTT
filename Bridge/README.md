@@ -264,6 +264,8 @@ Unter **Erweiterte Administration → Variablen-Wartung** lassen sich drei Berei
 
 Über **Verwaiste Variablen suchen** prüft die Bridge ausschließlich Zigbee2MQTT-Geräte- und Gruppeninstanzen, die mit demselben MQTT-Splitter verbunden sind und dasselbe MQTT-Basistopic verwenden. Das Ergebnis wird nach Instanzen zusammengefasst und zeigt je Instanz die Anzahl klarer Löschkandidaten, Review-Kandidaten und Suchlauf-Hinweise.
 
+Die Review-Liste blendet Variablen mit dem Prüfgrund **Im MQTT-Status enthalten** aus dem letzten Suchlauf standardmäßig aus. Mit **Im MQTT-Status enthaltene Variablen anzeigen** blenden Sie diese wieder ein. Die Übersicht zählt pro Instanz die sichtbaren Review-Einträge. Instanzen mit ausschließlich ausgeblendeten Einträgen entfallen. Suchlauf-Hinweise bleiben sichtbar.
+
 Fehlt einer Instanz der gespeicherte MQTT-Status, zählt die Übersicht ihre möglichen Löschkandidaten als Review-Kandidaten. Starten Sie die Suche nach Eingang einer Statusmeldung erneut.
 
 Eine Teilmeldung belegt keinen Wegfall einer Eigenschaft. Die Bridge zählt solche Fälle als Review-Kandidaten. Öffnen Sie die zugehörige Instanz, um [Empfangszeiten und Schutzgründe](../Device/README.md#unvollständige-meldungen-und-empfangshistorie) zu prüfen und einen nachgewiesenen Nachfolger zu bestätigen. Eine solche Bestätigung gilt nur für den lokalen Suchlauf.

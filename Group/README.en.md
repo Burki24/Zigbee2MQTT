@@ -75,6 +75,8 @@ Light groups use native Symcon light visualization, with color, brightness, Kelv
 
 **Advanced device settings → Variables** manages created, not-created, disabled and manually deleted definitions. Disabling does not delete an object; deletion is respected until explicit recreation. **Expert tools → Variable maintenance** inspects only direct variables. Logged/referenced variables are protected; deletion requires explicit confirmation after renewed checks. Clear candidates, review candidates and scan notices are separate. A notice means the scan was incomplete or skipped, not that an object should be deleted. The Bridge can open the owning instance but does not delete its variables centrally. The test center is a separate top-level area.
 
+By default, the review list hides variables marked **Reported in MQTT state** in the last scan. Select **Show variables included in the MQTT state** to display them. The status shows how many review entries are visible out of the total. The filter leaves all protection and deletion checks unchanged.
+
 If no MQTT status report is available after a restart, potential deletion candidates remain protected. They appear under review candidates with the label **Missing MQTT state**. Wait for a status report from the instance and scan again. A single report may contain only some of the values.
 
 The [reception history and replacement rules](../Device/README.en.md#partial-reports-and-reception-history) also apply to groups. The group ID is part of the assignment. A change to a different group starts a new observation period. Only select a successor exposed by this group.

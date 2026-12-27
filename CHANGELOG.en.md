@@ -15,6 +15,7 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 - **Door lock access codes.** Submit the slot and PIN or RFID together in the [device form](Device/README.en.md). Deleting a user requires re-entering the slot. The module masks the command in debug output and disables individual code actions. Review existing scripts.
 
 - Variable maintenance in the Bridge now has three independently collapsible sections for stale variables, custom profiles and presentations, and variable names and translations.
+- The Bridge, Device and Group forms hide review candidates included in the MQTT state by default. A checkbox reveals them. The status shows the visible and total counts.
 
 - Added German labels for double click, long press, switch on and off, internal temperature and external temperature measurement errors.
 

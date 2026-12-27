@@ -24,6 +24,7 @@ final class StaleVariableCleanupHelper
     private const GROUP_MODULE_ID = '{11BF3773-E940-469B-9DD7-FB9ACD7199A2}';
     private const ARCHIVE_MODULE_ID = '{43192F0B-135B-4CE7-A0A7-1475603F3060}';
     private const NO_PAYLOAD = 'No MQTT state available. Scan again after the next status report.';
+    private const REPORTED = 'Reported in MQTT state';
     private const SKIP_COMPOSITES = ['device', 'endpoints', 'options'];
     private const LIST_FIELD = '/^(.+?)__(0|[1-9][0-9]*)(?:__(.+))?$/D';
     private const LIST_REASONS = [
@@ -185,6 +186,19 @@ final class StaleVariableCleanupHelper
             'reviewCandidates' => $reviewCandidates,
             'errors'           => $errors,
         ];
+    }
+
+    /** Nur die Anzeige filtern. Für Schutzprüfungen und Bestätigungen bleibt der vollständige Suchlauf erhalten. */
+    public static function ForDisplay(array $scan, bool $showReported): array
+    {
+        $scan['reviewTotal'] = \count($scan['reviewCandidates']);
+        if (!$showReported) {
+            $scan['reviewCandidates'] = array_values(array_filter(
+                $scan['reviewCandidates'],
+                static fn ($row): bool => ($row['historyStatus'] ?? null) !== self::REPORTED
+            ));
+        }
+        return $scan;
     }
 
     /** Gespeicherte Suchläufe überleben den flüchtigen MQTT-Speicher. Je Besitzer nur einmal nachsehen. */
@@ -479,7 +493,7 @@ final class StaleVariableCleanupHelper
         $row['historyStatus'] = match (true) {
             isset($row['listStatus'])                                          => self::LIST_REASONS[$row['listStatus']],
             !$hasPayload                                                       => self::NO_PAYLOAD,
-            $reported                                                          => 'Reported in MQTT state',
+            $reported                                                          => self::REPORTED,
             $row['lastSeen'] > 0 && $age <= 30 * 86400                         => 'Received within 30 days',
             $row['lastSeen'] > 0 && $age <= 90 * 86400                         => 'Received 31 to 90 days ago',
             $started <= 0 || $row['identity'] === ''                           => 'History unavailable',

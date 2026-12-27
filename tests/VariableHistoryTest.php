@@ -200,6 +200,35 @@ class VariableHistoryTest extends TestCase
         }
     }
 
+    public function testReviewFilterOnlyChangesTheDisplayedDeviceAndGroupRows(): void
+    {
+        foreach ([self::DEVICE, self::GROUP] as $module) {
+            [$id, $owner, $old] = $this->fixture($module);
+            $this->send($owner, ['mode' => ['flag' => false]]);
+            $this->assertTrue($this->action($owner, 'ScanLocalStaleVariables'));
+            $read = new ReflectionMethod($owner, 'ReadAttributeArray');
+            $scan = $read->invoke($owner, 'LocalStaleVariableScan');
+            $this->assertSame('Reported in MQTT state', array_column($scan['reviewCandidates'], null, 'variableID')[$old]['historyStatus']);
+            $panel = new ReflectionMethod($owner, 'BuildLocalVariableMaintenancePanel');
+            foreach ([false, true, false] as $step => $show) {
+                if ($step > 0) {
+                    $owner->RequestAction('ShowReportedReviews', $show);
+                }
+                $items = array_column($panel->invoke($owner, $scan)['items'], null, 'name');
+                $this->assertSame($show, $items['ShowReportedReviews']['value']);
+                $list = $items['LocalStaleVariableReviewCandidates'];
+                $rows = array_column($list['values'], null, 'variable_id');
+                $this->assertSame($show, isset($rows[$old]));
+                if ($show) {
+                    $this->assertSame('', $rows[$old]['action']);
+                }
+                $this->assertSame([], $items['LocalStaleVariableClearCandidates']['values']);
+                $this->assertSame($scan, $read->invoke($owner, 'LocalStaleVariableScan'));
+                $this->assertTrue(IPS_VariableExists($old));
+            }
+        }
+    }
+
     public function testSparseReportsAndRestartsPreserveIndividualEvidence(): void
     {
         foreach ([self::DEVICE, self::GROUP] as $module) {

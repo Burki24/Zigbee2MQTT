@@ -51,6 +51,12 @@ trait VariableMaintenanceHelper
      */
     protected function HandleLocalVariableMaintenanceAction(string $ident, mixed $value): ?bool
     {
+        if ($ident === 'ShowReportedReviews') {
+            $this->SetBuffer('ShowReportedReviews', $value ? '1' : '');
+            $this->UpdateLocalStaleVariableFormListsSafely($this->ReadLocalStaleVariableScan());
+            return true;
+        }
+
         return match ($ident) {
             'ConfirmVariableReplacement'      => $this->ConfirmVariableReplacement($value),
             'ScanLocalStaleVariables'         => $this->ScanLocalStaleVariablesFromForm(),
@@ -221,6 +227,8 @@ trait VariableMaintenanceHelper
      */
     private function BuildLocalVariableMaintenancePanel(array $scan): array
     {
+        $showReported = $this->ReadRawBuffer('ShowReportedReviews') === '1';
+        $scan = StaleVariableCleanupHelper::ForDisplay($scan, $showReported);
         return [
             'type'     => 'ExpansionPanel',
             'name'     => 'LocalVariableMaintenance',
@@ -248,6 +256,13 @@ trait VariableMaintenanceHelper
                 ],
                 $this->BuildPresentationMigrationLogList(),
                 $this->BuildLocalStaleVariableCandidateList('LocalStaleVariableClearCandidates', 'Clear deletion candidates', $scan['clearCandidates'], true),
+                [
+                    'type'     => 'CheckBox',
+                    'name'     => 'ShowReportedReviews',
+                    'caption'  => $this->Translate('Show variables included in the MQTT state'),
+                    'value'    => $showReported,
+                    'onChange' => "IPS_RequestAction(\$id, 'ShowReportedReviews', \$ShowReportedReviews);",
+                ],
                 $this->BuildLocalStaleVariableCandidateList('LocalStaleVariableReviewCandidates', 'Review candidates', $scan['reviewCandidates'], false),
                 [
                     'type'     => 'ExpansionPanel',
@@ -457,9 +472,10 @@ trait VariableMaintenanceHelper
         }
 
         return sprintf(
-            $this->Translate('Clear candidates: %d, review candidates: %d, scan hints: %d'),
+            $this->Translate('Clear candidates: %d, review candidates: %d of %d, scan hints: %d'),
             \count($scan['clearCandidates'] ?? []),
             \count($scan['reviewCandidates'] ?? []),
+            $scan['reviewTotal'],
             \count($scan['errors'] ?? [])
         );
     }
@@ -469,6 +485,7 @@ trait VariableMaintenanceHelper
      */
     private function UpdateLocalStaleVariableFormLists(array $scan): void
     {
+        $scan = StaleVariableCleanupHelper::ForDisplay($scan, $this->ReadRawBuffer('ShowReportedReviews') === '1');
         $this->UpdateFormField('LocalStaleVariableStatus', 'caption', $this->BuildLocalStaleVariableStatusCaption($scan));
         $this->UpdateFormField('LocalStaleVariableClearCandidates', 'values', json_encode($this->BuildLocalStaleVariableCandidateFormValues($scan['clearCandidates'] ?? [], true)));
         $this->UpdateFormField('LocalStaleVariableClearCandidates', 'rowCount', min(10, max(3, \count($scan['clearCandidates'] ?? []) + 1)));

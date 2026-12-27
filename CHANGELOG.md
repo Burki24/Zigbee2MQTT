@@ -15,6 +15,7 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 - **Zugangscodes am Türschloss.** Benutzerplatz und PIN oder RFID gemeinsam im [Geräteformular](Device/README.md) eingeben. Zum Löschen den Platz erneut bestätigen. Das Modul maskiert den Auftrag im Debug und deaktiviert die Einzelaktionen. Bestehende Skripte prüfen.
 
 - Die Variablen-Wartung der Bridge hat drei einzeln aufklappbare Bereiche für verwaiste Variablen, eigene Profile und Darstellungen sowie Variablennamen und Übersetzungen.
+- Bridge, Geräte und Gruppen blenden im MQTT-Status enthaltene Review-Kandidaten standardmäßig aus. Ein Kontrollkästchen zeigt sie wieder an. Der Status nennt die sichtbare Anzahl und die Gesamtzahl.
 
 - Der deutsche Sprachkatalog ergänzt Doppelklick, langen Tastendruck, Ein- und Ausschalten sowie Bezeichnungen für die interne Temperatur und Fehler bei der externen Temperaturmessung.
 

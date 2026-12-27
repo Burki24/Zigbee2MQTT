@@ -1019,6 +1019,36 @@ class BridgeTest extends TestCase
         $this->assertStringContainsString('clear candidates: 0, review candidates: 2', $this->findFormField($form, 'StaleVariableStatus')['caption']);
     }
 
+    public function testReviewFilterCountsVisibleRowsAndKeepsScanHints(): void
+    {
+        $id = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
+        $bridge = IPS\InstanceManager::getInstanceInterface($id);
+        $scan = [
+            'instanceCount'    => 3,
+            'reviewCandidates' => [
+                ['instanceID' => 1, 'historyStatus' => 'Reported in MQTT state'],
+                ['instanceID' => 2, 'historyStatus' => 'Reported in MQTT state'],
+                ['instanceID' => 2, 'source' => 'mqtt', 'historyStatus' => 'Received within 30 days'],
+                ['instanceID' => 2, 'listStatus' => 'unknown'],
+                ['instanceID' => 2, 'missingPayload' => true],
+            ],
+            'errors' => [['instanceID' => 3, 'error' => 'No data']],
+        ];
+        (new ReflectionMethod($bridge, 'WriteAttributeArray'))->invoke($bridge, 'StaleVariableScan', $scan);
+        foreach ([false, true, false] as $step => $show) {
+            if ($step > 0) {
+                $bridge->RequestAction('ShowReportedReviews', $show);
+            }
+            $form = json_decode($bridge->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
+            $this->assertSame($show, $this->findFormField($form, 'ShowReportedReviews')['value']);
+            $rows = array_column($this->findFormField($form, 'StaleVariableInstanceSummary')['values'], null, 'instance_id');
+            $this->assertSame($show, isset($rows[1]));
+            $this->assertSame($show ? 4 : 3, $rows[2]['review_count']);
+            $this->assertSame(1, $rows[3]['hint_count']);
+            $this->assertStringContainsString($show ? '5 of 5' : '3 of 5', $this->findFormField($form, 'StaleVariableStatus')['caption']);
+        }
+    }
+
     public function testMaintenanceProtectsPayloadOnlyVariablesUntilReportsResume(): void
     {
         $gateway = IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID);
