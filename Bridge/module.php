@@ -118,6 +118,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
     private const ATTRIBUTE_TOUCHLINK_DEVICES = 'TouchlinkDevices';
     private const ATTRIBUTE_NETWORK_DEVICES = 'NetworkDevices';
     private const ATTRIBUTE_NETWORK_SOURCE = 'NetworkDeviceSource';
+    private const ATTRIBUTE_COMMIT_SOURCE = 'CommitSource';
     private const ATTRIBUTE_NETWORK_GROUPS = 'NetworkGroups';
     private const ATTRIBUTE_CONFIG_BLOCKLIST = 'ConfigBlocklist';
     private const ATTRIBUTE_CONFIG_PASSLIST = 'ConfigPasslist';
@@ -199,6 +200,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $this->RegisterAttributeArray(self::ATTRIBUTE_TOUCHLINK_DEVICES, []);
         $this->RegisterAttributeArray(self::ATTRIBUTE_NETWORK_DEVICES, []);
         $this->RegisterAttributeArray(self::ATTRIBUTE_NETWORK_SOURCE, []);
+        $this->RegisterAttributeArray(self::ATTRIBUTE_COMMIT_SOURCE, []);
         $this->RegisterAttributeArray(self::ATTRIBUTE_NETWORK_GROUPS, []);
         $this->RegisterAttributeArray(self::ATTRIBUTE_CONFIG_BLOCKLIST, []);
         $this->RegisterAttributeArray(self::ATTRIBUTE_CONFIG_PASSLIST, []);
@@ -295,6 +297,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $this->RegisterVariableInteger('restart_request', $this->Translate('Perform a restart'), $restartPresentation);
         $this->EnableAction('restart_request');
         $this->RegisterVariableString('version', $this->Translate('Version'));
+        $this->RegisterVariableString('commit', $this->Translate('Zigbee2MQTT Commit'));
         $this->RegisterVariableString('zigbee_herdsman_converters', $this->Translate('Zigbee Herdsman Converters Version'));
         $this->RegisterVariableString('zigbee_herdsman', $this->Translate('Zigbee Herdsman Version'));
         $this->RegisterVariableInteger('network_channel', $this->Translate('Network Channel'));
@@ -798,6 +801,9 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         $this->SendLimitedDebug('MQTT Payload', $payloadJson, 0);
         $Payload = json_decode($payloadJson, true);
         if ($Topics === [] && ($Topic === 'info' || $Topic === 'state') && $payloadJson === '') {
+            if ($ReceiveTopic === $BaseTopic . '/bridge/info') {
+                $this->SetValue('commit', '');
+            }
             $this->UpdateCommandSession($Topic);
             return '';
         }
@@ -934,6 +940,7 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
                 if (isset($Payload['version'])) {
                     $this->SetValue('version', $Payload['version']);
                 }
+                $this->UpdateReportedCommit($Payload['commit'] ?? null, $BaseTopic);
                 if (isset($Payload['zigbee_herdsman_converters']['version'])) {
                     $this->SetValue('zigbee_herdsman_converters', $Payload['zigbee_herdsman_converters']['version']);
                 }

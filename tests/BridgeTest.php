@@ -629,6 +629,67 @@ class BridgeTest extends TestCase
         $this->assertStringNotContainsString(str_repeat('x', 250), $message);
     }
 
+    public function testBridgeInfoCommitIsReadOnlyAndFollowsTheConfiguredNetwork(): void
+    {
+        $id = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
+        IPS_SetProperty($id, 'MQTTBaseTopic', 'home');
+        IPS_ApplyChanges($id);
+        $bridge = IPS\InstanceManager::getInstanceInterface($id);
+        $commit = IPS_GetObjectIDByIdent('commit', $id);
+        $this->assertIsInt($commit);
+        $this->assertSame(VARIABLETYPE_STRING, IPS_GetVariable($commit)['VariableType']);
+        $this->assertFalse(HasAction($commit));
+        $this->assertSame('', GetValue($commit));
+
+        $bridge->ReceiveData(json_encode([
+            'Topic'   => 'home/bridge/info',
+            'Retain'  => true,
+            'Payload' => bin2hex(json_encode(['version' => '2.14.4-dev', 'commit' => "a1b2c3d4\n"]))
+        ]));
+        IPS_ApplyChanges($id);
+        $this->assertSame($commit, IPS_GetObjectIDByIdent('commit', $id));
+        $this->assertSame('a1b2c3d4', GetValue($commit));
+        $this->assertSame('2.14.4-dev', GetValue(IPS_GetObjectIDByIdent('version', $id)));
+        foreach (['other/bridge/info', 'home/bridge/info/extra', 'home/bridge/state'] as $topic) {
+            $bridge->ReceiveData(json_encode(['Topic' => $topic, 'Payload' => '{"commit":"12345678"}']));
+            $this->assertSame('a1b2c3d4', GetValue($commit));
+        }
+
+        $bridge->ReceiveData(json_encode(['Topic' => 'home/bridge/info', 'Payload' => '{"version":"2.14.4-dev","commit":"deadbeef"}']));
+        $bridge->ReceiveData(json_encode(['Topic' => 'home/bridge/state', 'Payload' => '{"state":"offline"}']));
+        $this->assertSame('deadbeef', GetValue($commit));
+        IPS_SetProperty($id, 'MQTTBaseTopic', 'other');
+        IPS_ApplyChanges($id);
+        $this->assertSame('', GetValue($commit));
+        $bridge->ReceiveData(json_encode(['Topic' => 'other/bridge/info', 'Payload' => '{"commit":"12345678"}']));
+        $this->assertSame('12345678', GetValue($commit));
+        IPS_ConnectInstance($id, IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID));
+        $bridge->MessageSink(time(), $id, FM_CONNECT, []);
+        $this->assertSame('', GetValue($commit));
+    }
+
+    public function testBridgeInfoCommitCannotSurviveMissingOrInvalidHash(): void
+    {
+        $id = IPS_CreateInstance(self::BRIDGE_MODULE_ID);
+        IPS_SetProperty($id, 'MQTTBaseTopic', 'home');
+        IPS_ApplyChanges($id);
+        $bridge = IPS\InstanceManager::getInstanceInterface($id);
+        $commit = IPS_GetObjectIDByIdent('commit', $id);
+        $this->assertIsInt($commit);
+        $send = static function (string $payload) use ($bridge): void
+        {
+            $bridge->ReceiveData(json_encode(['Topic' => 'home/bridge/info', 'Payload' => $payload]));
+        };
+        $hash = str_repeat('12abcdef', 5);
+        foreach (['{"version":"2.14.4-dev"}', '{"commit":null}', '{"commit":"unknown"}', '{"commit":12345678}',
+            '{"commit":["12345678"]}', '{"commit":"abcdef"}', '{"commit":"deadbeef/extra"}', ''] as $payload) {
+            $send(json_encode(['version' => '2.14.4-dev', 'commit' => $hash]));
+            $this->assertSame($hash, GetValue($commit));
+            $send($payload);
+            $this->assertSame('', GetValue($commit));
+        }
+    }
+
     public function testRepeatedBridgeInfoOnlyUpdatesChangedVersionCaption(): void
     {
         $bridge = $this->createBridgeTestDouble(true);
@@ -3711,7 +3772,7 @@ class BridgeTest extends TestCase
                     $this->testValues[$Ident] = $Value;
                     return true;
                 }
-                if (\in_array($Ident, ['permit_join', 'permit_join_end', 'permit_join_remaining', 'permit_join_target', 'extension_is_current', 'extension_loaded', 'extension_version', 'zigbee_herdsman', 'version', 'state'], true)) {
+                if (\in_array($Ident, ['permit_join', 'permit_join_end', 'permit_join_remaining', 'permit_join_target', 'extension_is_current', 'extension_loaded', 'extension_version', 'zigbee_herdsman', 'version', 'commit', 'state'], true)) {
                     $this->testValues[$Ident] = $Value;
                     return true;
                 }

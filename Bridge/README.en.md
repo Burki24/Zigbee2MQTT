@@ -286,11 +286,14 @@ To receive push notifications, select your visualization under **Tile visualizat
 | `restart_required` | Boolean | Zigbee2MQTT reports a required restart. |
 | `restart_request` | Integer, native enumeration | Restart command. |
 | `version` | String | Last reported Zigbee2MQTT version. |
+| `commit` | String | Last reported Zigbee2MQTT Git commit ID, read-only. |
 | `zigbee_herdsman_converters` | String | Converter version. |
 | `zigbee_herdsman` | String | Herdsman version. |
 | `network_channel` | Integer | Zigbee channel. |
 
 Unless noted, no fixed native presentation is assigned to these Bridge variables. In classic WebFront, newly created native presentations may require a browser reload; Tile visualization is unaffected. Device-specific variables belong to the [Device](../Device/README.en.md) and [Group](../Group/README.en.md) modules.
+
+Use `commit` to distinguish development builds with the same version number. The Bridge reads the short or full ID from `bridge/info`, including retained messages, without sending a request. The last value remains visible while offline. After a change of MQTT gateway or base topic, the field stays empty until a valid report arrives. It is also empty when Zigbee2MQTT supplies no valid commit, for example `unknown`.
 
 ## PHP function reference
 

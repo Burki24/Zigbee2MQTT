@@ -409,8 +409,11 @@ Wähle für den direkten Push-Versand unter **Kachel-Visualisierung für Push-Be
 | Status                             | bool    | keine feste Darstellungsvorgabe | Online Status von Zigbee2MQTT                |
 | Verbleibende Anlernzeit            | integer | keine feste Darstellungsvorgabe | Restzeit des geöffneten Netzwerkbeitritts    |
 | Version                            | string  | keine feste Darstellungsvorgabe | Version von Zigbee2MQTT                      |
+| Zigbee2MQTT-Commit (`commit`)       | string  | keine feste Darstellungsvorgabe | Zuletzt gemeldete Git-Commit-ID, nur lesbar |
 | Zigbee Herdsman Converters Version | string  | keine feste Darstellungsvorgabe | Version des Zigbee Herdsman Converters       |
 | Zigbee Herdsman Version            | string  | keine feste Darstellungsvorgabe | Version vom Zigbee Herdsman-Modul            |
+
+Die Variable `commit` unterscheidet Entwicklungsstände mit derselben Versionsnummer. Die Bridge übernimmt die kurze oder vollständige ID aus `bridge/info`, auch aus einer gespeicherten MQTT-Meldung (Retain). Sie fragt dafür keine Daten ab. Bei einer Offline-Meldung bleibt der letzte Stand sichtbar. Nach einem Wechsel des MQTT-Gateways oder Basistopics bleibt das Feld bis zur nächsten gültigen Meldung leer. Es ist auch leer, wenn Zigbee2MQTT keinen gültigen Commit meldet, etwa bei `unknown`.
 
 ## 7. PHP-Funktionsreferenz
 

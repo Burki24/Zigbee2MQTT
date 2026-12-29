@@ -44,6 +44,7 @@
             "Restart Required": "Neustart erforderlich",
             "Perform a restart": "Neustart durchführen",
             "Network Channel": "Netzwerkkanal",
+            "Zigbee2MQTT Commit": "Zigbee2MQTT-Commit",
             "Extension Version": "Erweiterung Version",
             "Extension is up to date": "Erweiterung ist aktuell",
             "Wrong last_seen setting in Zigbee2MQTT. Please set last_seen to epoch.": "Falsche Einstellung für last_seen in Zigbee2MQTT. Bitte last_seen auf epoch einstellen.",

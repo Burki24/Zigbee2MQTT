@@ -89,6 +89,8 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## Neu
 
+- Die [Bridge](Bridge/README.md) zeigt den zuletzt gemeldeten Zigbee2MQTT-Commit in der schreibgeschützten Variablen `commit`. Damit lassen sich Entwicklungsstände mit gleicher Versionsnummer unterscheiden.
+
 - **Zeitlich begrenzte Zugänge.** Das [Geräteformular](Device/README.md) bietet bei passender Definition gemeinsame Eingaben für PINs und Karten. Zum Löschen ist eine Bestätigung erforderlich.
 
 - **Discovery und Konfigurator.** Die Discovery erkennt vorhandene Konfiguratoren auch bei äußeren Schrägstrichen im Basistopic. Bei mehreren Treffern entfällt das Angebot zur Neuanlage oder zum Umzug für dieses Ziel. Der Konfigurator zeigt die zugehörige Bridge mit Name und ID. Die Bridge warnt schon vor dem Speichern eines doppelt verwendeten Basistopics am selben Gateway.

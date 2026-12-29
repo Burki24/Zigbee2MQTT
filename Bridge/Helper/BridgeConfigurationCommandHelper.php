@@ -389,6 +389,20 @@ trait BridgeConfigurationCommandHelper
         return IPS_InstanceExists($this->InstanceID) ? (int) IPS_GetInstance($this->InstanceID)['ConnectionID'] : 0;
     }
 
+    /** A development version can stay the same across different commits. */
+    private function UpdateReportedCommit(mixed $value, string $baseTopic): void
+    {
+        $commit = \is_string($value) ? trim($value) : '';
+        if (!preg_match('/^[0-9a-f]{7,40}$/iD', $commit)) {
+            $commit = '';
+        }
+        $source = [$this->GetBridgeMqttGatewayID(), $baseTopic];
+        if ($this->ReadAttributeArray(self::ATTRIBUTE_COMMIT_SOURCE) !== $source) {
+            $this->WriteAttributeArray(self::ATTRIBUTE_COMMIT_SOURCE, $source);
+        }
+        $this->SetValue('commit', $commit);
+    }
+
     /** Observes the current MQTT parent's connection status and follows parent changes. */
     private function SynchronizeBridgeConnectionMessages(): void
     {
@@ -396,6 +410,11 @@ trait BridgeConfigurationCommandHelper
         $this->RegisterMessage($this->InstanceID, FM_DISCONNECT);
         $previous = $this->ReadAttributeInteger('ConnectionStatusParentID');
         $current = $this->GetBridgeMqttGatewayID();
+        $commitSource = $this->ReadAttributeArray(self::ATTRIBUTE_COMMIT_SOURCE);
+        if ($commitSource !== [] && $commitSource !== [$current, $this->MQTTBaseTopic()]) {
+            $this->SetValue('commit', '');
+            $this->WriteAttributeArray(self::ATTRIBUTE_COMMIT_SOURCE, []);
+        }
         $reported = $this->ReadAttributeArray(self::ATTRIBUTE_REPORTED_MQTT_PROTOCOL);
         if ($reported !== [] && (($reported['gateway'] ?? null) !== $current
             || ($reported['baseTopic'] ?? null) !== $this->MQTTBaseTopic())) {

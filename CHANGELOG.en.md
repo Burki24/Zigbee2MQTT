@@ -88,6 +88,8 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## New
 
+- The [Bridge](Bridge/README.en.md) exposes the last reported Zigbee2MQTT commit in the read-only `commit` variable so you can distinguish development builds with the same version number.
+
 - **Temporary access.** The [device form](Device/README.en.md) accepts complete PIN and card entries when supported. Deletion requires confirmation.
 
 - **Discovery and configurator.** Discovery recognizes existing configurators even with leading or trailing slashes in the base topic. If several match, creation and migration are unavailable for that target. The configurator shows the matching Bridge name and ID. The Bridge warns before saving a base topic already used on the same gateway.
