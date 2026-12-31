@@ -16,6 +16,13 @@ trait DeviceCompatibilityState
         return $this->ReadAttributeString(self::COMPATIBILITY_ATTRIBUTE) !== '';
     }
 
+    /** Vor der Empfangswarteschlange nur lokale Merkmale lesen, keine Zuordnung über die Bridge abfragen. */
+    protected function HasAccessCodeContext(): bool
+    {
+        $record = $this->ReadCompatibilityRecord();
+        return $record === null || !empty($record['fields']['state']['lock']) || !empty($record['fields']['action_transaction']['panel']);
+    }
+
     /** Bei unvollständiger Migration keine neue Berechtigung aus der Variablenliste ableiten. */
     protected function DevicePolicy(): array
     {
@@ -101,10 +108,10 @@ trait DeviceCompatibilityState
         }
         $fields = $policy['fields'];
         $lock = !empty($fields['state']['lock']);
-        if ($lock) {
-            unset($payload['code'], $payload['pin'], $payload['pin_code'], $payload['rfid_code'], $payload['pincode'], $payload['action_code']);
+        // Unter dem Kompatibilitäts-Lock gilt die aktuelle Definition, auch nach einem parallelen Abruf.
+        if ($lock || !empty($fields['action_transaction']['panel'])) {
+            PayloadPrivacy::Filter($payload, true);
         }
-        unset($payload['ephemeral_pin_code'], $payload['card_code'], $payload['unlock_door_with_timeout']);
         if ($retained) {
             unset($payload['action']);
         }
@@ -135,7 +142,6 @@ trait DeviceCompatibilityState
             }
         }
         if (!empty($fields['action_transaction']['panel'])) {
-            unset($payload['action_code']);
             $transaction = $payload['action_transaction'] ?? null;
             if (!isset($payload['action']) || !\is_int($transaction) || $transaction < 0 || $transaction > 255) {
                 unset($payload['action_transaction']);

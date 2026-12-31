@@ -7,6 +7,8 @@ require_once dirname(__DIR__) . '/libs/MQTTAssignment.php';
 require_once dirname(__DIR__) . '/libs/BufferHelper.php';
 require_once dirname(__DIR__) . '/libs/ModuleUpdateGuard.php';
 require_once dirname(__DIR__) . '/libs/phpMQTT.php';
+require_once dirname(__DIR__) . '/libs/helper/DebugHelper.php';
+require_once dirname(__DIR__) . '/libs/PayloadPrivacy.php';
 
 /**
  * Erkennt Zigbee2MQTT-Systeme anhand gespeicherter MQTT-Topics oder einer direkten Brokerabfrage.
@@ -19,6 +21,7 @@ require_once dirname(__DIR__) . '/libs/phpMQTT.php';
  */
 class Zigbee2MQTTDiscovery extends IPSModuleStrict
 {
+    use Burki24\SymconModuleHelper\DebugHelper;
     use Zigbee2MQTT\Constants;
     use Zigbee2MQTT\MQTTAssignment;
     use Zigbee2MQTT\BufferHelper;
@@ -326,13 +329,13 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
                 if (!\is_array($result)) {
                     continue;
                 }
-                $this->SendDebug('Receive ' . $result[0], $result[1], 0);
+                $this->SendRedactedDebug('Receive ' . $result[0], $result[1]);
                 if ($result[1] === 'online' || (json_decode($result[1], true)['state'] ?? '') === 'online') {
                     $topics[] = strstr($result[0], '/', true);
                 }
             }
         } catch (\RuntimeException $error) {
-            $this->SendDebug('Discovery', $error->getMessage(), 0);
+            $this->SendSafeDebugException('Discovery', $error, 8192, Zigbee2MQTT\PayloadPrivacy::DEBUG_KEYS);
             $this->lastBridgeSearchConnectionFailed = $topics === [];
         } finally {
             $mqtt->close();
@@ -666,7 +669,7 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
                 if (self::IsUnavailableDiscoveryInterfaceError($e->getMessage())) {
                     throw $e;
                 }
-                $this->SendDebug('RefreshDiscoveryCache', $e->getMessage(), 0);
+                $this->SendSafeDebugException('RefreshDiscoveryCache', $e, 8192, Zigbee2MQTT\PayloadPrivacy::DEBUG_KEYS);
             } finally {
                 $this->DiscoveryRefreshRunning = false;
             }
@@ -1118,8 +1121,7 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
      */
     private function SendRedactedDebug(string $message, mixed $data): void
     {
-        $encodedData = json_encode($this->RedactSensitiveDebugData($data));
-        $this->SendDebug($message, $encodedData === false ? '[unencodable debug data]' : $encodedData, 0);
+        $this->SendSafeDebug($message, $this->RedactSensitiveDebugData($data), 8192, Zigbee2MQTT\PayloadPrivacy::DEBUG_KEYS);
     }
 
     /**
@@ -1136,7 +1138,7 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
 
         $redacted = [];
         foreach ($data as $key => $value) {
-            if (\is_string($key) && $this->IsSensitiveDebugKey($key)) {
+            if (\is_string($key) && $this->IsSensitiveBrokerKey($key)) {
                 $redacted[$key] = $value === '' || $value === null ? $value : '[redacted]';
                 continue;
             }
@@ -1151,19 +1153,15 @@ class Zigbee2MQTTDiscovery extends IPSModuleStrict
     }
 
     /**
-     * Erkennt Zugangsdaten unabhaengig von Grossschreibung und Trennzeichen im Schluessel.
+     * Ergänzt die Standardmaskierung um brokerspezifische Endungen.
      */
-    private function IsSensitiveDebugKey(string $key): bool
+    private function IsSensitiveBrokerKey(string $key): bool
     {
         $normalizedKey = strtolower((string) preg_replace('/[^a-z0-9]/i', '', $key));
         foreach (
             [
                 'username',
-                'password',
                 'passphrase',
-                'token',
-                'secret',
-                'apikey',
                 'installcode',
                 'privatekey',
                 'pincode'

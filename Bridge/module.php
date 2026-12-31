@@ -772,7 +772,6 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
         if ($BaseTopic === '') {
             return '';
         }
-        $this->SendLimitedDebug('ReceiveData', $JSONString, 0);
         $Buffer = json_decode($JSONString, true);
         if (!\is_array($Buffer)
             || !isset($Buffer['Topic'], $Buffer['Payload'])
@@ -798,8 +797,8 @@ class Zigbee2MQTTBridge extends IPSModuleStrict
             return '';
         }
         $payloadJson = self::DecodePayload($Buffer['Payload']);
-        $this->SendLimitedDebug('MQTT Payload', $payloadJson, 0);
         $Payload = json_decode($payloadJson, true);
+        $this->SendLimitedDebug('MQTT Payload', $Payload ?? '[empty or invalid JSON]', 0);
         if ($Topics === [] && ($Topic === 'info' || $Topic === 'state') && $payloadJson === '') {
             if ($ReceiveTopic === $BaseTopic . '/bridge/info') {
                 $this->SetValue('commit', '');

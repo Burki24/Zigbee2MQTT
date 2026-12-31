@@ -12,6 +12,8 @@ require_once __DIR__ . '/MQTTNameHelper.php';
 require_once __DIR__ . '/DeviceInterview.php';
 require_once __DIR__ . '/MQTTRoutingHelper.php';
 require_once __DIR__ . '/DeviceCompatibility.php';
+require_once __DIR__ . '/helper/DebugHelper.php';
+require_once __DIR__ . '/PayloadPrivacy.php';
 
 /**
  * Sendet MQTT-Nachrichten und verwaltet die zugehörigen Request-/Response-Transaktionen.
@@ -21,6 +23,7 @@ require_once __DIR__ . '/DeviceCompatibility.php';
  */
 trait SendData
 {
+    use \Burki24\SymconModuleHelper\DebugHelper;
     use Constants;
     use MQTTAssignment;
     use MQTTNameHelper;
@@ -204,18 +207,11 @@ trait SendData
      */
     protected function SendLimitedDebug(string $Message, mixed $Data, int $Format, int $Limit = 8192): bool
     {
-        if (!\is_string($Data)) {
-            $Data = json_encode($Data);
+        // Bestehende Aufrufer dürfen auch Limits unterhalb des Helper-Minimums angeben.
+        $Data = $this->FormatSafeDebugData($Data, $Limit >= 64 ? $Limit : PHP_INT_MAX, PayloadPrivacy::DEBUG_KEYS);
+        if ($Limit < 64 && \strlen($Data) > $Limit) {
+            $Data = substr($Data, 0, $Limit) . \sprintf("\n... truncated, original length %d bytes", \strlen($Data));
         }
-        if (!\is_string($Data)) {
-            $Data = '';
-        }
-
-        $Length = \strlen($Data);
-        if ($Length > $Limit) {
-            $Data = substr($Data, 0, $Limit) . \sprintf("\n... truncated, original length %d bytes", $Length);
-        }
-
         $this->SendDebug($Message, $Data, $Format);
         return true;
     }
@@ -429,7 +425,7 @@ trait SendData
             || isset($Payload['options']['integration_code']) || isset($Payload['integration_code']);
         $DebugMethod = $Sensitive ? 'SendSensitiveData' : 'SendData';
         $this->SendDebug($DebugMethod . ':Topic', $Topic, 0);
-        $this->SendLimitedDebug($DebugMethod . ':Payload', $Sensitive ? '[redacted]' : json_encode($Payload), 0);
+        $this->SendLimitedDebug($DebugMethod . ':Payload', $Sensitive ? '[redacted]' : $Payload, 0);
         $this->SendDebug($DebugMethod . ':Timeout', (string) $Timeout, 0);
         $configuredTopic = $this->BuildConfiguredMQTTTopic(self::MQTT_BASE_TOPIC, $Topic);
         if ($configuredTopic !== null) {
@@ -458,7 +454,7 @@ trait SendData
             $silent = false;
             $Result = $this->WaitForTransactionEnd($TransactionId, $Timeout, $Deadline, $tracked ? $publication : null, $brokerReason, $silent);
             $Sensitive = $Sensitive || isset($Result['options']['integration_code']) || isset($Result['data']['options']['integration_code']);
-            $this->SendLimitedDebug($DebugMethod . ' :Result', $Sensitive ? '[redacted]' : json_encode($Result), 0);
+            $this->SendLimitedDebug($DebugMethod . ' :Result', $Sensitive ? '[redacted]' : $Result, 0);
             if ($Result === false) {
                 $this->ReportMqttRequestFailure($tracked ? $configuredTopic : $Topic, $tracked, $brokerReason);
                 if ($DeviceResponseTopic !== null) {

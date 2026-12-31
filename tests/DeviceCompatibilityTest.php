@@ -1743,6 +1743,75 @@ final class DeviceCompatibilityTest extends TestCase
         $this->assertTrue(HasAction($id));
     }
 
+    public function testCredentialsAreExcludedFromReportsHistoryAndExports(): void
+    {
+        $fields = [['type' => 'text', 'property' => 'arm_action', 'name' => 'arm_action', 'access' => 1]];
+        $this->install('Neutral', $fields);
+        foreach ([false, true] as $bulk) {
+            $this->refresh($fields, $bulk);
+            foreach ([false, true] as $retained) {
+                $this->device->debugLog = [];
+                $secret = 'synthetic-access-value';
+                $this->receive([
+                    'arm_action'       => 'armed', 'arm_code' => $secret, 'pin_code' => $secret, 'rfid_code' => $secret,
+                    'samples'          => [['card_code' => $secret, 'error_code' => 17], ['armCode' => $secret]],
+                    'nested__arm_code' => $secret, 'error_code' => 5
+                ], $retained);
+                $data = $this->device->GetVariableMaintenanceInputs();
+                $this->assertSame('armed', GetValue($this->variable('arm_action')));
+                $this->assertSame(5, $data['LatestPayload']['error_code']);
+                $this->assertSame([['error_code' => 17], []], $data['LatestPayload']['samples']);
+                $this->assertArrayNotHasKey('arm_code', $data['VariableHistory']['fields']);
+                $this->assertStringNotContainsString($secret, json_encode($data, JSON_THROW_ON_ERROR));
+                $this->assertStringNotContainsString($secret, implode(' ', $this->device->debugLog));
+                $export = base64_decode(explode(',', $this->device->UIExportDebugData(), 2)[1], true);
+                $this->assertStringContainsString('arm_action', $export);
+                $this->assertStringNotContainsString($secret, $export);
+            }
+        }
+        $this->assertSilent();
+    }
+
+    public function testLegacyPayloadCleanupPreservesUnrelatedValuesAndVariableIds(): void
+    {
+        $this->install('Neutral', [self::measurement('battery', '%', 1)]);
+        $id = $this->variable('battery');
+        $this->device->lastPayload = ['arm_code' => 'old-access-value', 'battery' => 75];
+        $this->device->latestPayload = ['nested' => ['pin_code' => 'old-access-value', 'error_code' => 7]];
+        $this->assertStringNotContainsString('old-access-value', json_encode($this->device->GetVariableMaintenanceData()));
+        for ($i = 0; $i < 2; ++$i) {
+            IPS_ApplyChanges($this->id);
+            $this->assertSame(['battery' => 75], $this->device->lastPayload);
+            $this->assertSame(['nested' => ['error_code' => 7]], $this->device->latestPayload);
+            $this->assertSame($id, $this->variable('battery'));
+        }
+    }
+
+    public function testPlainJsonAndEscapedKeysAreFilteredWithoutDeviceDefinition(): void
+    {
+        $this->device->debugLog = [];
+        $this->device->ReceiveData(json_encode([
+            'Topic'   => 'lab/Desk',
+            'Payload' => '{"arm_\u0063ode":"synthetic-secret","error_code":13,"rows":[{"pinCode":1234,"n":0}]}'
+        ], JSON_THROW_ON_ERROR));
+        $this->assertSame(['error_code' => 13, 'rows' => [['n' => 0]]], $this->device->latestPayload);
+        $this->assertStringNotContainsString('synthetic-secret', implode(' ', $this->device->debugLog));
+    }
+
+    public function testAmbiguousCodesRequireSecurityContext(): void
+    {
+        $this->install('Neutral', [self::measurement('battery', '%', 1)]);
+        $ordinary = ['code' => 'IR', 'action_code' => 'scene', 'pin' => 7];
+        $this->receive($ordinary);
+        $this->assertSame($ordinary, $this->device->latestPayload);
+        $this->receive(['action_transaction' => 0, 'action_code' => 'private', 'code' => 'private', 'pin' => 'private']);
+        $this->assertSame(['action_transaction' => 0], $this->device->latestPayload);
+        foreach ([['state' => 'LOCK'], ['action' => 'disarm']] as $context) {
+            $this->receive($context + ['code' => 'private', 'action_code' => 'private', 'pin' => 123]);
+            $this->assertSame($context, $this->device->latestPayload);
+        }
+    }
+
     private static function binary(string $property, mixed $on = true, mixed $off = false, int $access = 1): array
     {
         return ['type' => 'binary', 'name' => $property, 'property' => $property, 'access' => $access, 'value_on' => $on, 'value_off' => $off];

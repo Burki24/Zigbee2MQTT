@@ -133,6 +133,8 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## Fixes
 
+- The shared DebugHelper masks sensitive fields in structured MQTT diagnostics. The bridge and configurator no longer log incoming MQTT frames as hex data.
+- Devices and groups remove recognized credentials such as `arm_code` before queuing state reports. Variable maintenance and support exports also filter older state buffers.
 - **Device refresh and commands.** Commands without parameters no longer block variable creation. Temporary credentials, timed unlocks and keypad commands are validated as complete requests. Review custom actions on individual fields.
 - **Brightness.** Standalone numeric settings use the device scale. Review custom sliders and automations after refreshing individual device information. Light controls keep their percentage scale.
 

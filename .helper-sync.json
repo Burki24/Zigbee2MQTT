@@ -1,0 +1,11 @@
+{
+    "schema": 1,
+    "source_repository": "Burki24/Symcon_ModuleHelper",
+    "base_branch": "Symcon-9.1_MQTT5",
+    "readme_language": "de",
+    "helpers": {
+        "DebugHelper": {
+            "target": "libs/helper/DebugHelper.php"
+        }
+    }
+}

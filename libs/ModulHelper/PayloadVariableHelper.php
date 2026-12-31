@@ -401,8 +401,7 @@ trait PayloadVariableHelper
             return;
         }
 
-        $this->SendDebug(__FUNCTION__, 'Array-Wert für: ' . $ident, 0);
-        $this->SendDebug(__FUNCTION__, 'Inhalt: ' . json_encode($value), 0);
+        $this->SendLimitedDebug(__FUNCTION__, [$ident => $value], 0);
     }
 
 }

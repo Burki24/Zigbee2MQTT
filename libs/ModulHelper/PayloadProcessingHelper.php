@@ -72,6 +72,28 @@ trait PayloadProcessingHelper
         }
     }
 
+    protected function HasAccessCodeContext(): bool
+    {
+        return false;
+    }
+
+    /** Vor der Warteschlange filtern. Unveränderte Meldungen behalten das originale JSON. */
+    private function ProtectReportFrame(array $frame): ?array
+    {
+        $raw = self::DecodePayload($frame['Payload']);
+        if (!PayloadPrivacy::NeedsInspection($raw)) {
+            return $frame;
+        }
+        $data = json_decode($raw);
+        if (!\is_array($data) && !$data instanceof \stdClass) {
+            return null;
+        }
+        if (PayloadPrivacy::Filter($data, $this->HasAccessCodeContext())) {
+            $frame['Payload'] = json_encode($data, JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION);
+        }
+        return $frame;
+    }
+
     /** Nur überlappende Meldungen puffern. Auch getrennte PHP-Ausführungen teilen den Instanzpuffer. */
     private function RunOrderedMQTTReport(array $frame, int|float $received): void
     {
@@ -87,6 +109,10 @@ trait PayloadProcessingHelper
                     if (!$owner) {
                         $owner = IPS_SemaphoreEnter($worker, 0);
                         if (!$owner) {
+                            $frame = $this->ProtectReportFrame($frame);
+                            if ($frame === null) {
+                                return;
+                            }
                             $pending = $this->Multi_PendingMQTTReports ?: [];
                             $pending[] = [$this->ReportScope(), $frame, $received];
                             $this->Multi_PendingMQTTReports = $pending;
@@ -113,7 +139,11 @@ trait PayloadProcessingHelper
                 foreach ($batch as [$scope, $message, $arrival]) {
                     try {
                         if ($scope === null || (!$this->BUFFER_MQTT_SUSPENDED && $scope === $this->ReportScope())) {
-                            $this->DispatchMQTTMessage($message, $arrival);
+                            // Auch ältere Puffereinträge und inzwischen geänderte Gerätezuordnungen berücksichtigen.
+                            $message = $this->ProtectReportFrame($message);
+                            if ($message !== null) {
+                                $this->DispatchMQTTMessage($message, $arrival);
+                            }
                         }
                     } catch (\Throwable $error) {
                         // Folgemeldungen weiterhin zustellen und danach den ersten Fehler weitergeben.
@@ -133,7 +163,7 @@ trait PayloadProcessingHelper
     /**
      * Validiert eine von Symcon empfangene MQTT-Nachricht und dekodiert deren Payload.
      *
-     * @param string|null $rawPayload Unverändertes JSON für die typgenaue Prüfung der FP400-Zonenliste.
+     * @param string|null $rawPayload Bereinigtes JSON für die typgenaue Prüfung der FP400-Zonenliste.
      *
      * @return array{0:array<int,string>|false,1:array|null|false} Topic-Bestandteile und Payload
      *         oder zweimal `false`, wenn die Nachricht nicht verarbeitet werden darf.
@@ -468,15 +498,7 @@ trait PayloadProcessingHelper
         }
         foreach ($flattenedPayload as $key => $value) {
             if (!\is_string($key)) {
-                $this->SendDebug(
-                    'processPayload',
-                    \sprintf(
-                        'Ueberspringe Payload-Eintrag ohne Variablen-Ident: Key=%s, Value=%s',
-                        (string) $key,
-                        $this->formatPayloadDebugValue($value)
-                    ),
-                    0
-                );
+                $this->SendDebug('processPayload', 'Ueberspringe Payload-Eintrag ohne Variablen-Ident: ' . $key, 0);
                 continue;
             }
             if (!isset($positions[$key])) {
@@ -535,15 +557,7 @@ trait PayloadProcessingHelper
         $filteredPayload = [];
         foreach ($payload as $key => $value) {
             if (!\is_string($key)) {
-                $this->SendDebug(
-                    'processPayload',
-                    \sprintf(
-                        'Ueberspringe Payload-Eintrag ohne Variablen-Ident: Key=%s, Value=%s',
-                        (string) $key,
-                        $this->formatPayloadDebugValue($value)
-                    ),
-                    0
-                );
+                $this->SendDebug('processPayload', 'Ueberspringe Payload-Eintrag ohne Variablen-Ident: ' . $key, 0);
                 continue;
             }
 
@@ -587,7 +601,7 @@ trait PayloadProcessingHelper
             return;
         }
 
-        $this->SendDebug('processPayload', \sprintf('Verarbeite: Key=%s, Value=%s', $key, $this->formatPayloadDebugValue($value)), 0);
+        $this->SendLimitedDebug('processPayload', [$key => $value], 0);
         // processPayload protokolliert den gesamten Aufruf. Nur Fehler benötigen zusätzlich den Einzelpfad.
         $call = 'VariableValueProcessingHelper::processSpecialVariable';
         try {
@@ -665,20 +679,5 @@ trait PayloadProcessingHelper
             $this->synchronizeVariableAction($ident, $status);
         }
         $this->SetValue($ident, $valid);
-    }
-
-    /**
-     * Formatiert einen Payload-Wert für eine lesbare Debugausgabe.
-     */
-    private function formatPayloadDebugValue(mixed $value): string
-    {
-        if (\is_array($value)) {
-            return \count($value) > 32 ? 'Array (' . \count($value) . ')' : (string) json_encode($value);
-        }
-        if (\is_bool($value)) {
-            return $value ? 'TRUE' : 'FALSE';
-        }
-
-        return (string) $value;
     }
 }

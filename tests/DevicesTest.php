@@ -1770,7 +1770,7 @@ class DevicesTest extends DumpInclude
             return \count(\array_filter(
                 IPS\DebugServer::getDebugMessages($iid),
                 static fn (array $entry): bool => $entry['Message'] === 'SetValue'
-                    && $entry['Data'] === 'Setze Variable: occupancy auf Wert: false'
+                    && $entry['Data'] === '{"write":{"occupancy":false}}'
             ));
         };
         $writeCount = $countWrites();

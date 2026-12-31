@@ -95,7 +95,7 @@ trait VariableValueProcessingHelper
         }
 
         if (\is_array($value)) {
-            $this->SendDebug(__FUNCTION__, 'Verarbeite Variable: ' . $ident . ' mit Wert: ' . $this->formatPayloadDebugValue($value), 0);
+            $this->SendLimitedDebug(__FUNCTION__, [$ident => $value], 0);
             // Color-Arrays
             if (strtolower($ident) === 'color') {
                 $this->handleColorVariable($ident, $value);
@@ -106,12 +106,7 @@ trait VariableValueProcessingHelper
         }
         $var = ($prepared['VariableID'] ?? null) === $variableID ? $prepared : IPS_GetVariable($variableID);
         $varType = $var['VariableType'];
-        $input = json_encode($value);
-        $this->SendDebug(
-            __FUNCTION__,
-            'Variable ID: ' . $variableID . ', Ident: ' . $ident . ', Typ: ' . $varType . ', Ursprünglicher Wert: ' . $input,
-            0
-        );
+        $this->SendLimitedDebug(__FUNCTION__ . ':Input', ['id' => $variableID, 'type' => $varType, 'input' => [$ident => $value]], 0);
         $adjustedValue = $this->adjustValueByType($ident, $var, $value);
 
         // Legacy-Profilverarbeitung nur für nicht-boolesche Werte
@@ -122,7 +117,7 @@ trait VariableValueProcessingHelper
                 foreach ($profileAssociations as $association) {
                     if ($association['Name'] == $value) {
                         $adjustedValue = $association['Value'];
-                        $this->SendDebug(__FUNCTION__, 'Profilwert gefunden: ' . $value . ' -> ' . $adjustedValue, 0);
+                        $this->SendLimitedDebug(__FUNCTION__ . ':Profile', [$ident => $adjustedValue], 0);
                         $result = $this->SetModuleValue($ident, $variableID, $adjustedValue);
                         $this->UpdateCustomTileValuesIfRelevant($ident);
                         return $result;
@@ -131,8 +126,7 @@ trait VariableValueProcessingHelper
             }
         }
 
-        $output = $adjustedValue === $value ? $input : json_encode($adjustedValue);
-        $this->SendDebug(__FUNCTION__, 'Setze Variable: ' . $ident . ' auf Wert: ' . $output, 0);
+        $this->SendLimitedDebug(__FUNCTION__, ['write' => [$ident => $adjustedValue]], 0);
         $result = $this->SetModuleValue($ident, $variableID, $adjustedValue);
 
         // Auch eine erneute Meldung in derselben Sekunde ersetzt die vorgemerkte Eingabe.
@@ -236,7 +230,7 @@ trait VariableValueProcessingHelper
         }
 
         // Setze den Wert der Variable
-        $this->SendDebug(__FUNCTION__, \sprintf('Setze Variable: %s, Typ: %s, Wert: %s', $ident, $debugVarType, json_encode($value)), 0);
+        $this->SendLimitedDebug(__FUNCTION__, ['type' => $debugVarType, 'write' => [$ident => $value]], 0);
         $this->SetModuleValue($ident, $variableID, $value);
         $this->UpdateCustomTileValuesIfRelevant($ident);
     }
@@ -328,7 +322,7 @@ trait VariableValueProcessingHelper
             case VARIABLETYPE_STRING:
                 return (string) $value;
             default:
-                $this->SendDebug(__FUNCTION__, 'Unbekannter Variablentyp für ID ' . $varID . ', Wert: ' . json_encode($value), 0);
+                $this->SendLimitedDebug(__FUNCTION__ . ':Unknown type', ['id' => $varID, 'input' => [$ident => $value]], 0);
                 return $value;
         }
     }
@@ -359,7 +353,7 @@ trait VariableValueProcessingHelper
                 return $knownValue;
             }
 
-            $this->SendDebug('adjustValueByType', 'Unbekannter boolescher Stringwert für ' . $ident . ': ' . json_encode($value) . ' -> false', 0);
+            $this->SendLimitedDebug('adjustValueByType', ['unknownBoolean' => [$ident => $value], 'fallback' => false], 0);
             return false;
         }
 
@@ -546,8 +540,7 @@ trait VariableValueProcessingHelper
      */
     private function adjustSpecialValue(string $ident, mixed $value): mixed
     {
-        $debugValue = \is_array($value) ? json_encode($value) : $value;
-        $this->SendDebug(__FUNCTION__, 'Processing special variable: ' . $ident . ' with value: ' . $debugValue, 0);
+        $this->SendLimitedDebug(__FUNCTION__, [$ident => $value], 0);
         switch ($ident) {
             case 'last_seen':
                 // Umrechnung von Millisekunden auf Sekunden

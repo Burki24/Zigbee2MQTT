@@ -134,6 +134,8 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## Fixes
 
+- Der zentrale DebugHelper maskiert sensible Felder in strukturierten MQTT-Diagnosen. Bridge und Konfigurator geben eingehende MQTT-Rahmen nicht mehr als Hexdaten aus.
+- Geräte und Gruppen entfernen erkannte Zugangsdaten wie `arm_code` vor der Empfangswarteschlange. Variablenpflege und Support-Export filtern auch frühere Zustandspuffer.
 - **Geräteabruf und Befehle.** Parameterlose Schreibbefehle blockieren die Variablenanlage nicht mehr. Zeitlich begrenzte Zugänge, Entriegeln mit Zeitangabe und Tastenfeldbefehle werden zusammen geprüft. Prüfen Sie eigene Aktionen auf bisherige Teilvariablen.
 - **Helligkeit.** Eigenständige numerische Einstellungen verwenden die Geräteskala. Prüfen Sie nach einem Einzelabruf eigene Regler und Automationen. Lampen behalten die Prozentsteuerung.
 

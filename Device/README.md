@@ -545,7 +545,11 @@ Die Review-Liste blendet Variablen mit dem Prüfgrund **Im MQTT-Status enthalten
 
 Wenn nach einem Neustart noch keine MQTT-Statusmeldung vorliegt, bleiben mögliche Löschkandidaten geschützt. Sie erscheinen mit dem Hinweis **Fehlender MQTT-Status** unter den Review-Kandidaten. Warten Sie auf eine Statusmeldung der Instanz und starten Sie die Suche erneut. Eine einzelne Meldung kann nur einen Teil der Werte enthalten.
 
-**Unvollständige Meldungen und Empfangshistorie**
+#### Unvollständige Meldungen und Empfangshistorie
+
+Das Modul entfernt erkannte Zugangsdaten wie `arm_code`, `pin_code` und `rfid_code` aus eingehenden Zustandsmeldungen, bevor es sie puffert oder für die Variablenpflege verwendet. Das gilt auch für verschachtelte Werte und erneut zugestellte Meldungen (Retain). Bei `code`, `pin` und `action_code` entscheidet der Kontext, etwa ein Türschloss oder eine Alarmanlage. Ausgehende Befehle bleiben unverändert.
+
+Beim Anwenden der Konfiguration bereinigt das Modul auch die beiden bisherigen Zustandspuffer. Bereits gespeicherte Protokolle, Archivwerte und Meldungen auf dem Broker bleiben erhalten. Prüfen Sie den Support-Export vor der Weitergabe, da er weiterhin Geräte- und Instanzdaten enthält.
 
 Auch wenn nach einem Neustart bereits die Verbindungsqualität eingetroffen ist, können andere Eigenschaften erst viel später folgen. Die Wartung speichert dafür je Instanz und Eigenschaft den ersten und letzten bestätigten MQTT-Empfang, die Herkunft und den letzten Expose-Nachweis. Die Historie enthält keine Messwerte. Zeitstempel werden höchstens einmal in 24 Stunden je Eigenschaft und Nachweisart fortgeschrieben. Ein unveränderter Wert gilt ebenfalls als Empfang. Wiederholte Retain-Meldungen und lokale Schreibvorgänge setzen die Empfangszeit nicht neu.
 

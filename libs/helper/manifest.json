@@ -1,0 +1,12 @@
+{
+    "schema": 1,
+    "source_repository": "Burki24/Symcon_ModuleHelper",
+    "helpers": {
+        "DebugHelper": {
+            "version": "1.0.5",
+            "sha256": "a3db963c500a56d7daaa6cab71fe51f236d9859c93cb75cc9100e9f47dc93d04",
+            "path": "libs/helper/DebugHelper.php",
+            "source_sha": "659041af583c9786e4316c6c634116925f104268"
+        }
+    }
+}

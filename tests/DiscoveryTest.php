@@ -817,7 +817,7 @@ class DiscoveryTest extends DumpInclude
         $this->assertStringNotContainsString('form-debug-user', $debug);
         $this->assertStringNotContainsString('form-debug-password', $debug);
         $this->assertStringNotContainsString('nested-debug-secret', $debug);
-        $this->assertStringContainsString('[redacted]', $debug);
+        $this->assertStringContainsString('***', $debug);
     }
 
     private function createDiscoverySocket(): array

@@ -561,6 +561,15 @@ abstract class ModulBase extends \IPSModuleStrict
         //Never delete this line!
         parent::ApplyChanges();
 
+        // Auch vor dem Update empfangene Werte aus beiden Statuspuffern entfernen.
+        $access = $this->HasAccessCodeContext();
+        foreach (['lastPayload', 'latestPayload'] as $name) {
+            $payload = $this->{$name};
+            if (\is_array($payload) && PayloadPrivacy::Filter($payload, $access)) {
+                $this->{$name} = $payload;
+            }
+        }
+
         $BaseTopic = $this->MQTTBaseTopic();
         $this->RefreshBridgeAssignmentWarning();
         $MQTTTopic = $this->ReadPropertyString(self::MQTT_TOPIC);
@@ -927,9 +936,13 @@ abstract class ModulBase extends \IPSModuleStrict
         $DebugData += $this->GetVariableMaintenanceData();
         $DebugData['Childs'] = [];
         $DebugData['Profile'] = [];
+        $access = $this->HasAccessCodeContext();
         foreach (IPS_GetChildrenIDs($this->InstanceID) as $childID) {
             $obj = IPS_GetObject($childID);
             if ($obj['ObjectType'] !== OBJECTTYPE_VARIABLE) {
+                continue;
+            }
+            if (PayloadPrivacy::Sensitive($obj['ObjectIdent'], $access)) {
                 continue;
             }
             $var = IPS_GetVariable($childID);
@@ -1142,6 +1155,12 @@ abstract class ModulBase extends \IPSModuleStrict
             'LastPayload'     => $this->lastPayload,
             'LatestPayload'   => $this->latestPayload
         ];
+        $access = $this->HasAccessCodeContext();
+        foreach (['LastPayload', 'LatestPayload'] as $name) {
+            if (\is_array($data[$name])) {
+                PayloadPrivacy::Filter($data[$name], $access);
+            }
+        }
         if ($this instanceof \Zigbee2MQTTGroup && ($supported = $this->GroupLightCapabilities()) !== null) {
             $data['ProtectedGroupLight'] = GroupLightState::ProtectedIdents($supported);
         }

@@ -346,11 +346,11 @@ class PerformanceTest extends DumpInclude
         }
         $data = array_column(array_slice(IPS\DebugServer::getDebugMessages($id), $offset), 'Data');
         $counts = array_count_values($data);
-        $this->assertSame(2, $counts['Verarbeite: Key=occupancy, Value=ON']);
-        $this->assertSame(2, $counts['Variable ID: ' . $variableID . ', Ident: occupancy, Typ: 0, Ursprünglicher Wert: "ON"']);
-        $this->assertSame(2, $counts['Setze Variable: occupancy auf Wert: true']);
-        $this->assertSame(1, $counts['Unbekannter boolescher Stringwert für occupancy: "invalid" -> false']);
-        $this->assertSame(1, $counts['Setze Variable: occupancy auf Wert: false']);
+        $this->assertSame(2, $counts['{"occupancy":"ON"}']);
+        $this->assertSame(2, $counts['{"id":' . $variableID . ',"type":0,"input":{"occupancy":"ON"}}']);
+        $this->assertSame(2, $counts['{"write":{"occupancy":true}}']);
+        $this->assertSame(1, $counts['{"unknownBoolean":{"occupancy":"invalid"},"fallback":false}']);
+        $this->assertSame(1, $counts['{"write":{"occupancy":false}}']);
         $this->assertFalse(GetValue($variableID));
         $this->assertSame([], preg_grep('/^(Existierende Variable gefunden|Verarbeite Variable):/', $data));
     }
@@ -383,7 +383,7 @@ class PerformanceTest extends DumpInclude
         $device->abortWrite = false;
         $device->ReceiveData($this->frame(['occupancy' => false]));
         $this->assertFalse(GetValue($variableID));
-        $this->assertContains('Setze Variable: occupancy auf Wert: false', array_column(IPS\DebugServer::getDebugMessages($id), 'Data'));
+        $this->assertContains('{"write":{"occupancy":false}}', array_column(IPS\DebugServer::getDebugMessages($id), 'Data'));
     }
 
     public function testPresentationMetadataIsConsumedOnceEvenOnFailure(): void

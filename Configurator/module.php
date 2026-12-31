@@ -502,7 +502,6 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
         if ($BaseTopic === '') {
             return '';
         }
-        $this->SendLimitedDebug('ReceiveData', $JSONString, 0);
         $Buffer = json_decode($JSONString, true);
         if (!\is_array($Buffer)
             || !isset($Buffer['Topic'], $Buffer['Payload'])
@@ -518,8 +517,8 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
         }
         $this->SendDebug('MQTT Topic', $ReceiveTopic, 0);
         $payloadJson = self::DecodePayload($Buffer['Payload']);
-        $this->SendLimitedDebug('MQTT Payload', $payloadJson, 0);
         $Payload = json_decode($payloadJson, true);
+        $this->SendLimitedDebug('MQTT Payload', $Payload ?? '[empty or invalid JSON]', 0);
         if (\is_array($Payload)) {
             $this->MatchMQTTResponse(substr($ReceiveTopic, \strlen($BaseTopic)), $Payload);
         }

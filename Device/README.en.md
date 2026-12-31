@@ -327,7 +327,11 @@ By default, the review list hides variables marked **Reported in MQTT state** in
 
 If no MQTT status report is available after a restart, potential deletion candidates remain protected. They appear under review candidates with the label **Missing MQTT state**. Wait for a status report from the instance and scan again. A single report may contain only some of the values.
 
-**Partial reports and reception history**
+### Partial reports and reception history
+
+The module removes recognized credentials such as `arm_code`, `pin_code` and `rfid_code` from incoming state reports before queuing them or using them for variable maintenance. This includes nested values and retained reports. For `code`, `pin` and `action_code`, the module checks for a lock or alarm context. Outgoing commands remain unchanged.
+
+Applying the configuration also cleans both existing state buffers. Previous logs, archived values and messages on the broker remain unchanged. Review the support export before sharing it because it still contains device and instance details.
 
 After a restart, link quality may arrive long before other properties. For each property, the instance stores the first and last confirmed MQTT report times, the source and the last time an expose was observed. History contains no measurement values. Each timestamp advances at most once per 24 hours. An unchanged value still counts as a report. Retained replays and local writes do not advance the MQTT timestamp.
 

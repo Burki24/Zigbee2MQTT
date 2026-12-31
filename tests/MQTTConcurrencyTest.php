@@ -754,7 +754,8 @@ final class MQTTConcurrencyTest extends TestCase
             $group->afterWrite = null;
             $this->receive($group, 'home/Lights', ['state' => 'OFF', 'state_right' => 'OFF']);
         };
-        $this->receive($group, 'home/Lights', ['state' => 'ON', 'state_right' => 'ON']);
+        $this->receive($group, 'home/Lights', ['state' => 'ON', 'state_right' => 'ON', 'arm_code' => 'group-secret']);
+        $this->assertArrayNotHasKey('arm_code', $group->lastPayload);
         $this->assertSame([['state', true], ['state_right', true], ['state', false], ['state_right', false]], $group->writes);
     }
 
@@ -776,6 +777,23 @@ final class MQTTConcurrencyTest extends TestCase
         $store('DiagnosticHealth', ['healthy' => true], $now);
         $store('DiagnosticHealth', ['healthy' => false], $now - 1);
         $this->assertTrue($this->diagnostic('DiagnosticHealth')['healthy']);
+    }
+
+    public function testQueuedReportHidesAccessCodesBeforeItIsBuffered(): void
+    {
+        $this->switches();
+        $this->device->afterWrite = function (): void
+        {
+            $this->device->afterWrite = null;
+            $this->report(['state' => 'OFF', 'arm_code' => 'queued-secret']);
+            $queue = $this->device->Multi_PendingMQTTReports;
+            $this->assertCount(1, $queue);
+            $this->assertStringNotContainsString('queued-secret', serialize($queue));
+            $this->assertStringNotContainsString(bin2hex('queued-secret'), serialize($queue));
+        };
+        $this->report(['state' => 'ON']);
+        $this->assertSame([['state', true], ['state', false]], $this->device->writes);
+        $this->assertSame(['state' => 'OFF'], $this->device->latestPayload);
     }
 
     public function testQueuedReportsKeepPartialUpdatesAndAvailabilityInArrivalOrder(): void

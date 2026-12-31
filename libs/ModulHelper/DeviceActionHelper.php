@@ -316,7 +316,7 @@ trait DeviceActionHelper
 
         if ($this->isCompositeKey($ident)) {
             $payload = $this->buildNestedPayload($ident, $value);
-            $this->SendDebug(__FUNCTION__, 'Sende composite payload: ' . json_encode($payload), 0);
+            $this->SendLimitedDebug(__FUNCTION__ . ':Sende composite payload', $payload, 0);
             return $this->SendSetCommandAndUpdateLocalIfNoFeedback($ident, $value, $payload, __FUNCTION__);
         }
 
@@ -456,7 +456,7 @@ trait DeviceActionHelper
     private function sendStandardActionPayload(string $ident, mixed $value): bool
     {
         $payload = [$ident => $value];
-        $this->SendDebug('handleStandardVariable', 'Sende payload: ' . json_encode($payload), 0);
+        $this->SendLimitedDebug('handleStandardVariable:Sende payload', $payload, 0);
         return $this->SendSetCommandAndUpdateLocalIfNoFeedback($ident, $value, $payload, 'handleStandardVariable');
     }
 
@@ -487,18 +487,18 @@ trait DeviceActionHelper
      */
     private function handleStateVariable(string $ident, mixed $value): bool
     {
-        $this->SendDebug(__FUNCTION__, 'State-Handler für: ' . $ident . ' mit Wert: ' . json_encode($value), 0);
+        $this->SendLimitedDebug(__FUNCTION__, [$ident => $value], 0);
 
         $stateFeature = $this->findExposeFeatureByProperty($ident);
         if ($this->isEnumStateFeature($stateFeature)) {
             $enumStateValue = $this->normalizeEnumStateActionValue($stateFeature, $value);
             if ($enumStateValue === null) {
-                $this->SendDebug(__FUNCTION__, 'Unbekannter Enum-State-Wert: ' . json_encode($value), 0);
+                $this->SendLimitedDebug(__FUNCTION__ . ':Unknown enum', [$ident => $value], 0);
                 return false;
             }
 
             $payload = [$ident => $enumStateValue];
-            $this->SendDebug(__FUNCTION__, 'Enum-State-Payload wird gesendet: ' . json_encode($payload), 0);
+            $this->SendLimitedDebug(__FUNCTION__ . ':Enum-State-Payload wird gesendet', $payload, 0);
             return $this->SendSetCommandAndUpdateLocalIfNoFeedback($ident, $enumStateValue, $payload, __FUNCTION__);
         }
 
@@ -506,7 +506,7 @@ trait DeviceActionHelper
         if (preg_match(self::STATE_PATTERN['SYMCON'], $ident)) {
             $stateValue = $this->convertOnOffValue($value, false);
             $payload = [$ident => $stateValue];
-            $this->SendDebug(__FUNCTION__, 'State-Payload wird gesendet: ' . json_encode($payload), 0);
+            $this->SendLimitedDebug(__FUNCTION__ . ':State-Payload wird gesendet', $payload, 0);
             return $this->SendSetCommandAndUpdateLocalIfNoFeedback($ident, $stateValue, $payload, __FUNCTION__);
         }
 
@@ -518,7 +518,7 @@ trait DeviceActionHelper
                 if (isset($stateInfo['values'][$index])) {
                     $stateValue = $stateInfo['values'][$index];
                     $payload = [$ident => $stateValue];
-                    $this->SendDebug(__FUNCTION__, 'Vordefinierter State-Payload wird gesendet: ' . json_encode($payload), 0);
+                    $this->SendLimitedDebug(__FUNCTION__ . ':Vordefinierter State-Payload wird gesendet', $payload, 0);
                     return $this->SendSetCommandAndUpdateLocalIfNoFeedback($ident, $stateValue, $payload, __FUNCTION__);
                 }
             }
@@ -530,7 +530,7 @@ trait DeviceActionHelper
             $adjustedValue = self::STATE_PATTERN[strtoupper($stringValue)];
             $this->SendDebug(__FUNCTION__, 'State-Wert gefunden: ' . $stringValue . ' -> ' . json_encode($adjustedValue), 0);
             $payload = [$ident => $adjustedValue];
-            $this->SendDebug(__FUNCTION__, 'State-Payload wird gesendet: ' . json_encode($payload), 0);
+            $this->SendLimitedDebug(__FUNCTION__ . ':State-Payload wird gesendet', $payload, 0);
             return $this->SendSetCommandAndUpdateLocalIfNoFeedback($ident, $adjustedValue, $payload, __FUNCTION__);
         }
 

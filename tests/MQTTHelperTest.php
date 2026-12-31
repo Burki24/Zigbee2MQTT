@@ -47,6 +47,18 @@ abstract class MQTTTransactionAttributeStub
 /** Prüft die Transaktionsverwaltung von MQTT-Requests. */
 class MQTTHelperTest extends TestCase
 {
+    public function testBundledDebugHelperMatchesSubscriptionAndManifest(): void
+    {
+        $root = dirname(__DIR__);
+        $subscription = json_decode(file_get_contents($root . '/.helper-sync.json'), true, 512, JSON_THROW_ON_ERROR);
+        $manifest = json_decode(file_get_contents($root . '/libs/helper/manifest.json'), true, 512, JSON_THROW_ON_ERROR);
+        $helper = $manifest['helpers']['DebugHelper'];
+        $this->assertSame($subscription['source_repository'], $manifest['source_repository']);
+        $this->assertSame($subscription['helpers']['DebugHelper']['target'], $helper['path']);
+        $source = file_get_contents($root . '/' . $helper['path']);
+        $this->assertSame($helper['sha256'], hash('sha256', str_replace("\r\n", "\n", $source)));
+    }
+
     public function testExpiredResponseCannotCompleteReplacementRequest(): void
     {
         // This seed makes the former allocator draw ID 371 twice, on every run.
@@ -477,7 +489,7 @@ class MQTTHelperTest extends TestCase
         $this->assertSame('Test device', $result['list'][0]['friendly_name']);
     }
 
-    public function testLargeDebugOutputIsTruncated(): void
+    public function testLimitedDebugMasksStructuredSecretsAndPreservesSmallLimits(): void
     {
         $helper = new class() extends MQTTTransactionAttributeStub {
             use \Zigbee2MQTT\SendData {
@@ -493,6 +505,16 @@ class MQTTHelperTest extends TestCase
         };
 
         $helper->limitedDebug('LargePayload', str_repeat('A', 200), 0, 50);
+        $message = ['arm_action' => 'armed', 'nested' => [['arm_code' => 'test-credential', 'error_code' => 17]]];
+        foreach ([$message, json_encode($message)] as $data) {
+            $helper->limitedDebug('Panel', $data, 0);
+        }
+        foreach ($helper->debugMessages['Panel'] as $line) {
+            $safe = json_decode($line, true, 512, JSON_THROW_ON_ERROR);
+            $this->assertSame('armed', $safe['arm_action']);
+            $this->assertSame(['arm_code' => '***', 'error_code' => 17], $safe['nested'][0]);
+        }
+        $this->assertSame('test-credential', $message['nested'][0]['arm_code']);
 
         $this->assertArrayHasKey('LargePayload', $helper->debugMessages);
         $this->assertStringContainsString('truncated, original length 200 bytes', $helper->debugMessages['LargePayload'][0]);
