@@ -2,7 +2,7 @@
 
 # Zigbee2MQTT Network Map
 
-Analyzes Zigbee devices, directed links, routing tables and scan failures. The latest complete result is stored locally and displayed in an interactive HTML-SDK tile.
+Analyzes Zigbee devices, directed links, routing tables and scan failures. The latest accepted result is stored locally and displayed in an interactive HTML-SDK tile.
 
 ## Requirements and setup
 
@@ -27,7 +27,11 @@ Scanning queries reachable routers sequentially and increases Zigbee traffic. Ru
 
 Scanning is asynchronous; Symcon does not block while waiting and the form shows elapsed time. A second scan cannot start while one is running. **Reset scan status** resets only Symcon's local state, not an already running Zigbee2MQTT scan.
 
-With QoS 1 or 2 and an MQTT 5 Client that supports per-publication confirmations, the scan status shows broker acceptance with its reason code. A rejection or no matching subscribers ends the local wait on the next status refresh. The last complete topology remains available. The new scan finishes when Zigbee2MQTT returns the matching topology.
+With QoS 1 or 2 and an MQTT 5 Client that supports per-publication confirmations, the scan status shows broker acceptance with its reason code. A rejection or no matching subscribers ends the local wait on the next status refresh. The last saved topology remains available. The new scan finishes when Zigbee2MQTT returns the matching topology.
+
+The module checks the response before saving it. A scan type mismatch, missing lists, or invalid or duplicate device or link entries end the scan with an error. The previous map remains available and you can start a new scan.
+
+An explicitly empty link list is valid and replaces the previous links. Entry counts cannot establish whether Zigbee2MQTT captured every neighbor and route. The map still shows reported query failures.
 
 ## Diagnostic views
 

@@ -6,6 +6,7 @@ require_once dirname(__DIR__) . '/libs/AttributeArrayHelper.php';
 require_once dirname(__DIR__) . '/libs/InstanceConnectionHelper.php';
 require_once dirname(__DIR__) . '/libs/MQTTHelper.php';
 require_once dirname(__DIR__) . '/libs/RoutingTableRefresh.php';
+require_once __DIR__ . '/NetworkMapValidation.php';
 require_once __DIR__ . '/NetworkMapExport.php';
 require_once __DIR__ . '/NetworkMapTransfer.php';
 
@@ -18,6 +19,7 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
     use \Zigbee2MQTT\InstanceConnectionHelper;
     use \Zigbee2MQTT\RoutingTableRefresh;
     use \Zigbee2MQTT\SendData;
+    use \Zigbee2MQTT\NetworkMapValidation;
     use \Zigbee2MQTT\NetworkMapExport;
     use \Zigbee2MQTT\NetworkMapTransfer;
 
@@ -427,7 +429,7 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
     private function ReceiveDataWithAvailableInstanceInterface(string $JSONString): string
     {
         $buffer = json_decode($JSONString, true);
-        if (!\is_array($buffer) || !isset($buffer['Topic'], $buffer['Payload'])) {
+        if (!\is_array($buffer) || !\is_string($buffer['Topic'] ?? null) || !\is_string($buffer['Payload'] ?? null)) {
             return '';
         }
 
@@ -438,22 +440,20 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
             return '';
         }
 
-        $payload = json_decode(self::DecodePayload((string) $buffer['Payload']), true);
-        if (!\is_array($payload)) {
-            return '';
-        }
-        if ($isRoutingTableResponse) {
+        // Beim Gesamtscan müssen sich JSON-Listen von Objekten mit numerischen Schlüsseln unterscheiden lassen.
+        $payload = json_decode(self::DecodePayload($buffer['Payload']), $isRoutingTableResponse);
+        if ($isRoutingTableResponse && \is_array($payload)) {
             $this->ReceiveRoutingTableResponse($payload);
-        } else {
+        } elseif (!$isRoutingTableResponse && $payload instanceof \stdClass) {
             $this->WithRoutingTableLock(fn () => $this->HandleNetworkScanResponse($payload, $baseTopic));
         }
         return '';
     }
 
-    private function HandleNetworkScanResponse(array $payload, string $baseTopic): void
+    private function HandleNetworkScanResponse(\stdClass $payload, string $baseTopic): void
     {
         $scan = $this->ReadAttributeArray(self::ATTRIBUTE_SCAN);
-        $transaction = $payload['transaction'] ?? null;
+        $transaction = $payload->transaction ?? null;
         if (!$this->CheckScanSession($scan)
             || !(\is_int($transaction) || (\is_string($transaction) && ctype_digit($transaction)))
             || (string) $transaction !== (string) ($scan['transaction'] ?? '')
@@ -462,22 +462,29 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
             return;
         }
 
-        $data = \is_array($payload['data'] ?? null) ? $payload['data'] : [];
-        if (($payload['status'] ?? '') !== 'ok') {
-            $this->FinishScanWithError((string) ($payload['error'] ?? 'Network scan failed'));
-            return;
-        }
-        if (($data['type'] ?? '') !== 'raw' || !\is_array($data['value'] ?? null)) {
+        if (($payload->status ?? '') !== 'ok') {
+            $this->FinishScanWithError(\is_string($payload->error ?? null) && $payload->error !== '' ? $payload->error : 'Network scan failed');
             return;
         }
 
-        $topology = $this->NormalizeTopology($data['value']);
+        $data = $payload->data ?? null;
+        $error = self::ValidateScanData($data, $scan['routes']);
+        if ($error !== null) {
+            $this->FinishScanWithError($this->Translate($error));
+            return;
+        }
+        $topology = ['nodes' => $data->value->nodes, 'links' => $data->value->links];
         if (!$this->CheckScanSession($scan)) {
             return;
         }
         $topology['captured_at'] = time();
-        $topology['routes_included'] = (bool) ($data['routes'] ?? false);
+        $topology['routes_included'] = $data->routes;
         $topology['base_topic'] = $baseTopic;
+        // Nicht darstellbare Zahlen in Zusatzfeldern dürfen den Attributwert nicht durch [] ersetzen.
+        if (json_encode($topology) === false) {
+            $this->FinishScanWithError($this->Translate('The network map cannot be stored as JSON.'));
+            return;
+        }
         $this->WriteAttributeArray(self::ATTRIBUTE_TOPOLOGY, $topology);
 
         $scan = $this->ReadAttributeArray(self::ATTRIBUTE_SCAN);
@@ -860,17 +867,6 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
         return [
             'layout' => $layout,
             'labels' => $this->ReadPropertyBoolean('ShowLabels')
-        ];
-    }
-
-    /**
-     * Normalisiert nur die für Analyse und Export benötigten Topologiefelder.
-     */
-    private function NormalizeTopology(array $topology): array
-    {
-        return [
-            'nodes' => \is_array($topology['nodes'] ?? null) ? array_values($topology['nodes']) : [],
-            'links' => \is_array($topology['links'] ?? null) ? array_values($topology['links']) : []
         ];
     }
 

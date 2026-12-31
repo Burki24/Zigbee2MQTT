@@ -239,6 +239,99 @@ class NetworkMapTest extends TestCase
         $this->assertFalse($map->lastPayload['routes']);
     }
 
+    public static function invalidScanData(): iterable
+    {
+        $nodes = [['ieeeAddr' => '0x0a'], ['ieeeAddr' => '0x0b']];
+        $link = ['sourceIeeeAddr' => '0x0a', 'targetIeeeAddr' => '0x0b'];
+        $raw = ['type' => 'raw', 'routes' => false];
+        $empty = ['nodes' => [], 'links' => []];
+        yield 'wrong format' => [['type' => 'graphviz', 'routes' => false, 'value' => $empty]];
+        yield 'different scan mode' => [['type' => 'raw', 'routes' => true, 'value' => $empty]];
+        yield 'wrong flag type' => [['type' => 'raw', 'routes' => 'false', 'value' => $empty]];
+        yield 'missing result' => [$raw];
+        yield 'missing links' => [$raw + ['value' => ['nodes' => $nodes]]];
+        yield 'missing nodes' => [$raw + ['value' => ['links' => []]]];
+        yield 'empty object is not a list' => [$raw + ['value' => ['nodes' => [], 'links' => (object) []]]];
+        yield 'numeric object is not a list' => [$raw + ['value' => ['nodes' => (object) $nodes, 'links' => []]]];
+        foreach ([
+            'scalar node'       => 1,
+            'missing address'   => ['friendlyName' => 'test'],
+            'invalid address'   => ['ieeeAddr' => '  '],
+            'duplicate address' => ['ieeeAddr' => '0x0A'],
+            'invalid failures'  => ['ieeeAddr' => '0x0c', 'failed' => [[]]],
+            'invalid model'     => ['ieeeAddr' => '0x0c', 'definition' => ['model' => []]]
+        ] as $case => $node) {
+            yield $case => [$raw + ['value' => ['nodes' => [...$nodes, $node], 'links' => []]]];
+        }
+        foreach ([
+            'scalar link'         => [true],
+            'missing target'      => [['sourceIeeeAddr' => '0x0a']],
+            'self link'           => [['sourceIeeeAddr' => '0x0a', 'targetIeeeAddr' => '0x0A']],
+            'conflicting source'  => [$link + ['source' => $nodes[1]]],
+            'duplicate direction' => [$link, ['source' => $nodes[0], 'target' => $nodes[1]]],
+            'invalid quality'     => [$link + ['lqi' => []]],
+            'conflicting quality' => [$link + ['lqi' => 80, 'linkquality' => 90]],
+            'invalid routes'      => [$link + ['routes' => (object) []]],
+            'invalid hop'         => [$link + ['routes' => [['destinationAddress' => 1, 'nextHopAddress' => -1, 'status' => 0]]]]
+        ] as $case => $links) {
+            yield $case => [$raw + ['value' => ['nodes' => $nodes, 'links' => $links]]];
+        }
+    }
+
+    #[DataProvider('invalidScanData')]
+    public function testInvalidScanPreservesStoredMapAndAllowsRetry(array $data): void
+    {
+        $map = $this->createMapTestDouble();
+        $previous = ['captured_at' => 123, 'nodes' => [['ieeeAddr' => '0x01']], 'links' => []];
+        $map->writeMapAttribute('Topology', $previous);
+        $this->assertTrue($map->StartNetworkScan(false));
+        $map->ReceiveData(json_encode([
+            'Topic'   => 'zigbee2mqtt/bridge/response/networkmap',
+            'Payload' => bin2hex(json_encode([
+                'transaction' => $map->lastPayload['transaction'],
+                'status'      => 'ok',
+                'data'        => $data
+            ], JSON_THROW_ON_ERROR))
+        ], JSON_THROW_ON_ERROR));
+        $this->assertSame($previous, $map->readMapAttribute('Topology'));
+        $scan = $map->readMapAttribute('Scan');
+        $this->assertFalse($scan['running']);
+        $this->assertNotEmpty($scan['error']);
+        $this->assertTrue($map->StartNetworkScan(false));
+    }
+
+    public function testUnencodableAdditionalDataDoesNotClearStoredMap(): void
+    {
+        $map = $this->createMapTestDouble();
+        $previous = ['captured_at' => 123, 'nodes' => [], 'links' => []];
+        $map->writeMapAttribute('Topology', $previous);
+        $map->StartNetworkScan(false);
+        $map->ReceiveData(json_encode([
+            'Topic'   => 'zigbee2mqtt/bridge/response/networkmap',
+            'Payload' => '{"status":"ok","transaction":' . $map->lastPayload['transaction']
+                . ',"data":{"type":"raw","routes":false,"value":{"nodes":[{"ieeeAddr":"0x01","extra":1e999}],"links":[]}}}'
+        ], JSON_THROW_ON_ERROR));
+        $this->assertSame($previous, $map->readMapAttribute('Topology'));
+        $this->assertNotEmpty($map->readMapAttribute('Scan')['error']);
+    }
+
+    public function testExplicitEmptyLinksReplacePreviousLinksWithoutInferringMissingData(): void
+    {
+        $map = $this->createMapTestDouble();
+        $nodes = [['ieeeAddr' => '0x01'], ['ieeeAddr' => '0x02', 'failed' => ['lqi']]];
+        $links = [[
+            'sourceIeeeAddr' => '0x01', 'targetIeeeAddr' => '0x02',
+            'source'         => ['ieeeAddr' => '0x01'], 'target' => ['ieeeAddr' => '0x02'],
+            'lqi'            => 0, 'linkquality' => 0, 'routes' => [], 'extra' => 'preserved'
+        ]];
+        $map->ReceiveData($this->buildRawResponse(['nodes' => $nodes, 'links' => $links], false));
+        $this->assertSame($links, $map->readMapAttribute('Topology')['links']);
+        $map->ReceiveData($this->buildRawResponse(['nodes' => $nodes, 'links' => []], false));
+        $this->assertSame([], $map->readMapAttribute('Topology')['links']);
+        $this->assertSame($nodes, $map->readMapAttribute('Topology')['nodes']);
+        $this->assertSame('', $map->readMapAttribute('Scan')['error']);
+    }
+
     public function testRawResponseFinishesScanAndBuildsExports(): void
     {
         $map = $this->createMapTestDouble();
