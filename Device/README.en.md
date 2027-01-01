@@ -45,6 +45,10 @@ After creation, check the IEEE address/topic/model, refresh the information if t
 
 **Single and bulk updates.** Use **Update instances** on the bridge to add new device variables while keeping existing presentations. For new options or changed limits, select **Refresh device information** on the individual device. This can change the module default. Custom presentations, profiles and actions retain priority. Check the limits of any custom presentation.
 
+**Numeric write limits.** After either refresh, commands use the latest device limits and step sizes even if a slider still shows the old range. The module checks values after conversion to device units. Steps start at the specified minimum or at zero if no minimum is given. Explicit device presets remain available. One invalid value cancels the entire command. Previously reported values are preserved. Review your automations when limits change.
+
+For `Z2M_WriteValueInteger` and `Z2M_WriteValueFloat`, `true` only confirms that the action was invoked. To detect rejected values in a script, check for `false` from `Z2M_SendSetCommand` or the `invalid` status from `Z2M_RequestSet`.
+
 **Type conflicts and lost write access.** If a field now requires a different Symcon type, its last value remains visible. The log identifies the variable by ident and ID. Check scripts, events and archived values before any manual migration. Reports resume when the type matches again. If only write access is lost, the variable still receives reports. The module suspends the previous default action and can restore it when the type and write access match again. Review custom scripts and raw MQTT commands separately. References to renamed properties remain attached to the old ID.
 
 **Door lock access codes.** Select **Refresh device information** and reopen the form. **Access codes** appears for a verified lock that exposes a user slot and a text code together. Check the IEEE address and select PIN or RFID. Enter the slot and the code together. **Save or replace code** can overwrite an existing credential. Leading zeros are preserved.
@@ -59,6 +63,14 @@ After creation, check the IEEE address/topic/model, refresh the information if t
 - Enter the PIN as digits or the card number as eight hexadecimal digits. **Save or replace code** sends the entire entry and may overwrite an occupied slot. The module masks these credentials in outgoing debug messages. Verify the result on the device and protect broker and Zigbee2MQTT logs.
 - Repeat the PIN slot to remove it. **Delete all temporary PINs** requires typing `ALL`. Only the confirmed form action can send these deletion commands. Reopen the form after changing devices.
 - Existing component variables keep their IDs. Individual module actions for PINs, cards, timed unlocks and multipart keypad commands are disabled. Review custom actions. A timed unlock requires both a string `pin_code` and an integer `timeout` in seconds inside `unlock_door_with_timeout`.
+
+**Managing PINs and fingerprints at the lock.** If the device exposes `credential_enroll` or `credential_delete`, send one complete command to the matching device instance with `Z2M_SendSetCommand` or `Z2M_RequestSet`. Check the member, role and credential ID before deletion. The module disables individual field actions and preserves existing variable IDs and custom actions.
+
+- Enrollment requires `credential_enroll` with `type` (`pin` or `fingerprint`) and an integer `member_id` (1–999). Enter the PIN or present the finger at the lock.
+- Deletion requires `credential_delete` with the same fields and an integer `credential_id` (1–998). Omit the credential ID for enrollment.
+- The optional `administrator` field accepts `true` or `false` when supported. Follow the choices and limits in the device definition. The module never fills missing fields from previous reports.
+
+Use `credential_status` to track progress. A delivery acknowledgement alone does not confirm completion. For numeric reports, the read-only flags `credential_id_valid` and `credential_code_valid` indicate whether the credential ID and result code are valid. An explicit `null` clears the corresponding flag and preserves the last number. An omitted field leaves both unchanged. The module processes reported numbers and their validity before `credential_status`. Use **On update** for repeated status reports.
 
 **Keypad scripts.** Pass a complete `arm_mode` object to `Z2M_SendSetCommand`. A keypad response contains `mode` and the matching `transaction`. A panel status contains `mode` and any supported timing or sound settings. Use an **On update** event for repeated entries. When a matching response definition is present, the module processes a transaction number reported together with the action before updating the action. Use only the number from the current report.
 

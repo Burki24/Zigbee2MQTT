@@ -11,6 +11,8 @@ final class DeviceCompatibility
 {
     public const POWER_ON_DELAY = 'delayed_power_on_time';
     public const VALIDITY_LABELS = [
+        'credential_id'          => 'Credential ID Valid',
+        'credential_code'        => 'Credential Result Code Valid',
         'timer_mode_target_temp' => 'Timer Mode Target Temp Valid',
         self::POWER_ON_DELAY     => 'Delayed Power On Time Valid'
     ];
@@ -59,9 +61,10 @@ final class DeviceCompatibility
                 $field['endpoint'] = (string) $endpoint;
                 if (self::NativeBrightness($group)) {
                     $field['range'] = self::NumericRange($group);
-                }
-                if ($key === self::POWER_ON_DELAY && $field['type'] === 'numeric') {
+                } elseif ($key === self::POWER_ON_DELAY && $field['type'] === 'numeric') {
                     $field['delayRange'] = self::NumericRange($item);
+                } else {
+                    self::AddWriteRange($field, $item);
                 }
                 if ($group['type'] === 'lock' && $key === 'state' && $field['type'] === 'binary') {
                     $field['lock'] = true;
@@ -188,8 +191,17 @@ final class DeviceCompatibility
         if (isset($field['delayRange'])) {
             return self::InRange($field['delayRange'], $value, null);
         }
+        if ($field['type'] === 'numeric') {
+            if (isset($field['range'])) {
+                return self::InRange($field['range'], $value);
+            }
+            if (!\is_int($value) && !\is_float($value)) {
+                return false;
+            }
+            $range = $field['writeRange'] ?? [];
+            return !$write || self::InRange($range, $value, null) || \in_array($value, $range['presets'] ?? []);
+        }
         return match ($field['type']) {
-            'numeric'   => isset($field['range']) ? self::InRange($field['range'], $value) : \is_int($value) || \is_float($value),
             'binary'    => \in_array($value, $write ? $field['tokens'] : array_slice($field['tokens'], 0, 2), true),
             'enum'      => \in_array($value, $field['values'], true),
             'composite' => \is_array($value) && !array_is_list($value),
@@ -284,6 +296,27 @@ final class DeviceCompatibility
         return array_intersect_key($feature, array_flip(['value_min', 'value_max', 'value_step']));
     }
 
+    private static function AddWriteRange(array &$field, array $feature): void
+    {
+        if ($field['type'] !== 'numeric' || !($field['access'] & 2)) {
+            return;
+        }
+        $range = self::NumericRange($feature);
+        if (!$range) {
+            return;
+        }
+        // Spezielle Gerätewerte wie „vorherige Farbtemperatur“ liegen außerhalb des Reglers.
+        if (\is_array($feature['presets'] ?? null)) {
+            foreach ($feature['presets'] as $preset) {
+                $value = $preset['value'] ?? null;
+                if ((\is_int($value) || \is_float($value)) && is_finite($value) && !self::InRange($range, $value, null)) {
+                    $range['presets'][] = $value;
+                }
+            }
+        }
+        $field['writeRange'] = $range;
+    }
+
     private static function Field(array $item, int $parentAccess = 7, bool $nested = false): ?array
     {
         $access = $item['access'] ?? $parentAccess;
@@ -313,6 +346,8 @@ final class DeviceCompatibility
                     if ($part['type'] === 'numeric' && self::NumericRange($child)) {
                         $part['range'] = self::NumericRange($child);
                     }
+                } else {
+                    self::AddWriteRange($part, $child);
                 }
                 $field['children'][$name] = $part;
             }

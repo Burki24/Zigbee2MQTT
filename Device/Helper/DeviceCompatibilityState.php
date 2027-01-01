@@ -34,13 +34,11 @@ trait DeviceCompatibilityState
             || !self::SameCompatibilityDevice($record['scope'], $this->CompatibilityScope())) {
             return ['fields' => [], 'blocked' => true, 'scope' => $record['scope'] ?? []];
         }
-        // Bereits gespeicherte Definitionen enthalten die Grenzen erst nach dem nächsten Abruf.
         $delay = DeviceCompatibility::POWER_ON_DELAY;
-        if (($record['fields'][$delay]['type'] ?? '') === 'numeric' && !isset($record['fields'][$delay]['delayRange'])) {
-            $fields = DeviceCompatibility::Features($this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES));
-            if (isset($fields[$delay]['delayRange'])) {
-                $record['fields'][$delay]['delayRange'] = $fields[$delay]['delayRange'];
-            }
+        if (empty($record['numericWriteRanges'])
+            || (($record['fields'][$delay]['type'] ?? '') === 'numeric' && !isset($record['fields'][$delay]['delayRange']))) {
+            $saved = DeviceCompatibility::Features($this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES)) ?? [];
+            self::RestoreNumericRanges($record['fields'], $saved);
         }
         foreach ($record['original'] as $ident => $entry) {
             if ($entry['id'] !== false && @IPS_GetObjectIDByIdent($ident, $this->InstanceID) !== $entry['id']) {
@@ -150,6 +148,12 @@ trait DeviceCompatibilityState
                 $payload = ['action_transaction' => $transaction] + $payload;
             }
         }
+        // Auslöser auf dem Status müssen bereits die Gültigkeit aus derselben Meldung sehen.
+        if (isset($payload['credential_status'])) {
+            $status = $payload['credential_status'];
+            unset($payload['credential_status']);
+            $payload['credential_status'] = $status;
+        }
         if (!$lock && !isset($fields['ephemeral_pin_code'], $fields['action_user'])) {
             return $payload;
         }
@@ -217,6 +221,22 @@ trait DeviceCompatibilityState
             'topic'   => trim($this->ReadPropertyString(self::MQTT_TOPIC), '/'),
             'ieee'    => $this->GetConfiguredIEEE()
         ];
+    }
+
+    /** Vor dem ersten Abruf nur Grenzen ergänzen, keine Felder oder Zugriffsrechte übernehmen. */
+    private static function RestoreNumericRanges(array &$fields, array $saved): void
+    {
+        foreach ($fields as $key => &$field) {
+            $source = $saved[$key] ?? null;
+            if (!$source || $source['type'] !== $field['type'] || ($source['endpoint'] ?? '') !== ($field['endpoint'] ?? '')) {
+                continue;
+            }
+            if (isset($field['children'])) {
+                self::RestoreNumericRanges($field['children'], $source['children']);
+            } elseif ($field['type'] === 'numeric') {
+                $field += array_intersect_key($source, ['writeRange' => true, 'delayRange' => true]);
+            }
+        }
     }
 
     private static function IsButtonActionField(array $field): bool
@@ -364,14 +384,15 @@ trait DeviceCompatibilityState
                 }
             }
             $record = [
-                'version'   => self::COMPATIBILITY_VERSION,
-                'scope'     => $scope,
-                'model'     => $Result['model'] ?? $this->ReadAttributeString('Model'),
-                'fields'    => $fields,
-                'original'  => $original,
-                'suspended' => $suspended,
-                'retired'   => $retired,
-                'pending'   => true
+                'version'            => self::COMPATIBILITY_VERSION,
+                'scope'              => $scope,
+                'model'              => $Result['model'] ?? $this->ReadAttributeString('Model'),
+                'fields'             => $fields,
+                'numericWriteRanges' => true,
+                'original'           => $original,
+                'suspended'          => $suspended,
+                'retired'            => $retired,
+                'pending'            => true
             ];
             if ((!$same || $lock) && $this->ReadAttributeArray(self::LEARNED_BUTTON_ACTIONS) !== []) {
                 $this->WriteAttributeArray(self::LEARNED_BUTTON_ACTIONS, []);

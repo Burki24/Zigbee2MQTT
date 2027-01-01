@@ -7,12 +7,14 @@ namespace Zigbee2MQTT;
 /** Pflichtfelder und optionale Felder ergeben sich aus dem Converter-Format, nicht aus der Anzahl der Exposes. */
 final class CompositeCommand
 {
+    public const ENROLL = 'credential_enroll';
+    public const DELETE = 'credential_delete';
     public const CLEAR = 'ephemeral_clear_pin_code';
     public const CLEAR_ALL = 'ephemeral_clear_all_pin_code';
 
     // Die Zeitfelder werden als vorzeichenlose Sekunden seit dem 01.01.2000 übertragen.
     private const ZIGBEE_EPOCH = 946684800;
-    private const KEYS = ['ephemeral_pin_code', 'card_code', 'unlock_door_with_timeout', self::CLEAR, self::CLEAR_ALL, 'arm_mode'];
+    private const KEYS = [self::ENROLL, self::DELETE, 'ephemeral_pin_code', 'card_code', 'unlock_door_with_timeout', self::CLEAR, self::CLEAR_ALL, 'arm_mode'];
 
     public static function Handles(string $key): bool
     {
@@ -34,6 +36,19 @@ final class CompositeCommand
         }
         if (!\is_array($value)) {
             return false;
+        }
+        if ($key === self::ENROLL || $key === self::DELETE) {
+            $allowed = ['type', 'member_id', 'administrator'];
+            if ($key === self::DELETE) {
+                $allowed[] = 'credential_id';
+                if (!self::Integer($value['credential_id'] ?? null, 1, 998)) {
+                    return false;
+                }
+            }
+            return !array_diff(array_keys($value), $allowed)
+                && \in_array($value['type'] ?? null, ['pin', 'fingerprint'], true)
+                && self::Integer($value['member_id'] ?? null, 1, 999)
+                && (!array_key_exists('administrator', $value) || \is_bool($value['administrator']));
         }
         if ($key === self::CLEAR) {
             return $confirmedRemoval && count($value) === 1 && self::Integer($value['userid'] ?? null, 1, 20);

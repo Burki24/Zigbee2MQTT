@@ -29,6 +29,17 @@ trait CompositeCommands
                 && CompositeCommand::Valid($key, $payload[$key], false)
                 && !isset($payload[$key]['seconds']) && !isset($payload[$key]['audible_notif']);
         }
+        if ($key === CompositeCommand::ENROLL || $key === CompositeCommand::DELETE) {
+            // Ältere Kompatibilitätsdaten enthalten die Grenzen und Endpunkte der Teilfelder noch nicht.
+            if (!$field || DeviceCompatibility::RejectReason($policy, 'set', $payload) !== null) {
+                return false;
+            }
+            $policy['fields'] = DeviceCompatibility::Features($this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES)) ?? [];
+            $role = $policy['fields'][$key]['children']['administrator'] ?? null;
+            if ($role !== null && ($role['type'] !== 'binary' || $role['tokens'] !== [true, false])) {
+                return false;
+            }
+        }
         $definition = $this->AccessCommandDefinition($policy, $key);
         if (!$definition || ($revision !== null && $revision !== $definition['revision'])
             || !CompositeCommand::Valid($key, $payload[$key], $remove && $revision !== null)) {
@@ -49,6 +60,8 @@ trait CompositeCommands
             return null;
         }
         $required = match ($key) {
+            CompositeCommand::ENROLL          => ['type', 'member_id'],
+            CompositeCommand::DELETE          => ['type', 'member_id', 'credential_id'],
             CompositeCommand::CLEAR_ALL       => [],
             CompositeCommand::CLEAR           => ['userid'],
             'arm_mode'                        => ['mode'],
@@ -61,7 +74,7 @@ trait CompositeCommands
         }
         foreach ($required as $name) {
             $type = match ($name) {
-                'mode'                               => 'enum',
+                'mode', 'type'                       => 'enum',
                 'pin_code', 'pincode', 'card_number' => 'text',
                 default                              => 'numeric'
             };

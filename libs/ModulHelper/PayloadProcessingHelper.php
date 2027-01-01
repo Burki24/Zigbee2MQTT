@@ -621,7 +621,8 @@ trait PayloadProcessingHelper
         if (!$this instanceof \Zigbee2MQTTDevice) {
             return null;
         }
-        $feature = $this->findExposeFeatureByProperty($key);
+        // Eine gleichnamige Eingabe in einem Composite ist keine Zustandsmeldung.
+        $feature = $this->findExposeFeatureByProperty($key, includeComposite: false);
         if (($feature['type'] ?? '') !== 'numeric' || !(($feature['access'] ?? 1) & 1) || $this->HasExposeProperty($key . '_valid')) {
             return null;
         }
@@ -632,10 +633,12 @@ trait PayloadProcessingHelper
     private function ProcessNumberWithValidity(string $key, array $feature, mixed $value): void
     {
         $valid = false;
-        $accepted = $key === DeviceCompatibility::POWER_ON_DELAY
-            ? DeviceCompatibility::InRange($feature, $value, null)
-            : \is_numeric($value) && \is_finite((float) $value)
-                && $value >= ($feature['value_min'] ?? -INF) && $value <= ($feature['value_max'] ?? INF);
+        $accepted = match ($key) {
+            'credential_id', 'credential_code'  => \is_int($value) && DeviceCompatibility::InRange($feature, $value),
+            DeviceCompatibility::POWER_ON_DELAY => DeviceCompatibility::InRange($feature, $value, null),
+            default                             => \is_numeric($value) && \is_finite((float) $value)
+                && $value >= ($feature['value_min'] ?? -INF) && $value <= ($feature['value_max'] ?? INF)
+        };
         if ($accepted) {
             $id = $this->getOrRegisterVariable($key, $feature);
             $valid = $id !== null && $this->WritePayloadVariable($key, $id, $value);

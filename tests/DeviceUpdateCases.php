@@ -322,6 +322,153 @@ trait DeviceUpdateCases
         $this->assertPublish(['state_l1' => 'ON']);
     }
 
+    #[DataProvider('definitionRefreshPaths')]
+    public function testNumericWriteChecksCurrentLimitsWithoutChangingReportedValue(bool $bulk): void
+    {
+        $key = 'unoccupied_delay';
+        $field = self::measurement($key, 's', 7) + ['value_min' => 30, 'value_max' => 3600];
+        $this->install('M1P-E', [$field]);
+        $id = $this->variable($key);
+        $this->receive([$key => 3000]);
+        RequestAction($id, 3600);
+        $this->assertPublish([$key => 3600]);
+
+        $field['value_max'] = 1800;
+        $this->refresh([$field], $bulk);
+        $this->assertSame($id, $this->variable($key));
+        $this->assertSame($bulk ? 3600.0 : 1800.0, IPS_GetVariable($id)['VariablePresentation']['MAX']);
+        $this->assertEquals(3000, GetValue($id));
+        $this->receive([$key => 3001]);
+        $this->device->writes = [];
+        foreach ([29, 1801, 3600] as $value) {
+            RequestAction($id, $value);
+            $this->device->WriteValueInteger($key, $value);
+            $this->assertFalse($this->device->SendSetCommand([$key => $value]));
+            $this->assertSame('invalid', $this->device->RequestSet([$key => $value])['status']);
+        }
+        $this->assertFalse($this->device->Command('set', '{"unoccupied_delay":29}'));
+        $this->assertFalse($this->device->CommandExt('Desk/set', '{"unoccupied_delay":1801}'));
+        $this->assertSilent();
+        $this->assertSame([], $this->device->writes);
+        $this->assertEquals(3001, GetValue($id));
+        foreach ([30, 1800] as $value) {
+            RequestAction($id, $value);
+            $this->assertPublish([$key => $value]);
+        }
+        $this->assertTrue($this->device->ReadValue($key));
+        $this->assertPublish([$key => ''], 'lab/Desk/get');
+    }
+
+    public function testNumericWriteChecksStepsAndRejectsTheWholeCommand(): void
+    {
+        $limit = self::measurement('probe_limit', '°C', 7) + ['value_min' => -0.3, 'value_max' => 2, 'value_step' => 0.2];
+        $offset = self::commandField('offset', 'numeric', ['value_step' => 0.25]);
+        $this->install('Neutral', [$limit, self::commandObject('adjust', [$offset]), self::measurement('duration', 's', 3) + ['value_min' => 1]]);
+        $this->device->WriteValueFloat('probe_limit', 0.2);
+        foreach ([0.2, 2, -0.5, '0.1', false, null, INF, NAN] as $value) {
+            $this->assertFalse($this->device->SendSetCommand(['duration' => 1.5, 'probe_limit' => $value]));
+        }
+        $this->assertFalse($this->device->SendSetCommand(['adjust' => ['offset' => 0.3]]));
+        $this->assertSilent();
+        $payload = ['duration' => 1.5, 'probe_limit' => 0.3, 'adjust' => ['offset' => -0.25], 'custom' => 99];
+        $this->assertTrue($this->device->SendSetCommand($payload));
+        $this->assertPublish($payload);
+    }
+
+    public function testNumericWriteOnlyFieldKeepsItsValueAfterRejection(): void
+    {
+        $key = 'probe_limit';
+        $field = self::measurement($key, 's', 2) + ['value_min' => 1, 'value_step' => 2];
+        $this->install('Neutral', [$field]);
+        $this->device->RequestAction($key, 3);
+        $this->assertPublish([$key => 3]);
+        $id = $this->variable($key);
+        $this->assertEquals(3, GetValue($id));
+        $this->device->directWrites = [];
+        $this->device->RequestAction($key, 4);
+        $field['value_step'] = 0;
+        $this->refresh([$field], true);
+        $this->assertFalse($this->device->SendSetCommand([$key => 5]));
+        $this->assertSilent();
+        $this->assertSame([], $this->device->directWrites);
+        $this->assertEquals(3, GetValue($id));
+    }
+
+    public function testNumericWriteUsesSavedExposesBeforeFirstRefresh(): void
+    {
+        $key = 'probe_limit';
+        $field = self::measurement($key, 's', 7) + ['value_max' => 20];
+        $this->install('Neutral', [$field, self::commandObject('adjust', [$field])]);
+        $record = $this->device->GetVariableMaintenanceInputs()['DeviceCompatibility'];
+        $expected = $record['fields'];
+        unset($record['revision'], $record['numericWriteRanges'], $record['fields'][$key]['writeRange'],
+            $record['fields']['adjust']['children'][$key]['writeRange']);
+        $record['revision'] = hash('sha256', json_encode($record, JSON_THROW_ON_ERROR));
+        $this->device->replaceCompatibilityRecord(json_encode($record, JSON_THROW_ON_ERROR));
+        $this->device->restartWithEmptyBuffers();
+        $this->assertSame($expected, $this->device->GetVariableMaintenanceInputs()['DeviceCompatibility']['fields']);
+        $this->assertFalse($this->device->SendSetCommand([$key => 21]));
+        $this->assertFalse($this->device->SendSetCommand(['adjust' => [$key => 21]]));
+        $this->assertSilent();
+        $this->assertTrue($this->device->SendSetCommand([$key => 19.5]));
+        $this->assertPublish([$key => 19.5]);
+    }
+
+    public function testNumericWriteRechecksDefinitionAfterRequestProbe(): void
+    {
+        $field = self::measurement('probe_limit', 's', 7) + ['value_max' => 40];
+        $this->install('Neutral', [$field]);
+        $this->client->onTrackedPublish = function (string $reference, array $request) use ($field): void
+        {
+            $field['value_max'] = 20;
+            $this->refresh([$field], true);
+            $this->receive($request + ['status' => 'ok', 'data' => []], false, '/response/get');
+        };
+        $this->assertNotContains($this->device->RequestSet(['probe_limit' => 30], 500)['status'], ['ok', 'sent']);
+        $this->assertSame(['lab/Desk/request/get'], array_column($this->client->publications, 'Topic'));
+    }
+
+    public function testNumericWriteUsesTheSelectedEndpointAndLatestStep(): void
+    {
+        $fields = [];
+        foreach (['l1' => 10, 'l2' => 20] as $channel => $max) {
+            $fields[] = ['name' => 'limit', 'endpoint' => $channel, 'value_max' => $max]
+                + self::measurement('limit_' . $channel, 'W', 7);
+        }
+        $this->install('Neutral', $fields);
+        $this->assertFalse($this->device->Command('l1/set', '{"limit":15}'));
+        $this->assertSilent();
+        $this->assertTrue($this->device->Command('l2/set', '{"limit":15}'));
+        $this->assertPublish(['limit' => 15], 'lab/Desk/l2/set');
+        $fields[1]['value_step'] = 2;
+        $this->refresh($fields, true);
+        $this->assertFalse($this->device->Command('l2/set', '{"limit":15}'));
+        $this->assertSilent();
+        $this->assertTrue($this->device->Command('l2/set', '{"limit":16}'));
+        $this->assertPublish(['limit' => 16], 'lab/Desk/l2/set');
+    }
+
+    public function testNumericWriteUsesDeviceUnitsAndDeclaredPresetValues(): void
+    {
+        $this->install('Neutral', [['type' => 'light', 'features' => [
+            self::measurement('brightness', '', 7) + ['value_min' => 0, 'value_max' => 254],
+            self::measurement('color_temp', 'mired', 7) + [
+                'value_min' => 153,
+                'value_max' => 454,
+                'presets'   => [['name' => 'previous', 'value' => 65535]]
+            ]
+        ]]]);
+        $this->device->RequestAction('brightness', 100);
+        $this->assertPublish(['brightness' => 254]);
+        $this->device->RequestAction('color_temp_kelvin', 4000);
+        $this->assertPublish(['color_temp' => 250]);
+        $this->assertFalse($this->device->SendSetCommand(['brightness' => 255]));
+        $this->assertFalse($this->device->SendSetCommand(['color_temp' => 65534]));
+        $this->assertSilent();
+        $this->assertTrue($this->device->SendSetCommand(['color_temp' => 65535]));
+        $this->assertPublish(['color_temp' => 65535]);
+    }
+
     public function testDeviceUpdateNumericRangeAndHistorySurviveBulkAndSingleRefresh(): void
     {
         $field = self::measurement('probe_limit', '°C', 3) + ['value_min' => 0, 'value_max' => 30, 'value_step' => 0.5];

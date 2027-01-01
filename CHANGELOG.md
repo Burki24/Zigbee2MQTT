@@ -11,6 +11,8 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## 7.0 gegenüber dev_V6
 
+- **Zugangsverwaltung am Schloss.** Anlernen und Löschen erfordern einen vollständigen [Auftrag](Device/README.md). Einzelaktionen der Teilfelder entfallen. Zwei schreibgeschützte Statusvariablen kennzeichnen die Gültigkeit von Zugangskennung und Ergebniscode.
+- **Numerische Schreibgrenzen.** Nach Einzel- und Sammelaktualisierungen prüft das [Gerätemodul](Device/README.md) Aktionen und Skriptbefehle vor dem Versand auf die aktuellen Grenzen und Schrittweiten. Ein ungültiger Wert stoppt den gesamten Auftrag.
 - **Taster.** Die [Wertanzeige](Device/README.md) lernt neue `action`-Werte beim ersten Tastendruck und behält sie nach einem Geräteabruf oder Neustart. Fehlt eine Übersetzung, meldet Symcon das einmal pro gelerntem Wert.
 - **Zugangscodes am Türschloss.** Benutzerplatz und PIN oder RFID gemeinsam im [Geräteformular](Device/README.md) eingeben. Zum Löschen den Platz erneut bestätigen. Das Modul maskiert den Auftrag im Debug und deaktiviert die Einzelaktionen. Bestehende Skripte prüfen.
 

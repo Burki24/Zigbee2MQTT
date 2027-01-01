@@ -11,6 +11,8 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## 7.0 compared with dev_V6
 
+- **Lock credentials.** Enrollment and deletion require a complete [command](Device/README.en.md). The module disables individual field actions. Two read-only flags indicate whether the credential ID and result code are valid.
+- **Numeric write limits.** After single and bulk updates, the [device module](Device/README.en.md) checks actions and script commands against current limits and step sizes before sending. One invalid value cancels the entire command.
 - **Buttons.** The [value display](Device/README.en.md) learns new `action` values on the first press and keeps them across device refreshes and restarts. Symcon reports missing translations once per learned value.
 - **Door lock access codes.** Submit the slot and PIN or RFID together in the [device form](Device/README.en.md). Deleting a user requires re-entering the slot. The module masks the command in debug output and disables individual code actions. Review existing scripts.
 

@@ -360,9 +360,12 @@ trait DeviceActionHelper
     /**
      * Sucht ein gespeichertes Expose-Feature anhand seiner Property.
      */
-    private function findExposeFeatureByProperty(string $property): ?array
+    private function findExposeFeatureByProperty(string $property, bool $includeComposite = true): ?array
     {
         foreach ($this->ReadAttributeArray(self::ATTRIBUTE_EXPOSES) as $expose) {
+            if (!$includeComposite && ($expose['type'] ?? '') === 'composite') {
+                continue;
+            }
             $feature = $this->findExposeFeatureByPropertyRecursive($expose, $property);
             if ($feature !== null) {
                 if ($property === 'brightness' && isset($expose['features'])) {
