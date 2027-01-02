@@ -1504,6 +1504,17 @@ class DevicesTest extends DumpInclude
         $device = new class($iid) extends Zigbee2MQTTDevice {
             public int $variableCatalogWriteCount = 0;
 
+            public function processPayloadForTest(array $payload): void
+            {
+                $method = new ReflectionMethod(Zigbee2MQTT\ModulBase::class, 'processPayload');
+                $method->invoke($this, $payload);
+            }
+
+            public function getVariableCatalogForTest(): array
+            {
+                return $this->ReadAttributeArray(self::ATTRIBUTE_VARIABLE_CATALOG);
+            }
+
             protected function WriteAttributeArray(string $name, array $value): void
             {
                 if ($name === self::ATTRIBUTE_VARIABLE_CATALOG) {
@@ -1516,17 +1527,6 @@ class DevicesTest extends DumpInclude
             protected function SendDebug(string $Message, string $Data, int $Format): bool
             {
                 return true;
-            }
-
-            public function processPayloadForTest(array $payload): void
-            {
-                $method = new ReflectionMethod(Zigbee2MQTT\ModulBase::class, 'processPayload');
-                $method->invoke($this, $payload);
-            }
-
-            public function getVariableCatalogForTest(): array
-            {
-                return $this->ReadAttributeArray(self::ATTRIBUTE_VARIABLE_CATALOG);
             }
         };
         $device->Create();
@@ -4433,6 +4433,21 @@ class DevicesTest extends DumpInclude
             public array $calledBridgeArguments = [];
             public bool $bridgeFunctionResult = false;
 
+            public function setExposesForTest(array $exposes): void
+            {
+                $this->WriteAttributeArray(self::ATTRIBUTE_EXPOSES, $exposes);
+            }
+
+            public function setAttributeArrayForTest(string $name, array $value): void
+            {
+                $this->WriteAttributeArray($name, $value);
+            }
+
+            public function getAttributeArrayForTest(string $name): array
+            {
+                return $this->ReadAttributeArray($name);
+            }
+
             protected function SendAsyncMqttRequest(string $Topic, array $Payload): array|bool
             {
                 return $this->SendData($Topic, $Payload, 0);
@@ -4481,21 +4496,6 @@ class DevicesTest extends DumpInclude
                 return true;
             }
 
-            public function setExposesForTest(array $exposes): void
-            {
-                $this->WriteAttributeArray(self::ATTRIBUTE_EXPOSES, $exposes);
-            }
-
-            public function setAttributeArrayForTest(string $name, array $value): void
-            {
-                $this->WriteAttributeArray($name, $value);
-            }
-
-            public function getAttributeArrayForTest(string $name): array
-            {
-                return $this->ReadAttributeArray($name);
-            }
-
             protected function UpdateDeviceInfo(): bool
             {
                 $this->updateDeviceInfoCalled = true;
@@ -4530,12 +4530,6 @@ class DevicesTest extends DumpInclude
         $device = new class($instanceID) extends Zigbee2MQTTDevice {
             public array $updatedFields = [];
 
-            protected function UpdateFormField(string $Field, string $Parameter, mixed $Value): bool
-            {
-                $this->updatedFields[$Field][$Parameter] = $Value;
-                return true;
-            }
-
             public function prepareDeletion(array $candidate): void
             {
                 $this->WriteAttributeArray('LocalStaleVariableScan', [
@@ -4546,6 +4540,12 @@ class DevicesTest extends DumpInclude
                     'errors'           => [],
                 ]);
                 $this->WriteAttributeArray('PendingLocalStaleVariableDelete', $candidate);
+            }
+
+            protected function UpdateFormField(string $Field, string $Parameter, mixed $Value): bool
+            {
+                $this->updatedFields[$Field][$Parameter] = $Value;
+                return true;
             }
         };
         $device->Create();
@@ -4587,41 +4587,12 @@ class DevicesTest extends DumpInclude
         $device = new class($instanceID) extends Zigbee2MQTTDevice {
             public bool $failIdentifyRegistration = false;
             public bool $failSend = false;
+            public string $sentTopic = '';
+            public array $sentPayload = [];
 
             public function variableIDForTest(string $ident): int
             {
                 return $this->GetIDForIdent($ident);
-            }
-
-            protected function RegisterVariableString(string $Ident, string $Name, string|array $ProfileOrPresentation = '', int $Position = 0): bool
-            {
-                if ($this->failIdentifyRegistration && $Ident === 'identify') {
-                    throw new \RuntimeException('Simulated identify registration failure');
-                }
-                return parent::RegisterVariableString($Ident, $Name, $ProfileOrPresentation, $Position);
-            }
-            public string $sentTopic = '';
-            public array $sentPayload = [];
-
-            protected function SendData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
-            {
-                $this->sentTopic = $Topic;
-                $this->sentPayload = $Payload;
-                return !$this->failSend;
-            }
-
-            protected function ReadPropertyString(string $Name): string
-            {
-                return match ($Name) {
-                    self::MQTT_TOPIC      => 'Wohnbereich/Beschattung/Terrassenfenster',
-                    self::MQTT_BASE_TOPIC => 'zigbee2mqtt',
-                    default               => parent::ReadPropertyString($Name)
-                };
-            }
-
-            protected function SendDebug(string $Message, string $Data, int $Format): bool
-            {
-                return true;
             }
 
             public function setExposesForTest(array $exposes): void
@@ -4656,6 +4627,35 @@ class DevicesTest extends DumpInclude
             {
                 $this->RegisterVariableString('color_mode', 'Color Mode');
                 SetValue($this->GetIDForIdent('color_mode'), $colorMode);
+            }
+
+            protected function RegisterVariableString(string $Ident, string $Name, string|array $ProfileOrPresentation = '', int $Position = 0): bool
+            {
+                if ($this->failIdentifyRegistration && $Ident === 'identify') {
+                    throw new \RuntimeException('Simulated identify registration failure');
+                }
+                return parent::RegisterVariableString($Ident, $Name, $ProfileOrPresentation, $Position);
+            }
+
+            protected function SendData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
+            {
+                $this->sentTopic = $Topic;
+                $this->sentPayload = $Payload;
+                return !$this->failSend;
+            }
+
+            protected function ReadPropertyString(string $Name): string
+            {
+                return match ($Name) {
+                    self::MQTT_TOPIC      => 'Wohnbereich/Beschattung/Terrassenfenster',
+                    self::MQTT_BASE_TOPIC => 'zigbee2mqtt',
+                    default               => parent::ReadPropertyString($Name)
+                };
+            }
+
+            protected function SendDebug(string $Message, string $Data, int $Format): bool
+            {
+                return true;
             }
         };
         $device->Create();

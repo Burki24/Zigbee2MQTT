@@ -7,7 +7,7 @@ namespace Zigbee2MQTT;
 /** Prüft nur den Aufbau der RAW-Antwort. Die Anzahl erwarteter Nachbarn ist unbekannt. */
 trait NetworkMapValidation
 {
-    private static function ValidateScanData(mixed $data, bool $routes): ?string
+    private static function ValidateScanData(mixed $data, bool $routes, array &$uniqueLinks): ?string
     {
         if (($data->type ?? null) !== 'raw' || ($data->routes ?? null) !== $routes) {
             return 'The response does not match the requested scan type.';
@@ -30,17 +30,44 @@ trait NetworkMapValidation
         $links = [];
         foreach ($map->links as $link) {
             if (!$link instanceof \stdClass) {
-                return 'The network map contains an invalid or duplicate link.';
+                return 'The network map contains an invalid link.';
             }
             $source = self::MapEndpoint($link, 'source');
             $target = self::MapEndpoint($link, 'target');
-            if ($source === null || $target === null || $source === $target || isset($links[$source][$target])
-                || !self::ValidMapLink($link)) {
-                return 'The network map contains an invalid or duplicate link.';
+            if ($source === null || $target === null || $source === $target || !self::ValidMapLink($link)) {
+                return 'The network map contains an invalid link.';
             }
-            $links[$source][$target] = true;
+            if (isset($links[$source][$target])) {
+                if (!self::SameMapValue($links[$source][$target], $link)) {
+                    return 'The network map contains conflicting entries for the same link.';
+                }
+                continue;
+            }
+            $links[$source][$target] = $link;
+            $uniqueLinks[] = $link;
         }
         return null;
+    }
+
+    /** JSON-Objekte dürfen ihre Feldreihenfolge ändern. Typen, Listen und Zusatzfelder bleiben maßgeblich. */
+    private static function SameMapValue(mixed $first, mixed $second): bool
+    {
+        if ($first instanceof \stdClass && $second instanceof \stdClass) {
+            $first = (array) $first;
+            $second = (array) $second;
+        }
+        if (!\is_array($first) || !\is_array($second)) {
+            return $first === $second;
+        }
+        if (\count($first) !== \count($second)) {
+            return false;
+        }
+        foreach ($first as $key => $value) {
+            if (!\array_key_exists($key, $second) || !self::SameMapValue($value, $second[$key])) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static function MapAddress(mixed $address): ?string

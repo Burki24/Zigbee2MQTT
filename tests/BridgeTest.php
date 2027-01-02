@@ -380,12 +380,6 @@ class BridgeTest extends TestCase
             public bool $requestSent = false;
             public array $messages = [];
 
-            private function SendCheckedBridgeRequest(string $topic, array $payload): array|false
-            {
-                $this->requestSent = true;
-                return [];
-            }
-
             public function Translate(string $text): string
             {
                 return $text;
@@ -394,6 +388,12 @@ class BridgeTest extends TestCase
             public function LogMessage(string $message, int $severity): void
             {
                 $this->messages[] = ['message' => $message, 'severity' => $severity];
+            }
+
+            private function SendCheckedBridgeRequest(string $topic, array $payload): array|false
+            {
+                $this->requestSent = true;
+                return [];
             }
         };
 
@@ -810,11 +810,6 @@ class BridgeTest extends TestCase
         $bridge = new class($id) extends Zigbee2MQTTBridge {
             public array $unregisteredHooks = [];
 
-            protected function getTime(): int
-            {
-                return 100;
-            }
-
             public function restoreLegacyRuntimeState(): void
             {
                 $this->RegisterTimer('CheckNativeUpdatePublication', 1000, '');
@@ -843,6 +838,11 @@ class BridgeTest extends TestCase
                     $this->ReadAttributeArray('NativeMaintenanceKey'),
                     $this->ReadAttributeArray('NativeServiceUpdateStatus')
                 ];
+            }
+
+            protected function getTime(): int
+            {
+                return 100;
             }
 
             protected function UnregisterHook(string $HookPath): bool
@@ -3609,24 +3609,6 @@ class BridgeTest extends TestCase
             public string $backupKernelDirectory = '';
             public array $registeredMessages = [];
             public array $unregisteredMessages = [];
-            protected function HasActiveParent(): bool
-            {
-                return $this->parentActive;
-            }
-            protected function GetBackupKernelDirectory(): string
-            {
-                return $this->backupKernelDirectory !== '' ? $this->backupKernelDirectory : parent::GetBackupKernelDirectory();
-            }
-            protected function RegisterMessage(int $SenderID, int $Message): bool
-            {
-                $this->registeredMessages[] = [$SenderID, $Message];
-                return true;
-            }
-            protected function UnregisterMessage(int $SenderID, int $Message): bool
-            {
-                $this->unregisteredMessages[] = [$SenderID, $Message];
-                return true;
-            }
             public string $lastTopic = '';
             public array $lastPayload = [];
             public int $lastTimeout = -1;
@@ -3642,31 +3624,6 @@ class BridgeTest extends TestCase
             public function __construct(int $InstanceID, private array|bool $result)
             {
                 parent::__construct($InstanceID);
-            }
-
-            protected function SendData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
-            {
-                $this->lastTopic = $Topic;
-                $this->lastPayload = $Payload;
-                $this->lastTimeout = $Timeout;
-                $this->lastSensitive = false;
-
-                return $this->result;
-            }
-
-            protected function SendAsyncMqttRequest(string $Topic, array $Payload): array|bool
-            {
-                return $this->SendData($Topic, $Payload, 0);
-            }
-
-            protected function SendSensitiveData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
-            {
-                $this->lastTopic = $Topic;
-                $this->lastPayload = $Payload;
-                $this->lastTimeout = $Timeout;
-                $this->lastSensitive = true;
-
-                return $this->result;
             }
 
             public function readDiagnosticAttribute(string $name): array
@@ -3719,15 +3676,58 @@ class BridgeTest extends TestCase
                 ]));
             }
 
+            public function readPairingValue(string $ident): mixed
+            {
+                return $this->testValues[$ident] ?? null;
+            }
+            protected function HasActiveParent(): bool
+            {
+                return $this->parentActive;
+            }
+            protected function GetBackupKernelDirectory(): string
+            {
+                return $this->backupKernelDirectory !== '' ? $this->backupKernelDirectory : parent::GetBackupKernelDirectory();
+            }
+            protected function RegisterMessage(int $SenderID, int $Message): bool
+            {
+                $this->registeredMessages[] = [$SenderID, $Message];
+                return true;
+            }
+            protected function UnregisterMessage(int $SenderID, int $Message): bool
+            {
+                $this->unregisteredMessages[] = [$SenderID, $Message];
+                return true;
+            }
+
+            protected function SendData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
+            {
+                $this->lastTopic = $Topic;
+                $this->lastPayload = $Payload;
+                $this->lastTimeout = $Timeout;
+                $this->lastSensitive = false;
+
+                return $this->result;
+            }
+
+            protected function SendAsyncMqttRequest(string $Topic, array $Payload): array|bool
+            {
+                return $this->SendData($Topic, $Payload, 0);
+            }
+
+            protected function SendSensitiveData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
+            {
+                $this->lastTopic = $Topic;
+                $this->lastPayload = $Payload;
+                $this->lastTimeout = $Timeout;
+                $this->lastSensitive = true;
+
+                return $this->result;
+            }
+
             protected function LogMessage(string $Message, int $Type): bool
             {
                 $this->logMessages[] = ['message' => $Message, 'type' => $Type];
                 return true;
-            }
-
-            public function readPairingValue(string $ident): mixed
-            {
-                return $this->testValues[$ident] ?? null;
             }
 
             protected function ReadPropertyString(string $Name): string

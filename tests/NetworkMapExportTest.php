@@ -346,14 +346,14 @@ final class NetworkMapExportTest extends TestCase
             public int $failAt = 0;
             public bool $blockRegistry = false;
 
-            protected function SetBuffer(string $Name, string $Data): bool
-            {
-                return !($this->blockRegistry && $Name === 'NetworkMapTransfers') && parent::SetBuffer($Name, $Data);
-            }
-
             public function store(array $value): void
             {
                 $this->WriteAttributeArray('Topology', $value);
+            }
+
+            protected function SetBuffer(string $Name, string $Data): bool
+            {
+                return !($this->blockRegistry && $Name === 'NetworkMapTransfers') && parent::SetBuffer($Name, $Data);
             }
 
             protected function NetworkMapKernelDirectory(): string

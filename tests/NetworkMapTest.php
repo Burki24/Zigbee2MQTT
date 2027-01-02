@@ -269,6 +269,11 @@ class NetworkMapTest extends TestCase
             'self link'           => [['sourceIeeeAddr' => '0x0a', 'targetIeeeAddr' => '0x0A']],
             'conflicting source'  => [$link + ['source' => $nodes[1]]],
             'duplicate direction' => [$link, ['source' => $nodes[0], 'target' => $nodes[1]]],
+            'different quality'   => [$link + ['lqi' => 80], $link + ['lqi' => 81]],
+            'different types'     => [$link + ['extra' => 1], $link + ['extra' => '1']],
+            'different shapes'    => [$link + ['extra' => (object) []], $link + ['extra' => []]],
+            'different order'     => [$link + ['extra' => [1, 2]], $link + ['extra' => [2, 1]]],
+            'later conflict'      => [$link, $link, $link + ['routes' => []]],
             'invalid quality'     => [$link + ['lqi' => []]],
             'conflicting quality' => [$link + ['lqi' => 80, 'linkquality' => 90]],
             'invalid routes'      => [$link + ['routes' => (object) []]],
@@ -298,6 +303,42 @@ class NetworkMapTest extends TestCase
         $this->assertFalse($scan['running']);
         $this->assertNotEmpty($scan['error']);
         $this->assertTrue($map->StartNetworkScan(false));
+    }
+
+    public function testIdenticalLinksAreCountedOnceAndReportedOnlyForTheAffectedScan(): void
+    {
+        $map = $this->createMapTestDouble();
+        $nodes = [['ieeeAddr' => '0x01'], ['ieeeAddr' => '0x02']];
+        $route = ['destinationAddress' => 2, 'nextHopAddress' => 1, 'status' => 'ACTIVE'];
+        $link = ['source' => $nodes[0], 'target' => $nodes[1], 'lqi' => 80, 'routes' => [$route]];
+        $copy = array_reverse($link, true);
+        $copy['routes'] = [array_reverse($route, true)];
+        $reverse = ['source' => $nodes[1], 'target' => $nodes[0], 'routes' => []];
+        $map->ReceiveData($this->buildRawResponse(['nodes' => $nodes, 'links' => [$link, $copy, $reverse, $link]], true));
+
+        $export = json_decode($map->ExportNetworkMapRaw(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame([$link, $reverse], $export['links']);
+        $this->assertSame(2, $export['duplicate_links']);
+        $this->assertSame('', $map->readMapAttribute('Scan')['error']);
+        $view = json_decode($map->lastVisualizationValue, true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame(2, $view['summary']['links']);
+        $this->assertSame(1, $view['summary']['routes']);
+        $this->assertSame(0, $view['summary']['failures']);
+        $this->assertStringContainsString('Duplicate links skipped (2)', $view['scan']['status']);
+        $this->assertStringContainsString('Duplicate links skipped (2)', $map->GetConfigurationForm());
+
+        $changed = $link;
+        $changed['routes'][0]['status'] = 'INACTIVE';
+        $map->ReceiveData($this->buildRawResponse(['nodes' => $nodes, 'links' => [$link, $changed]], true));
+        $this->assertStringContainsString('conflicting entries', $map->readMapAttribute('Scan')['error']);
+        $this->assertSame($export, $map->readMapAttribute('Topology'));
+
+        $simple = ['sourceIeeeAddr' => '0x01', 'targetIeeeAddr' => '0x02'];
+        $map->ReceiveData($this->buildRawResponse(['nodes' => $nodes, 'links' => [$simple, $simple]], false));
+        $this->assertSame(1, $map->readMapAttribute('Topology')['duplicate_links']);
+        $map->ReceiveData($this->buildRawResponse(['nodes' => $nodes, 'links' => [$simple]], false));
+        $this->assertArrayNotHasKey('duplicate_links', $map->readMapAttribute('Topology'));
+        $this->assertStringNotContainsString('Duplicate links skipped', $map->GetConfigurationForm());
     }
 
     public function testUnencodableAdditionalDataDoesNotClearStoredMap(): void
@@ -979,6 +1020,16 @@ class NetworkMapTest extends TestCase
             public array $publishReasons = [];
             private string $baseTopic = 'zigbee2mqtt';
 
+            public function readMapAttribute(string $name): array
+            {
+                return $this->ReadAttributeArray($name);
+            }
+
+            public function writeMapAttribute(string $name, array $value): void
+            {
+                $this->WriteAttributeArray($name, $value);
+            }
+
             protected function SendData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
             {
                 $this->lastTopic = $Topic;
@@ -1029,16 +1080,6 @@ class NetworkMapTest extends TestCase
             {
                 $this->lastVisualizationValue = $Value;
                 return true;
-            }
-
-            public function readMapAttribute(string $name): array
-            {
-                return $this->ReadAttributeArray($name);
-            }
-
-            public function writeMapAttribute(string $name, array $value): void
-            {
-                $this->WriteAttributeArray($name, $value);
             }
         };
         $map->Create();

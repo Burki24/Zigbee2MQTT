@@ -29,7 +29,9 @@ Scanning is asynchronous; Symcon does not block while waiting and the form shows
 
 With QoS 1 or 2 and an MQTT 5 Client that supports per-publication confirmations, the scan status shows broker acceptance with its reason code. A rejection or no matching subscribers ends the local wait on the next status refresh. The last saved topology remains available. The new scan finishes when Zigbee2MQTT returns the matching topology.
 
-The module checks the response before saving it. A scan type mismatch, missing lists, or invalid or duplicate device or link entries end the scan with an error. The previous map remains available and you can start a new scan.
+When Zigbee2MQTT reports the same link multiple times with identical data, the module stores it once. The scan status shows how many duplicate entries were skipped. The map may be incomplete if, for example, a device returned part of its neighbor table more than once. In this case the RAW export includes the number of skipped entries in `duplicate_links`. Opposite directions remain separate.
+
+If entries for the same direction disagree on link quality, routes or any other field, the previous map remains available. The same applies to a scan type mismatch, missing lists, invalid entries or duplicate devices. You can start a new scan after an error.
 
 An explicitly empty link list is valid and replaces the previous links. Entry counts cannot establish whether Zigbee2MQTT captured every neighbor and route. The map still shows reported query failures.
 

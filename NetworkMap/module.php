@@ -468,12 +468,17 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
         }
 
         $data = $payload->data ?? null;
-        $error = self::ValidateScanData($data, $scan['routes']);
+        $links = [];
+        $error = self::ValidateScanData($data, $scan['routes'], $links);
         if ($error !== null) {
             $this->FinishScanWithError($this->Translate($error));
             return;
         }
-        $topology = ['nodes' => $data->value->nodes, 'links' => $data->value->links];
+        $topology = ['nodes' => $data->value->nodes, 'links' => $links];
+        $duplicates = \count($data->value->links) - \count($links);
+        if ($duplicates > 0) {
+            $topology['duplicate_links'] = $duplicates;
+        }
         if (!$this->CheckScanSession($scan)) {
             return;
         }
@@ -923,7 +928,7 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
         }
         if (($topology['captured_at'] ?? 0) > 0) {
             $summary = $this->BuildSummary($topology);
-            return \sprintf(
+            $status = \sprintf(
                 $this->Translate('Last analysis: %s | %d devices | %d links | %d routes | %d scan errors'),
                 self::FormatTimestamp($topology['captured_at']),
                 $summary['devices'],
@@ -931,6 +936,13 @@ class Zigbee2MQTTNetworkMap extends IPSModuleStrict
                 $summary['routes'],
                 $summary['failures']
             );
+            if (($topology['duplicate_links'] ?? 0) > 0) {
+                $status .= ' | ' . \sprintf(
+                    $this->Translate('Duplicate links skipped (%d). The map may be incomplete.'),
+                    $topology['duplicate_links']
+                );
+            }
+            return $status;
         }
         return $this->Translate('No network analysis available yet');
     }

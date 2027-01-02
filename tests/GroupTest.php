@@ -180,6 +180,12 @@ class GroupTest extends DumpInclude
             public array $sentPayloads = [];
             public string $sentTopic = '';
 
+            public function setColorModeForTest(string $mode): void
+            {
+                $this->RegisterVariableString('color_mode', 'Color Mode');
+                SetValue($this->GetIDForIdent('color_mode'), $mode);
+            }
+
             protected function ReadPropertyString(string $Name): string
             {
                 return match ($Name) {
@@ -194,12 +200,6 @@ class GroupTest extends DumpInclude
                 $this->sentTopic = $Topic;
                 $this->sentPayloads[] = $Payload;
                 return true;
-            }
-
-            public function setColorModeForTest(string $mode): void
-            {
-                $this->RegisterVariableString('color_mode', 'Color Mode');
-                SetValue($this->GetIDForIdent('color_mode'), $mode);
             }
         };
         $group->Create();
@@ -1223,6 +1223,16 @@ class GroupTest extends DumpInclude
                 parent::__construct($InstanceID);
             }
 
+            public function setExposesForTest(array $exposes): void
+            {
+                $this->WriteAttributeArray(self::ATTRIBUTE_EXPOSES, $exposes);
+            }
+
+            public function setGroupInfoForRefreshTest(array $groupInfo): void
+            {
+                $this->groupInfoForRefreshTest = $groupInfo;
+            }
+
             protected function SendData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
             {
                 throw new \RuntimeException('Group forms must not send synchronous MQTT requests');
@@ -1274,16 +1284,6 @@ class GroupTest extends DumpInclude
             protected function SendDebug(string $Message, string $Data, int $Format): bool
             {
                 return true;
-            }
-
-            public function setExposesForTest(array $exposes): void
-            {
-                $this->WriteAttributeArray(self::ATTRIBUTE_EXPOSES, $exposes);
-            }
-
-            public function setGroupInfoForRefreshTest(array $groupInfo): void
-            {
-                $this->groupInfoForRefreshTest = $groupInfo;
             }
         };
         $group->Create();
