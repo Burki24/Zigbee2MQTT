@@ -143,10 +143,12 @@ trait DeviceTransactions
         $base = $this->MQTTBaseTopic();
         $device = trim($this->ReadPropertyString(self::MQTT_TOPIC), '/');
         if ($base === '' || $device === '') {
+            $this->SendDebug('MQTT-Versand', $base === '' ? 'Das MQTT-Basistopic fehlt.' : 'Das MQTT-Topic der Instanz fehlt.', 0);
             return null;
         }
-        $recipient = $this->ConfiguredMQTTRecipient($device, $this->ReadMQTTRoutes());
+        $recipient = $this->ConfiguredMQTTRecipient($device, $this->ReadMQTTRoutes(), $reason);
         if ($recipient === null) {
+            $this->SendDebug('MQTT-Versand', 'Zielprüfung für den bestätigten Befehl fehlgeschlagen. ' . $reason, 0);
             return null;
         }
         $gateway = (int) IPS_GetInstance($this->InstanceID)['ConnectionID'];
@@ -160,6 +162,9 @@ trait DeviceTransactions
                 return null;
             }
             if (($session['offline'] ?? null) !== false || !\is_string($session['id'] ?? null) || !\is_bool($session['legacy'] ?? null)) {
+                $this->SendDebug('MQTT-Versand', ($session['offline'] ?? null) === true
+                    ? 'Die Bridge meldet Zigbee2MQTT als offline.'
+                    : 'Die Bridge liefert keine gültige MQTT-Sitzung.', 0);
                 return null;
             }
         }

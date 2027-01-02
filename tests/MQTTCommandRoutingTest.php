@@ -87,12 +87,15 @@ final class MQTTCommandRoutingTest extends TestCase
     public function testRetainedVersionCannotReenableAmbiguousLegacyCommands(): void
     {
         $this->inventory([self::A => 'Room/request', self::B => 'Room']);
-        $device = IPS\InstanceManager::getInstanceInterface($this->target('Room/request'));
+        $id = $this->target('Room/request');
+        $device = IPS\InstanceManager::getInstanceInterface($id);
         $this->report('state', ['state' => 'offline']);
         $this->report('info', ['version' => '2.14.4'], true);
         $this->report('state', ['state' => 'online']);
         $this->client->publications = [];
+        $before = \count(IPS\DebugServer::getDebugMessages($id));
         $sent = @$device->SendSetCommand(['state' => 'ON']);
+        $this->assertRejectionDebug($id, $before, 'MQTT-Versand', 'Endung /request');
         $this->assertSame([], $this->topics());
         $this->assertFalse($sent);
         $this->report('info', ['version' => '2.14.4']);
@@ -646,6 +649,97 @@ final class MQTTCommandRoutingTest extends TestCase
         $this->assertSame(['state_right' => 'OFF'], $this->payload(1));
     }
 
+    public static function rejectedInfoTargets(): iterable
+    {
+        yield 'changed IEEE' => [false, [self::B => 'Desk'], [], 'andere IEEE-Adresse'];
+        yield 'changed group ID' => [true, [], [15 => 'Desk'], 'andere Gruppen-ID'];
+        yield 'renamed device' => [false, [self::A => 'NewDesk'], [], 'anderes MQTT-Topic'];
+        yield 'renamed group' => [true, [], [14 => 'NewDesk'], 'anderes MQTT-Topic'];
+        yield 'missing device' => [false, [], [], 'fehlt in der Geräteliste'];
+        yield 'missing group' => [true, [], [], 'fehlt in der Gruppenliste'];
+        yield 'device replaced by group' => [false, [], [14 => 'Desk'], 'gehört zu einer Gruppe'];
+        yield 'group replaced by device' => [true, [self::A => 'Desk'], [], 'gehört zu einem Gerät'];
+        yield 'duplicate topic' => [false, [self::A => 'Desk'], [14 => 'Desk'], 'MQTT-Topic ist mehrdeutig'];
+        yield 'ambiguous IEEE alias' => [false, [self::A => 'Desk', self::B => self::A], [], 'IEEE-Adresse ist mehrdeutig'];
+        yield 'ambiguous group ID' => [true, [self::A => '14'], [14 => 'Desk'], 'Gruppen-ID ist mehrdeutig'];
+    }
+
+    #[DataProvider('rejectedInfoTargets')]
+    public function testInfoRejectionExplainsTheMismatchWithoutPublishing(bool $group, array $devices, array $groups, string $reason): void
+    {
+        $id = $this->target('Desk', $group);
+        $this->inventory($devices, $groups);
+        $this->assertInfoRejection($id, $group, $reason);
+    }
+
+    public function testInfoRejectionExplainsAmbiguousNameWhenUsingIeee(): void
+    {
+        $id = $this->target(self::A);
+        $this->inventory([self::A => 'Desk'], [14 => 'Desk']);
+        $this->assertInfoRejection($id, false, 'Friendly Name ist mehrdeutig');
+    }
+
+    public function testInfoRejectionExplainsParentTopicWithoutDeviceList(): void
+    {
+        $id = $this->target('Desk/Lamp');
+        $this->report('groups', [['friendly_name' => 'Desk', 'id' => 14, 'members' => []]]);
+        $this->assertInfoRejection($id, false, 'übergeordnete MQTT-Topic');
+    }
+
+    public function testInfoRejectionExplainsAmbiguousBridge(): void
+    {
+        $id = $this->target('Desk');
+        $this->instance(self::BRIDGE);
+        $this->assertInfoRejection($id, false, 'Mehrere Bridges');
+    }
+
+    #[DataProvider('rejectedInfoTargets')]
+    public function testRoutingDebugExplainsBlockedSwitchAndReports(bool $group, array $devices, array $groups, string $reason): void
+    {
+        $id = $this->target('Desk', $group);
+        $instance = IPS\InstanceManager::getInstanceInterface($id);
+        $this->receive($id, 'home/Desk', ['exposes' => [self::STATE], 'state' => 'OFF']);
+        $variable = IPS_GetObjectIDByIdent('state', $id);
+        $this->inventory($devices, $groups);
+        $this->client->publications = [];
+        $before = \count(IPS\DebugServer::getDebugMessages($id));
+        $instance->RequestAction('state', true);
+        $this->assertRejectionDebug($id, $before, 'MQTT-Versand', $reason);
+        $info = $group ? 'getGroupInfo' : 'getDeviceInfo';
+        foreach (['Desk', 'Desk/availability', 'SymconExtension/response/' . $info . '/Desk'] as $topic) {
+            $before = \count(IPS\DebugServer::getDebugMessages($id));
+            $this->receive($id, 'home/' . $topic, ['state' => $topic === 'Desk/availability' ? 'offline' : 'ON', 'note' => 'private-data']);
+            $this->assertRejectionDebug($id, $before, 'MQTT-Empfang', $reason);
+        }
+        $this->assertFalse(GetValue($variable));
+        $this->assertFalse(@IPS_GetObjectIDByIdent('device_status', $id));
+        $this->assertSame([], $this->topics());
+    }
+
+    public function testRoutingDebugForConfirmedAndExplicitCommandsAndRecovery(): void
+    {
+        $id = $this->target('Desk');
+        $device = IPS\InstanceManager::getInstanceInterface($id);
+        $this->inventory([self::B => 'Desk']);
+        $this->client->publications = [];
+        $before = \count(IPS\DebugServer::getDebugMessages($id));
+        $this->assertSame('unavailable', $device->RequestSet(['state' => 'ON'], 250)['status']);
+        $this->assertRejectionDebug($id, $before, 'MQTT-Versand', 'andere IEEE-Adresse');
+        $before = \count(IPS\DebugServer::getDebugMessages($id));
+        $this->assertFalse($device->CommandExt('Desk/set', '{"state":"ON"}'));
+        $this->assertRejectionDebug($id, $before, 'MQTT-Versand', 'andere IEEE-Adresse');
+        $this->assertSame([], $this->topics());
+
+        $this->inventory([self::A => 'Desk']);
+        $before = \count(IPS\DebugServer::getDebugMessages($id));
+        $this->assertTrue($device->SendSetCommand(['state' => 'ON']));
+        $this->receive($id, 'home/Desk', ['exposes' => [self::STATE], 'state' => 'ON']);
+        $this->assertTrue(GetValue(IPS_GetObjectIDByIdent('state', $id)));
+        $messages = array_column(\array_slice(IPS\DebugServer::getDebugMessages($id), $before), 'Message');
+        $this->assertNotContains('MQTT-Versand', $messages);
+        $this->assertNotContains('MQTT-Empfang', $messages);
+    }
+
     public static function unsafeTargets(): iterable
     {
         yield 'renamed device replaced' => [false, 'Desk', [self::A => 'NewDesk', self::B => 'Desk'], []];
@@ -735,9 +829,12 @@ final class MQTTCommandRoutingTest extends TestCase
     {
         $this->report('info', ['version' => '2.14.4']);
         $this->inventory([self::B => $other] + ($group ? [] : [self::A => 'Desk']), $group ? [14 => 'Desk'] : []);
-        $instance = IPS\InstanceManager::getInstanceInterface($this->target('Desk', $group));
+        $id = $this->target('Desk', $group);
+        $instance = IPS\InstanceManager::getInstanceInterface($id);
         $this->client->publications = [];
+        $before = \count(IPS\DebugServer::getDebugMessages($id));
         $sent = @$instance->Command($path, '{"state":"ON"}');
+        $this->assertRejectionDebug($id, $before, 'MQTT-Versand', $group || $path === 'left/request/set' ? 'relativen Befehls' : 'Endpunkt-Topic');
         $this->assertSame([], $this->topics());
         $this->assertFalse($sent);
     }
@@ -877,10 +974,15 @@ final class MQTTCommandRoutingTest extends TestCase
         $this->receive($child, 'home/Desk/availability', ['state' => 'ON', 'exposes' => [self::STATE]]);
         $state = IPS_GetObjectIDByIdent('state', $child);
         $before = $this->backdate($state);
+        $offset = \count(IPS\DebugServer::getDebugMessages($child));
         $this->receive($child, 'home/Desk/availability', ['state' => 'offline']);
+        $this->assertRejectionDebug($child, $offset, 'MQTT-Empfang', 'übergeordneten MQTT-Topics');
         $this->assertSame($before, IPS_GetVariable($state));
         $this->receive($this->bridge, 'home/Desk/availability', ['state' => 'offline']);
         $parent = $this->target('Desk');
+        $offset = \count(IPS\DebugServer::getDebugMessages($parent));
+        $this->receive($parent, 'home/Desk/availability', ['state' => 'offline']);
+        $this->assertRejectionDebug($parent, $offset, 'MQTT-Empfang', 'Verfügbarkeits-Topic');
         $instance = IPS\InstanceManager::getInstanceInterface($parent);
         (new ReflectionMethod($instance, 'SynchronizeDeviceAvailability'))->invoke($instance);
         $this->assertFalse(@IPS_GetObjectIDByIdent('device_status', $parent));
@@ -1071,13 +1173,16 @@ final class MQTTCommandRoutingTest extends TestCase
         $this->answerAs($id, 'Room');
         $source = IPS\InstanceManager::getInstanceInterface($id);
         $this->assertSame('ok', $source->RequestSet(['state' => 'ON'], 250)['status']);
-        $target = IPS\InstanceManager::getInstanceInterface($this->instance(self::DEVICE, ['MQTTTopic' => 'Room/response', 'IEEE' => self::B]));
+        $targetID = $this->instance(self::DEVICE, ['MQTTTopic' => 'Room/response', 'IEEE' => self::B]);
+        $target = IPS\InstanceManager::getInstanceInterface($targetID);
         $other = IPS\InstanceManager::getInstanceInterface($this->instance(self::DEVICE, ['MQTTTopic' => 'Room/response'], 'other'));
         $this->client->publications = [];
         $this->assertTrue($other->SendSetCommand(['state' => 'OFF']));
         $this->assertSame(['other/Room/response/set'], $this->topics());
         $this->client->publications = [];
+        $before = \count(IPS\DebugServer::getDebugMessages($targetID));
         $sent = @$target->SendSetCommand(['state' => 'OFF']);
+        $this->assertRejectionDebug($targetID, $before, 'MQTT-Versand', 'Antwort-Topic');
         $this->assertSame([], $this->topics());
         $this->assertFalse($sent);
     }
@@ -1102,6 +1207,29 @@ final class MQTTCommandRoutingTest extends TestCase
             $this->assertTrue($bridge->CommandExt('bridge/request/device/rename', json_encode($payload, JSON_THROW_ON_ERROR)), $name);
             $this->assertSame(['home/bridge/request/device/rename'], $this->topics());
             $this->assertSame($payload, $this->payload(0));
+        }
+    }
+
+    private function assertInfoRejection(int $id, bool $group, string $reason): void
+    {
+        $this->client->publications = [];
+        $before = \count(IPS\DebugServer::getDebugMessages($id));
+        IPS\InstanceManager::getInstanceInterface($id)->RequestAction($group ? 'RefreshGroupInfo' : 'UpdateInfo', true);
+        $this->assertSame([], $this->topics());
+        $this->assertRejectionDebug($id, $before, 'LoadDeviceInfo', $reason);
+    }
+
+    private function assertRejectionDebug(int $id, int $before, string $category, string $reason): void
+    {
+        $messages = array_filter(
+            \array_slice(IPS\DebugServer::getDebugMessages($id), $before),
+            static fn (array $entry): bool => $entry['Message'] === $category
+        );
+        $this->assertCount(1, $messages);
+        $data = reset($messages)['Data'];
+        $this->assertStringContainsString($reason, $data);
+        foreach (['Desk', self::A, self::B, 'private-data'] as $private) {
+            $this->assertStringNotContainsString($private, $data);
         }
     }
 

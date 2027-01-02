@@ -67,6 +67,8 @@
 
    Die Konfiguration entspricht grundsätzlich der Konfiguration der einzelnen [Zigbee2MQTT-Geräte](../Device/README.md#4-konfiguration). Statt einer IEEE-Adresse wird die Gruppen-ID angezeigt. Gruppen besitzen keine Geräteinformationen im engeren Sinn; Mitglieder, Optionen und Szenen werden über **Gruppeninformationen aktualisieren** aus Zigbee2MQTT übernommen.
 
+   Falls die MQTT-Zuordnung die Abfrage blockiert, nennt `LoadDeviceInfo` im Debug der Gruppe den Grund. Bei Schaltbefehlen steht der Grund unter `MQTT-Versand`, bei verworfenen Meldungen unter `MQTT-Empfang`. Vergleichen Sie bei einer abweichenden Gruppen-ID das MQTT-Topic und die Gruppen-ID mit den Angaben in Zigbee2MQTT.
+
    Die Geräte- und Endpoint-Auswahl verwendet den vorhandenen Gerätecache der Bridge mit demselben MQTT-Basistopic und demselben MQTT-Splitter. Beim Öffnen des Formulars und Auswählen eines Geräts wird keine vollständige Geräteliste per MQTT angefordert. Auch Geräte ohne eigene Symcon-Instanz sind über den Bridge-Cache auswählbar. Fehlt eine passende Bridge oder ihr Cache, bleiben lokale Geräteinstanzen und gespeicherte Gruppenmitglieder verfügbar; der Cache wird durch neue `bridge/devices`-Nachrichten aktualisiert.
 
    Bei einer Unterbrechung bleibt die Geräteliste derselben Verbindung sichtbar. Nach einem Wechsel des Splitters oder Basistopics wartet die Auswahl auf die Liste des neuen Netzes. Ältere Listen ohne Herkunftsangabe dienen nur der Offline-Anzeige bei der ersten Zuordnung.

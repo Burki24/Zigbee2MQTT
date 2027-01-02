@@ -1256,8 +1256,12 @@ final class DeviceCompatibilityTest extends TestCase
         $id = $this->variable('child_lock');
         $this->device->replaceCompatibilityRecord('{"version":1,"revision":"invalid"}');
         $this->device->restartWithEmptyBuffers();
+        $this->device->debugLog = [];
         $this->receive(['exposes' => self::childLock(), 'child_lock' => 'LOCK'], true);
         $this->device->WriteValueBoolean('child_lock', true);
+        $debug = implode("\n", $this->device->debugLog);
+        $this->assertStringContainsString('MQTT-Empfang Nachricht abgelehnt. Die Gerätedefinition', $debug);
+        $this->assertStringContainsString('MQTT-Versand Befehl abgelehnt. Die Gerätedefinition', $debug);
         $this->assertSame(0, IPS_GetVariable($id)['VariableUpdated']);
         $this->assertSame(self::childLock(true), $this->device->GetVariableMaintenanceInputs()['Exposes']);
         $this->assertSilent();

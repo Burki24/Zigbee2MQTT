@@ -90,6 +90,9 @@ trait SendData
             return true;
         }
 
+        $this->RejectMQTTCommand(!$allowRequestSuffix && str_ends_with(trim($name, '/'), '/request')
+            ? 'Die Endung /request macht das Ziel des klassischen Befehls mehrdeutig.'
+            : 'Der Friendly Name enthält ein reserviertes Pfadsegment für /get oder /set.');
         trigger_error(\sprintf($this->Translate('Ambiguous MQTT name "%s". Choose a different friendly name in Zigbee2MQTT.'), $name), E_USER_NOTICE);
         return false;
     }
@@ -480,7 +483,13 @@ trait SendData
             fn (): string => $Property === self::MQTT_BASE_TOPIC ? $this->MQTTBaseTopic() : $this->ReadPropertyString($Property),
             null
         );
-        if (!\is_string($configuredTopic) || trim($configuredTopic, '/') === '') {
+        if (!\is_string($configuredTopic)) {
+            return null;
+        }
+        if (trim($configuredTopic, '/') === '') {
+            $this->RejectMQTTCommand($Property === self::MQTT_BASE_TOPIC
+                ? 'Das MQTT-Basistopic fehlt.'
+                : 'Das MQTT-Topic der Instanz fehlt.');
             return null;
         }
         if ($Property === self::MQTT_TOPIC && !$this->ValidateClassicCommandTarget($configuredTopic)) {

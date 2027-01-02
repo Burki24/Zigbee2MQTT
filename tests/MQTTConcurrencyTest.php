@@ -872,6 +872,7 @@ final class MQTTConcurrencyTest extends TestCase
     public function testQueuedReportsDoNotCrossAReconnectToTheSameGateway(): void
     {
         $this->switches();
+        $offset = \count(IPS\DebugServer::getDebugMessages($this->deviceID));
         $this->device->afterWrite = function (): void
         {
             $this->device->afterWrite = null;
@@ -882,6 +883,8 @@ final class MQTTConcurrencyTest extends TestCase
         };
         $this->report(['state' => 'ON']);
         $this->assertSame([['state', true], ['state_right', true]], $this->device->writes);
+        $messages = \array_slice(IPS\DebugServer::getDebugMessages($this->deviceID), $offset);
+        $this->assertStringContainsString('Gepufferte Nachricht verworfen', implode("\n", array_column($messages, 'Data')));
     }
 
     public function testQueuedReportCannotFollowTheInstanceToAnotherGateway(): void

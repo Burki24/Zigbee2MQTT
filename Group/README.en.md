@@ -16,6 +16,8 @@ Represents a Zigbee2MQTT group as one Symcon instance. Group control sends comma
 
 Group configuration follows the [device instance](../Device/README.en.md#configuration-and-first-use). Use the correct MQTT base topic and group topic, connected to the same MQTT splitter as the matching Bridge. A group ID replaces the IEEE address. **Refresh group information** reads members, options, scenes and group exposes again.
 
+If MQTT routing blocks the refresh, look for `LoadDeviceInfo` in the group debug log. Check `MQTT-Versand` for rejected commands and `MQTT-Empfang` for discarded messages. If the group ID differs, compare the MQTT topic and group ID with the values in Zigbee2MQTT.
+
 ![Group configuration](imgs/config.png)
 
 The device/endpoint selector uses the existing device cache of the Bridge on the **same MQTT splitter and base topic**. Opening the form or selecting a device does not request a full device list via MQTT. Devices without a Symcon instance can be selected from this cache. Without a matching Bridge/cache, local instances and saved members remain available. New `bridge/devices` messages update the cache.

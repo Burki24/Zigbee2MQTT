@@ -1052,8 +1052,8 @@ abstract class ModulBase extends \IPSModuleStrict
             $this->LogMessage($this->Translate('MQTTTopic not configured.'), KL_WARNING);
             return false;
         }
-        if (!$this->AcceptMQTTReport($mqttTopic, false)) {
-            $this->SendDebug(__FUNCTION__, 'MQTT-Ziel stimmt nicht mit der Instanz überein.', 0);
+        if ($this->ConfiguredMQTTRecipient($mqttTopic, $this->ReadMQTTRoutes(), $reason) === null) {
+            $this->SendDebug(__FUNCTION__, 'MQTT-Ziel stimmt nicht mit der Instanz überein. ' . $reason, 0);
             return false;
         }
         $topic = self::SYMCON_EXTENSION_REQUEST . static::$ExtensionTopic . $mqttTopic;

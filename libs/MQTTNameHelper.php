@@ -100,21 +100,28 @@ trait MQTTNameHelper
     }
 
     /** Nur bereits empfangene Listen der passenden Bridge, ohne zusätzliche MQTT-Abfrage. */
-    protected function ReadMQTTInventory(): ?array
+    protected function ReadMQTTInventory(?string &$reason = null): ?array
     {
+        $reason = null;
         if (!isset($this->InstanceID) || !IPS_InstanceExists($this->InstanceID)) {
             return [];
         }
         $bridge = $this->ResolveMQTTBridge();
         if ($bridge === null) {
+            $reason = 'Mehrere Bridges passen zum MQTT-Gateway und Basistopic.';
             return null;
         }
         if ($bridge !== false) {
             try {
                 $json = $bridge === $this->InstanceID ? $this->GetConfiguratorSnapshot() : \Z2M_GetConfiguratorSnapshot($bridge);
                 $snapshot = \is_string($json) ? json_decode($json, true) : null;
-                return \is_array($snapshot) ? $snapshot : null;
+                if (!\is_array($snapshot)) {
+                    $reason = 'Die Bridge hat ungültige Geräte- und Gruppendaten geliefert.';
+                    return null;
+                }
+                return $snapshot;
             } catch (\Throwable $error) {
+                $reason = 'Die Geräte- und Gruppendaten der Bridge konnten nicht gelesen werden.';
                 $this->SendDebug(__FUNCTION__, $error->getMessage(), 0);
                 return null;
             }

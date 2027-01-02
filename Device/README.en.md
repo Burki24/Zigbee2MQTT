@@ -43,6 +43,8 @@ When you create a device or change its gateway, base topic, device topic or IEEE
 
 After creation, check the IEEE address/topic/model, refresh the information if the Zigbee2MQTT definition changed, inspect **Variables**, and check the active visualization. Change device options, binding and reporting only when the intended behavior and device support are clear. Test commands through the corresponding variables or test center; battery devices may need waking.
 
+If MQTT routing blocks the refresh, look for `LoadDeviceInfo` in the instance debug log. Check `MQTT-Versand` for rejected commands and `MQTT-Empfang` for discarded state and availability reports. If the bridge reports a different IEEE address, compare the instance's address and MQTT topic with the device in Zigbee2MQTT.
+
 **Single and bulk updates.** Use **Update instances** on the bridge to add new device variables while keeping existing presentations. For new options or changed limits, select **Refresh device information** on the individual device. This can change the module default. Custom presentations, profiles and actions retain priority. Check the limits of any custom presentation.
 
 **Numeric write limits.** After either refresh, commands use the latest device limits and step sizes even if a slider still shows the old range. The module checks values after conversion to device units. Steps start at the specified minimum or at zero if no minimum is given. Explicit device presets remain available. One invalid value cancels the entire command. Previously reported values are preserved. Review your automations when limits change.

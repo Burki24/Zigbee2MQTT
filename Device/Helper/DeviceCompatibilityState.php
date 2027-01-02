@@ -68,32 +68,34 @@ trait DeviceCompatibilityState
     {
         $policy = $this->DevicePolicy();
         if (DeviceCompatibility::ProtectedIdent($policy, $ident)) {
-            return false;
+            return $this->RejectMQTTCommand(!empty($policy['blocked'])
+                ? 'Die Gerätedefinition ist nicht verfügbar oder passt nicht mehr zur Instanz.'
+                : 'Die aktuelle Gerätedefinition gibt diese Variable nicht mehr zur Bedienung frei.');
         }
         $field = $policy['fields'][$ident] ?? null;
         if (!$field) {
             return null;
         }
         if (!($field['access'] & 2)) {
-            return false;
+            return $this->RejectMQTTCommand('Die Gerätedefinition erlaubt keinen Schreibzugriff auf diese Variable.');
         }
         if ($field['type'] !== 'binary') {
             return null;
         }
         $entry = $policy['original'][$ident] ?? null;
         if (!empty($field['lock']) && (empty($entry['id']) || ($entry['existing'] && empty($entry['approved'])))) {
-            return false;
+            return $this->RejectMQTTCommand('Die Schlossaktion ist für diese Variable nicht freigegeben.');
         }
         $localValue = $value;
         if (\is_bool($value)) {
             $tokens = $entry['tokens'] ?? $field['tokens'];
             if (count($tokens) < 2) {
-                return false;
+                return $this->RejectMQTTCommand('Die Zuordnung der beiden Schaltwerte ist unvollständig.');
             }
             $value = $tokens[$value ? 0 : 1];
         }
         if (!\in_array($value, $field['tokens'], true)) {
-            return false;
+            return $this->RejectMQTTCommand('Der Schaltwert ist in der aktuellen Gerätedefinition nicht vorgesehen.');
         }
         return !empty($field['lock']) ? $this->SendSetCommand([$ident => $value])
             : $this->SendSetCommandAndUpdateLocalIfNoFeedback($ident, $localValue, [$ident => $value], __FUNCTION__);
@@ -102,6 +104,7 @@ trait DeviceCompatibilityState
     protected function CompatibleReport(array $payload, bool $retained, array $policy): array
     {
         if (!empty($policy['blocked'])) {
+            $this->SendDebug('MQTT-Empfang', 'Nachricht abgelehnt. Die Gerätedefinition ist nicht verfügbar oder passt nicht mehr zur Instanz.', 0);
             return [];
         }
         $fields = $policy['fields'];

@@ -138,12 +138,18 @@ trait PayloadProcessingHelper
                 }
                 foreach ($batch as [$scope, $message, $arrival]) {
                     try {
-                        if ($scope === null || (!$this->BUFFER_MQTT_SUSPENDED && $scope === $this->ReportScope())) {
-                            // Auch ältere Puffereinträge und inzwischen geänderte Gerätezuordnungen berücksichtigen.
-                            $message = $this->ProtectReportFrame($message);
-                            if ($message !== null) {
-                                $this->DispatchMQTTMessage($message, $arrival);
-                            }
+                        if ($scope !== null && $this->BUFFER_MQTT_SUSPENDED) {
+                            $this->SendDebug('MQTT-Empfang', 'Gepufferte Nachricht verworfen. Die MQTT-Verarbeitung ist ausgesetzt.', 0);
+                            continue;
+                        }
+                        if ($scope !== null && $scope !== $this->ReportScope()) {
+                            $this->SendDebug('MQTT-Empfang', 'Gepufferte Nachricht verworfen. Die Sitzung oder die MQTT-Zuordnung hat sich geändert.', 0);
+                            continue;
+                        }
+                        // Auch ältere Puffereinträge und inzwischen geänderte Gerätezuordnungen berücksichtigen.
+                        $message = $this->ProtectReportFrame($message);
+                        if ($message !== null) {
+                            $this->DispatchMQTTMessage($message, $arrival);
                         }
                     } catch (\Throwable $error) {
                         // Folgemeldungen weiterhin zustellen und danach den ersten Fehler weitergeben.
@@ -198,7 +204,7 @@ trait PayloadProcessingHelper
         $retained = (bool) ($messageData['Retain'] ?? false);
         $receivedTopic = (string) $messageData['Topic'];
         if (!$this->IsExpectedReceiveTopic($receivedTopic, $baseTopic, $mqttTopic)) {
-            $this->SendDebug(__FUNCTION__, 'Ignoriere fremdes MQTT-Topic: ' . $receivedTopic, 0);
+            $this->SendDebug('MQTT-Empfang', 'Nachricht abgelehnt. Das Topic gehört weder zur Instanz noch zu einem erwarteten Antwort-Topic.', 0);
             return [false, false];
         }
 

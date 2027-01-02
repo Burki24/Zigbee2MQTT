@@ -100,7 +100,7 @@ trait DeviceActionHelper
         if ($this instanceof \Zigbee2MQTTDevice) {
             $guard = $this->ReadAttributeArray(self::ATTRIBUTE_VARIABLE_UPDATE_GUARDS)[$ident] ?? null;
             if ($guard !== null && $guard['id'] === $this->GetObjectIDByIdent($ident)) {
-                return false;
+                return $this->RejectMQTTCommand('Die Aktion ist nach einer Änderung der Variablendefinition gesperrt.');
             }
             $result = $this->HandleCompatibilityAction($ident, $value);
             if ($result !== null) {

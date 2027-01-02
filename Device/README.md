@@ -94,6 +94,8 @@ Die Konfiguration priorisiert die tägliche Bedienung: **Visualisierung** bleibt
 1. **Geräteinformationen prüfen oder neu abrufen**
    Kontrollieren Sie, ob Gerätebild, Modell-Link, IEEE-Adresse und MQTT-Topic passen. Wenn Zigbee2MQTT neue oder geänderte Exposes liefert, können die Informationen über **Geräteinformationen aktualisieren** neu geladen werden. Eine erfolgreiche Aktualisierung wird im Formular bestätigt. Eine dabei erkannte, bislang nicht konfigurierte IEEE-Adresse wird nur als noch nicht gespeicherter Formularwert eingetragen. Prüfen Sie die Adresse und klicken Sie anschließend regulär auf **Übernehmen**, um sie zu speichern.
 
+   Falls die MQTT-Zuordnung die Abfrage blockiert, nennt `LoadDeviceInfo` im Debug der Instanz den Grund. Bei Schaltbefehlen steht der Grund unter `MQTT-Versand`, bei verworfenen Status- und Verfügbarkeitsmeldungen unter `MQTT-Empfang`. Meldet die Bridge eine andere IEEE-Adresse, vergleichen Sie die Adresse und das MQTT-Topic der Instanz mit dem Gerät in Zigbee2MQTT.
+
 2. **Variablen prüfen**
    Öffnen Sie unter **Erweiterte Geräteeinstellungen** den Bereich **Variablen** und prüfen Sie, welche Werte angelegt, deaktiviert, gelöscht oder noch nicht angelegt sind. Deaktivierte Variablen werden nicht automatisch neu erzeugt, können dort aber später wieder aktiviert werden.
 
