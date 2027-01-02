@@ -75,6 +75,7 @@
                 },
                 {
                     "type": "Label",
+                    "name": "NoDeviceData",
                     "caption": "Zigbee2MQTT returned no device data. Check whether the Symcon extension is installed and up to date.",
                     "visible": false
                 }

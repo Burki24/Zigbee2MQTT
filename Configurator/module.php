@@ -93,6 +93,8 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
         parent::ApplyChanges();
         $this->SetTimerInterval(self::REFRESH_TIMER, 0);
         $this->Multi_ConfiguratorCache = [];
+        $this->ConfiguratorFieldHashes = [];
+        $this->ConfiguratorPublishedHashes = [];
         $this->ConfiguratorForceRefresh = false;
         $this->ConfiguratorScheduled = false;
 
@@ -119,7 +121,7 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
      *
      * @return void
      *
-     * @uses Zigbee2MQTTConfigurator::ReloadForm();
+     * @uses Zigbee2MQTTConfigurator::RefreshConfigurator()
      */
     public function RequestAction(string $ident, mixed $value): void
     {
@@ -128,13 +130,9 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
                 $this->RefreshConfigurator();
                 break;
             case 'ReloadForm':
-                $cache = $this->Multi_ConfiguratorCache;
-                if (\is_array($cache)) {
-                    unset($cache['checked']);
-                    $this->Multi_ConfiguratorCache = $cache;
-                }
                 $this->ConfiguratorForceRefresh = true;
-                $this->ReloadForm();
+                $this->UpdateFormField('ListStatus', 'caption', $this->Translate('Showing local data. Updating in the background.'));
+                $this->ScheduleConfiguratorRefresh();
                 break;
         }
     }
@@ -236,7 +234,8 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
         if (($this->GetStatus() == IS_CREATING) || (IPS_GetKernelRunlevel() != KR_READY)) {
             return json_encode($Form);
         }
-        $Form['elements'][] = ['type' => 'Label', 'name' => 'BridgeAssignment', 'caption' => $this->BridgeAssignmentCaption()];
+        $assignment = $this->BridgeAssignmentCaption();
+        $Form['elements'][] = ['type' => 'Label', 'name' => 'BridgeAssignment', 'caption' => $assignment];
         if (!$this->HasActiveParent()) {
             $Form['actions'][0]['expanded'] = false;
             $Form['actions'][1]['expanded'] = false;
@@ -260,26 +259,47 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
         }
         $snapshot = $this->ReadConfiguratorSnapshot();
         $expired = ($snapshot['checked'] ?? 0) < $this->getTime() - self::CACHE_TTL;
-        if ($expired && !$this->ConfiguratorScheduled && !$this->ConfiguratorRunning) {
-            $this->SetTimerInterval(self::REFRESH_TIMER, 100);
-            $this->ConfiguratorScheduled = true;
-        }
-        $currentDevices = $this->IsCurrentList($snapshot, 'devices');
-        $currentGroups = $this->IsCurrentList($snapshot, 'groups');
-        $status = match (true) {
-            $expired                            => 'Showing local data. Updating in the background.',
-            !($snapshot['online'] ?? false)     => 'Zigbee2MQTT does not respond!',
-            !$currentDevices || !$currentGroups => 'Some lists are unavailable or outdated.',
-            default                             => 'Lists are up to date.'
-        };
-        $Form['elements'][] = ['type' => 'Label', 'caption' => $this->Translate($status)];
+        $fields = $this->ConfiguratorFields($snapshot, $expired || $this->ConfiguratorForceRefresh || $this->ConfiguratorRunning, $assignment);
+        $Form['elements'][] = ['type' => 'Label', 'name' => 'ListStatus'] + $fields['ListStatus'];
         $Form['elements'][] = [
             'type'    => 'Button', 'caption' => $this->Translate('Refresh lists'),
             'onClick' => 'IPS_RequestAction($id, "ReloadForm", true);'
         ];
+        $Form['elements'][] = ['type' => 'Label', 'name' => 'MQTTNameWarnings'] + $fields['MQTTNameWarnings'];
+        $Form['actions'][0]['items'][0] = array_replace($Form['actions'][0]['items'][0], $fields['DeviceConfigurator']);
+        $Form['actions'][0]['items'][1] = array_replace($Form['actions'][0]['items'][1], $fields['NoDeviceData']);
+        $Form['actions'][1]['items'][0] = array_replace($Form['actions'][1]['items'][0], $fields['GroupConfigurator']);
+        $this->ConfiguratorFieldHashes = $this->ConfiguratorHashes($fields);
+        if ($expired) {
+            $this->ScheduleConfiguratorRefresh();
+        }
+        $json = json_encode($Form);
+        $this->SendDebug('Form', $json, 0);
+        return $json;
+    }
+
+    private function ScheduleConfiguratorRefresh(): void
+    {
+        if (!$this->ConfiguratorScheduled && !$this->ConfiguratorRunning && $this->HasActiveParent() && $this->MQTTBaseTopic() !== '') {
+            $this->ConfiguratorScheduled = true;
+            $this->SetTimerInterval(self::REFRESH_TIMER, 100);
+        }
+    }
+
+    /** Formular und Feldaktualisierung verwenden dieselben Zuordnungen und Freigaben zur Neuanlage. */
+    private function ConfiguratorFields(array $snapshot, bool $updating, string $assignment): array
+    {
+        $BaseTopic = $snapshot['scope'][1];
+        $currentDevices = $this->IsCurrentList($snapshot, 'devices');
+        $currentGroups = $this->IsCurrentList($snapshot, 'groups');
+        $status = match (true) {
+            $updating                           => 'Showing local data. Updating in the background.',
+            !($snapshot['online'] ?? false)     => 'Zigbee2MQTT does not respond!',
+            !$currentDevices || !$currentGroups => 'Some lists are unavailable or outdated.',
+            default                             => 'Lists are up to date.'
+        };
         $Devices = $this->NormalizeDevices($snapshot['devices']['list'] ?? []);
         $Groups = $this->NormalizeGroups($snapshot['groups']['list'] ?? []);
-        $Form['actions'][0]['items'][1]['visible'] = $Devices === [];
         $this->SendDebug('NetworkDevices', 'Count: ' . \count($Devices), 0);
         $IPSDevicesByIEEE = $this->GetIPSInstancesByIEEE(); // ALLE Device-Instanzen mit IEEE holen
         $this->SendDebug('IPS Devices IEEE', json_encode($IPSDevicesByIEEE), 0);
@@ -287,15 +307,6 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
         $IPSGroupByTopic = $this->GetIPSInstancesByBaseTopic(self::GUID_MODULE_GROUP, $BaseTopic);
         // Include locally configured names even when the network snapshot is stale or already renamed.
         $ambiguousNames = self::MQTTNameWarnings($Devices, $Groups, $IPSDevicesByTopic, $IPSGroupByTopic);
-        if ($ambiguousNames !== []) {
-            $Form['elements'][] = [
-                'type'    => 'Label',
-                'caption' => $this->Translate('These MQTT names may cause commands to reach the wrong target. Review them before upgrading Zigbee2MQTT.')
-            ];
-            foreach ($ambiguousNames as $name) {
-                $Form['elements'][] = ['type' => 'Label', 'caption' => $name];
-            }
-        }
         $this->SendDebug('IPS Devices Topic', json_encode($IPSDevicesByTopic), 0);
         $paths = [];
         // Ein neuer Besitzer des alten Topics darf keine gebundene Instanz übernehmen.
@@ -481,13 +492,54 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
             ];
         }
 
-        $Form['actions'][0]['items'][0]['values'] = $valuesDevices;
-        $Form['actions'][0]['items'][0]['rowCount'] = (count($valuesDevices) > 15 ? 15 : count($valuesDevices) + 1);
-        $Form['actions'][1]['items'][0]['values'] = $valuesGroups;
-        $Form['actions'][1]['items'][0]['rowCount'] = (count($valuesGroups) > 15 ? 15 : count($valuesGroups) + 1);
-        $json = json_encode($Form);
-        $this->SendDebug('Form', $json, 0);
-        return $json;
+        $warning = $ambiguousNames === [] ? '' : $this->Translate('These MQTT names may cause commands to reach the wrong target. Review them before upgrading Zigbee2MQTT.')
+            . "\n" . implode("\n", $ambiguousNames);
+        return [
+            'DeviceConfigurator' => ['values' => $valuesDevices, 'rowCount' => count($valuesDevices) > 15 ? 15 : count($valuesDevices) + 1],
+            'GroupConfigurator'  => ['values' => $valuesGroups, 'rowCount' => count($valuesGroups) > 15 ? 15 : count($valuesGroups) + 1],
+            'NoDeviceData'       => ['visible' => $Devices === []],
+            'BridgeAssignment'   => ['caption' => $assignment],
+            'MQTTNameWarnings'   => ['caption' => $warning, 'visible' => $warning !== ''],
+            'ListStatus'         => ['caption' => $this->Translate($status)]
+        ];
+    }
+
+    /** Nur Prüfsummen speichern, keine zweite Kopie der möglicherweise großen Tabellen. */
+    private function ConfiguratorHashes(array $fields): array
+    {
+        $hashes = [];
+        foreach ($fields as $name => $parameters) {
+            foreach ($parameters as $key => $value) {
+                $hashes[$name][$key] = hash('sha256', serialize($value));
+            }
+        }
+        return $hashes;
+    }
+
+    /** Ein Aufruf der Gerätesuche ersetzt nicht die zuletzt an offene Editoren gesendeten Daten. */
+    private function UpdateConfiguratorFields(array $snapshot): void
+    {
+        $fields = $this->ConfiguratorFields($snapshot, (bool) $this->ConfiguratorForceRefresh, $this->BridgeAssignmentCaption());
+        $hashes = $this->ConfiguratorHashes($fields);
+        if ($snapshot['scope'] !== $this->ConfiguratorScope()) {
+            return;
+        }
+        $initial = $this->ConfiguratorFieldHashes;
+        $published = $this->ConfiguratorPublishedHashes;
+        foreach ($fields as $name => $parameters) {
+            foreach ($parameters as $key => $value) {
+                $hash = $hashes[$name][$key];
+                if ($name !== 'ListStatus' && ($initial[$name][$key] ?? null) === $hash
+                    && ($published[$name][$key] ?? $hash) === $hash) {
+                    continue;
+                }
+                if (!$this->UpdateFormField($name, $key, \is_array($value) ? json_encode($value, JSON_THROW_ON_ERROR) : $value)) {
+                    unset($hashes[$name][$key]);
+                }
+            }
+        }
+        $this->ConfiguratorFieldHashes = $hashes;
+        $this->ConfiguratorPublishedHashes = $hashes;
     }
 
     /**
@@ -589,12 +641,29 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
         $force = $this->ConfiguratorForceRefresh;
         $this->ConfiguratorForceRefresh = false;
         try {
+            $snapshot = $this->FetchConfiguratorSnapshot($force);
+            if ($snapshot !== null && $snapshot['scope'] === $this->ConfiguratorScope()) {
+                $snapshot['checked'] = $this->getTime();
+                $this->Multi_ConfiguratorCache = $snapshot;
+                $this->UpdateConfiguratorFields($this->ReadConfiguratorSnapshot());
+            }
+        } finally {
+            $this->ConfiguratorRunning = false;
+            if ($this->ConfiguratorForceRefresh) {
+                $this->ScheduleConfiguratorRefresh();
+            }
+        }
+    }
+
+    private function FetchConfiguratorSnapshot(bool $force): ?array
+    {
+        try {
             $snapshot = $this->ReadConfiguratorSnapshot();
             $snapshot['online'] = @$this->RequestOptions();
             if ($snapshot['online']) {
                 foreach (['devices' => 'getDevicesLight', 'groups' => 'getGroups'] as $key => $request) {
                     if ($snapshot['scope'] !== $this->ConfiguratorScope()) {
-                        return;
+                        return null;
                     }
                     if (!$force && $this->IsCurrentList($snapshot, $key)) {
                         continue;
@@ -605,21 +674,14 @@ class Zigbee2MQTTConfigurator extends IPSModuleStrict
                     }
                 }
             }
-            if ($snapshot['scope'] === $this->ConfiguratorScope()) {
-                $snapshot['checked'] = $this->getTime();
-                $this->Multi_ConfiguratorCache = $snapshot;
-            }
         } catch (\Throwable $error) {
             $this->SendDebug(__FUNCTION__, $error->getMessage(), 0);
-            if (isset($snapshot) && $snapshot['scope'] === $this->ConfiguratorScope()) {
-                $snapshot['online'] = false;
-                $snapshot['checked'] = $this->getTime();
-                $this->Multi_ConfiguratorCache = $snapshot;
+            if (!isset($snapshot)) {
+                return null;
             }
-        } finally {
-            $this->ConfiguratorRunning = false;
-            $this->ReloadForm();
+            $snapshot['online'] = false;
         }
+        return $snapshot;
     }
 
     /**

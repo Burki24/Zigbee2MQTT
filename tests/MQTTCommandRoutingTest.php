@@ -1142,7 +1142,7 @@ final class MQTTCommandRoutingTest extends TestCase
         $this->target('Desk', true);
         $config = IPS\InstanceManager::getInstanceInterface($this->instance(self::CONFIGURATOR));
         $form = json_decode($config->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
-        $labels = array_column($form['elements'], 'caption');
+        $labels = explode("\n", array_column($form['elements'], 'caption', 'name')['MQTTNameWarnings']);
         foreach (['Room', 'Room/response', 'Desk', 'Desk/availability'] as $name) {
             $this->assertCount(1, array_keys($labels, $name, true), $name);
         }
@@ -1160,7 +1160,7 @@ final class MQTTCommandRoutingTest extends TestCase
         $this->instance(self::GROUP, ['MQTTTopic' => 'Room', 'GroupId' => 15]);
         $config = IPS\InstanceManager::getInstanceInterface($this->instance(self::CONFIGURATOR));
         $form = json_decode($config->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
-        $labels = array_column($form['elements'], 'caption');
+        $labels = explode("\n", array_column($form['elements'], 'caption', 'name')['MQTTNameWarnings']);
         $this->assertNotContains('Desk', $labels);
         $this->assertCount(1, array_keys($labels, 'Hall', true));
         $this->assertCount(1, array_keys($labels, 'Room', true));

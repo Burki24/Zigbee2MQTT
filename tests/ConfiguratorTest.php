@@ -198,40 +198,7 @@ class ConfiguratorTest extends DumpInclude
         IPS_SetProperty($bridgeID, 'MQTTBaseTopic', 'zigbee2mqtt');
         IPS_ApplyChanges($bridgeID);
         IPS_ConnectInstance($bridgeID, $splitterID);
-        $configurator = new class($configuratorID) extends Zigbee2MQTTConfigurator {
-            public array $devices = [];
-            public array $requests = [];
-            public array $groups = [];
-            public bool $online = true;
-            public int $now = 1700000000;
-
-            protected function getTime(): int
-            {
-                return $this->now;
-            }
-
-            protected function HasActiveParent(): bool
-            {
-                return true;
-            }
-
-            protected function ReadPropertyString(string $Name): string
-            {
-                return IPS_GetProperty($this->InstanceID, $Name);
-            }
-
-            protected function SendData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
-            {
-                $this->requests[] = $Topic;
-                return match ($Topic) {
-                    '/bridge/request/options'                        => ['status' => $this->online ? 'ok' : 'error'],
-                    '/SymconExtension/lists/request/getDevicesLight' => ['list' => $this->devices],
-                    '/SymconExtension/lists/request/getGroups'       => ['list' => $this->groups],
-                    default                                          => false
-                };
-            }
-        };
-        $configurator->Create();
+        $configurator = $this->refreshFixture($configuratorID);
         $coordinator = ['friendly_name' => 'Coordinator', 'ieeeAddr' => '0x0000000000000001', 'networkAddress' => 0, 'type' => 'Coordinator'];
 
         foreach ([[], [$coordinator]] as $devices) {
@@ -272,7 +239,12 @@ class ConfiguratorTest extends DumpInclude
         $this->assertSame('2', $groups['Wohnzimmer/Neu']['DevicesCount']);
         $configurator->now += 61;
         $configurator->online = false;
+        $configurator->updates = [];
+        $configurator->GetConfigurationForm();
         $configurator->RequestAction('RefreshConfigurator', true);
+        $this->assertSame('Zigbee2MQTT does not respond!', $configurator->updates['ListStatus']['caption']);
+        $offline = json_decode($configurator->updates['DeviceConfigurator']['values'], true, flags: JSON_THROW_ON_ERROR);
+        $this->assertArrayNotHasKey('create', array_column($offline, null, 'topic')['Wohnzimmer/Neu']);
         $form = json_decode($configurator->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
         $rows = array_column($form['actions'][0]['items'][0]['values'], null, 'topic');
         $this->assertArrayNotHasKey('create', $rows['Wohnzimmer/Neu']);
@@ -282,7 +254,84 @@ class ConfiguratorTest extends DumpInclude
         $fresh = json_decode($configurator->GetConfigurationForm(), true, flags: JSON_THROW_ON_ERROR);
         $freshRows = array_column($fresh['actions'][0]['items'][0]['values'], null, 'topic');
         $this->assertArrayHasKey('create', $freshRows['Wohnzimmer/Neu']);
+        $this->assertSame($freshRows, array_column(json_decode($configurator->updates['DeviceConfigurator']['values'], true, flags: JSON_THROW_ON_ERROR), null, 'topic'));
+        $this->assertSame(0, $configurator->reloads);
         $this->assertSame($deviceID, $rows['Wohnzimmer/Licht']['instanceID']);
+    }
+
+    public function testDiscoveryAndManualRefreshLeaveUnchangedTablesAlone(): void
+    {
+        $gateway = IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID);
+        $id = IPS_CreateInstance(self::CONFIGURATOR_MODULE_ID);
+        IPS_SetProperty($id, 'MQTTBaseTopic', 'zigbee2mqtt');
+        IPS_ConnectInstance($id, $gateway);
+        IPS_ApplyChanges($id);
+        $this->CreateConfiguredDevice('zigbee2mqtt', 'Desk', $gateway);
+        $configurator = $this->refreshFixture($id);
+        $configurator->devices = [['friendly_name' => 'Desk', 'ieeeAddr' => '0x' . substr(sha1('Desk'), 0, 16), 'type' => 'Router']];
+        $configurator->GetConfigurationForm();
+        $this->assertSame([], $configurator->requests);
+        $configurator->RequestAction('RefreshConfigurator', true);
+        $this->assertSame(0, $configurator->reloads);
+        $this->assertArrayHasKey('values', $configurator->updates['DeviceConfigurator']);
+        $this->assertFalse($configurator->updates['NoDeviceData']['visible']);
+        $this->assertSame('Lists are up to date.', $configurator->updates['ListStatus']['caption']);
+        $this->assertArrayNotHasKey('GroupConfigurator', $configurator->updates);
+
+        for ($i = 0; $i < 2; ++$i) {
+            $configurator->updates = [];
+            $configurator->now += 61;
+            $configurator->GetConfigurationForm();
+            $configurator->GetConfigurationForm();
+            $this->assertSame(100, $configurator->timer());
+            $configurator->RequestAction('RefreshConfigurator', true);
+            $this->assertSame(0, $configurator->timer());
+            $this->assertSame(0, $configurator->reloads);
+            $this->assertArrayNotHasKey('DeviceConfigurator', $configurator->updates);
+            $this->assertArrayNotHasKey('GroupConfigurator', $configurator->updates);
+        }
+
+        $configurator->groups = [['id' => 14, 'friendly_name' => 'Desk/request', 'members' => []]];
+        $configurator->requests = $configurator->updates = [];
+        $configurator->RequestAction('ReloadForm', true);
+        $this->assertSame(100, $configurator->timer());
+        $this->assertSame([], $configurator->requests);
+        $configurator->RequestAction('RefreshConfigurator', true);
+        $this->assertCount(3, $configurator->requests);
+        $this->assertSame(0, $configurator->reloads);
+        $this->assertArrayNotHasKey('DeviceConfigurator', $configurator->updates);
+        $rows = json_decode($configurator->updates['GroupConfigurator']['values'], true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame(14, $rows[1]['create']['configuration']['GroupId']);
+        $this->assertTrue($configurator->updates['MQTTNameWarnings']['visible']);
+        $this->assertStringContainsString('Desk/request', $configurator->updates['MQTTNameWarnings']['caption']);
+        $configurator->groups = [];
+        $configurator->RequestAction('ReloadForm', true);
+        $configurator->RequestAction('RefreshConfigurator', true);
+        $this->assertSame('[]', $configurator->updates['GroupConfigurator']['values']);
+        $this->assertFalse($configurator->updates['MQTTNameWarnings']['visible']);
+        $this->assertSame(0, $configurator->reloads);
+    }
+
+    public function testRefreshDiscardsResponsesAfterNetworkChange(): void
+    {
+        $gateway = IPS_CreateInstance(self::VIRTUAL_IO_MODULE_ID);
+        $id = IPS_CreateInstance(self::CONFIGURATOR_MODULE_ID);
+        IPS_SetProperty($id, 'MQTTBaseTopic', 'first');
+        IPS_ConnectInstance($id, $gateway);
+        IPS_ApplyChanges($id);
+        $configurator = $this->refreshFixture($id);
+        $configurator->GetConfigurationForm();
+        $configurator->duringRequest = static function () use ($id): void
+        {
+            IPS_SetProperty($id, 'MQTTBaseTopic', 'second');
+            IPS_ApplyChanges($id);
+        };
+        $configurator->RequestAction('RefreshConfigurator', true);
+        $this->assertSame(['/bridge/request/options'], $configurator->requests);
+        $this->assertSame([], $configurator->updates);
+        $this->assertSame(0, $configurator->reloads);
+        $configurator->GetConfigurationForm();
+        $this->assertSame(100, $configurator->timer());
     }
 
     public function testDuplicateKeysRetainOrderAndCannotReuseAnAssignedInstance(): void
@@ -310,6 +359,68 @@ class ConfiguratorTest extends DumpInclude
             2,
             substr_count($source, 'The create descriptor also marks an existing instance as still discovered by the configurator.')
         );
+    }
+
+    private function refreshFixture(int $configuratorID): Zigbee2MQTTConfigurator
+    {
+        $configurator = new class($configuratorID) extends Zigbee2MQTTConfigurator {
+            public array $updates = [];
+            public ?Closure $duringRequest = null;
+            public int $reloads = 0;
+            public array $devices = [];
+            public array $requests = [];
+            public array $groups = [];
+            public bool $online = true;
+            public int $now = 1700000000;
+
+            public function timer(): int
+            {
+                return $this->GetTimerInterval('RefreshConfigurator');
+            }
+
+            protected function ReloadForm(): bool
+            {
+                ++$this->reloads;
+                return true;
+            }
+
+            protected function UpdateFormField(string $Field, string $Parameter, mixed $Value): bool
+            {
+                $this->updates[$Field][$Parameter] = $Value;
+                return true;
+            }
+
+            protected function getTime(): int
+            {
+                return $this->now;
+            }
+
+            protected function HasActiveParent(): bool
+            {
+                return true;
+            }
+
+            protected function ReadPropertyString(string $Name): string
+            {
+                return IPS_GetProperty($this->InstanceID, $Name);
+            }
+
+            protected function SendData(string $Topic, array $Payload = [], int $Timeout = 5000): array|bool
+            {
+                $this->requests[] = $Topic;
+                if ($this->duringRequest !== null) {
+                    ($this->duringRequest)();
+                }
+                return match ($Topic) {
+                    '/bridge/request/options'                        => ['status' => $this->online ? 'ok' : 'error'],
+                    '/SymconExtension/lists/request/getDevicesLight' => ['list' => $this->devices],
+                    '/SymconExtension/lists/request/getGroups'       => ['list' => $this->groups],
+                    default                                          => false
+                };
+            }
+        };
+        $configurator->Create();
+        return $configurator;
     }
 
     private function CreateConfiguredDevice(string $BaseTopic, string $Topic, int $SplitterID): int

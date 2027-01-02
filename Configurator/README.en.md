@@ -57,6 +57,8 @@ Friendly names such as `Floor/Room/Lighting/Lamp` appear as a hierarchy. The con
 
 The form immediately shows local instances and the latest data from the matching Bridge. It checks connectivity in the background and requests missing lists or lists older than 60 seconds from the extension. The status line indicates pending updates and missing responses.
 
+The console's device search can trigger this check while the configurator is open. The configurator updates individual fields in place. Each table keeps its filter and scroll position when its entries and instance creation options are unchanged.
+
 Choose **Refresh lists** to request both lists again, for example after renaming a device. Existing assignments remain visible if the installation is offline or data is stale. Creating instances from affected entries requires current data.
 
 ### Multiple Zigbee2MQTT installations

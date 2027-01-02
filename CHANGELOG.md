@@ -11,6 +11,7 @@ Bereits durch ältere Testing-Versionen ausgeblendete Variablen oder entfernte B
 
 ## 7.0 gegenüber dev_V6
 
+- **[Konfigurator](Configurator/README.md).** Die Gerätesuche und **Listen aktualisieren** laden das Formular nicht mehr vollständig neu. Unveränderte Geräte- und Gruppentabellen behalten Filter und Scrollposition.
 - **MQTT-Zuordnung.** Der Debug der Geräte- und Gruppeninstanz erklärt, warum Symcon einen Befehl blockiert (`MQTT-Versand`), eine Nachricht verwirft (`MQTT-Empfang`) oder die Aktualisierung der Informationen abbricht (`LoadDeviceInfo`). Mögliche Gründe sind eine abweichende IEEE-Adresse oder ein mehrdeutiges MQTT-Topic.
 - **Zugangsverwaltung am Schloss.** Anlernen und Löschen erfordern einen vollständigen [Auftrag](Device/README.md). Einzelaktionen der Teilfelder entfallen. Zwei schreibgeschützte Statusvariablen kennzeichnen die Gültigkeit von Zugangskennung und Ergebniscode.
 - **Numerische Schreibgrenzen.** Nach Einzel- und Sammelaktualisierungen prüft das [Gerätemodul](Device/README.md) Aktionen und Skriptbefehle vor dem Versand auf die aktuellen Grenzen und Schrittweiten. Ein ungültiger Wert stoppt den gesamten Auftrag.

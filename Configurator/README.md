@@ -79,6 +79,8 @@ Weitere allgemeine Hinweise zu Konfiguratoren sind der [Symcon Dokumentation](ht
 
 Das Formular zeigt sofort die zuletzt verfügbaren Daten der passenden Bridge und die lokalen Instanzen. Es prüft die Verbindung im Hintergrund und lädt fehlende oder mehr als 60 Sekunden alte Listen über die Extension nach. Die Statuszeile zeigt, ob die Aktualisierung noch läuft oder eine Antwort fehlt.
 
+Die Gerätesuche der Konsole kann diese Prüfung auch bei geöffnetem Konfigurator auslösen. Der Konfigurator aktualisiert die betroffenen Felder im geöffneten Formular. Bleiben die Einträge und die Möglichkeiten zur Neuanlage gleich, bleiben Filter und Scrollposition in der jeweiligen Tabelle erhalten.
+
 Mit **Listen aktualisieren** fordern Sie beide Listen erneut an, etwa nach dem Umbenennen eines Geräts. Bei einer fehlgeschlagenen Verbindung oder einer veralteten Liste bleiben vorhandene Zuordnungen sichtbar. Die Neuanlage aus betroffenen Einträgen ist erst mit aktuellen Daten möglich.
 
 ### Trennung mehrerer Zigbee2MQTT-Installationen

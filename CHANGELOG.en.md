@@ -11,6 +11,7 @@ Variables hidden or custom actions removed by earlier testing versions are not r
 
 ## 7.0 compared with dev_V6
 
+- **[Configurator](Configurator/README.en.md).** Device discovery and **Refresh lists** now update the open form in place. Unchanged device and group tables retain their filters and scroll positions.
 - **MQTT routing.** Device and group debug logs explain why Symcon blocks a command (`MQTT-Versand`), discards a message (`MQTT-Empfang`) or stops an information refresh (`LoadDeviceInfo`). Reasons include a mismatched IEEE address or an ambiguous MQTT topic.
 - **Lock credentials.** Enrollment and deletion require a complete [command](Device/README.en.md). The module disables individual field actions. Two read-only flags indicate whether the credential ID and result code are valid.
 - **Numeric write limits.** After single and bulk updates, the [device module](Device/README.en.md) checks actions and script commands against current limits and step sizes before sending. One invalid value cancels the entire command.
